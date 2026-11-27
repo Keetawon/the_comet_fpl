@@ -398,6 +398,11 @@ def test_committed_display_policy_is_bounded_and_preserves_confirmation_times() 
         (19, 54, "expectedGoalsOnTarget"),
         (20, 7, "expectedGoalsOnTarget"),
         (28, 6, "expectedGoalsOnTarget"),
+        (61, 56, "ontargetScoringAtt"),
+        (61, 56, "blockedScoringAtt"),
+        (61, 56, "expectedGoalsOnTarget"),
+        (65, 88, "ontargetScoringAtt"),
+        (65, 88, "expectedGoalsOnTarget"),
     }
     old = {(7, "ontargetScoringAtt"), (20, "ontargetScoringAtt"), (28, "ontargetScoringAtt")}
     for row in policy.corrections:
@@ -406,7 +411,9 @@ def test_committed_display_policy_is_bounded_and_preserves_confirmation_times() 
             if (row.fixture, row.provider_field) in old
             else "2026-09-09T02:12:10+00:00"
         )
-        if row.provider_field == "expectedGoalsOnTarget":
+        if row.fixture in {61, 65}:
+            expected = "2026-11-24T06:30:00+00:00"
+        elif row.provider_field == "expectedGoalsOnTarget":
             expected = "2026-09-09T07:24:08+00:00"
         assert row.owner_confirmation_recorded_at.isoformat() == expected
         assert row.display_value == 0
@@ -730,6 +737,45 @@ def test_zero_sot_quarantine_preserves_other_metrics_and_strict_model_failure(
             assert state_before.failures[SEASON, 103] == "SDP_SCHEMA_FALLBACK"
         assert raw_at(con, cutoff) == raw_before
         assert load_sdp_state(con, cutoff=cutoff, season=SEASON) == state_before
+
+
+def test_immutable_legacy_goal_description_preserves_data_and_strict_validation(
+    tmp_path: Path,
+) -> None:
+    db = tmp_path / "source.duckdb"
+    _write(db)
+    document = _load(db)
+    legacy_description = (
+        "SDP goal accounting, with match-report corroboration where separately audited. "
+        "Automatic accounting confirms explicit penalty and direct free-kick goals only; "
+        "other origins require evidence. Opponent own goals are separate. "
+        "An incomplete classification stays unavailable, never zero. Display-only; "
+        "not a provider-supplied set-piece total. See each match's goal-pattern evidence."
+    )
+    metric = next(m for m in document["metrics"] if m["key"] == "set_piece_goals")
+    assert metric["description"] != legacy_description
+    validate_sdp_stats(document)
+    metric["description"] = legacy_description
+    before = deepcopy(document)
+    validate_sdp_stats(document)
+    assert document == before
+    fouls = next(m for m in document["metrics"] if m["key"] == "fouls")
+    fouls["provider_field"] = "fk_foul_lost | fkFoulLost | fouls | total_fouls_conceded"
+    validate_sdp_stats(document)
+    for field, value in (
+        ("description", "Unrecognized goal-accounting semantics"),
+        ("source", "fpl"),
+        ("unit", "percent"),
+        ("provider_field", "invented"),
+        ("verified_semantics", False),
+    ):
+        tampered = deepcopy(document)
+        next(m for m in tampered["metrics"] if m["key"] == "set_piece_goals")[field] = value
+        with pytest.raises(ValueError, match="metric catalog"):
+            validate_sdp_stats(tampered)
+    document["team_matches"][0]["sdp"]["shots"] = float("nan")
+    with pytest.raises(ValueError, match="non-finite/non-numeric observed metric"):
+        validate_sdp_stats(document)
 
 
 @pytest.mark.parametrize("incomplete", [False, True])

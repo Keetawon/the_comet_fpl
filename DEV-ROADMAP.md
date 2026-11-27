@@ -4,6 +4,30 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**Prospective live data-plumbing repairs + rostered-decay default switch (2026-11-21):** the
+two confirmed P0 data defects (absent prior seasons read as "benched all season"; the
+incumbent Stage A fit never seeing finalized current-season matches) are repaired, and the
+prospective appearance default is now `--appearance rostered_decay` after its single
+pre-registered evaluation passed all three default-switch gates (held-out 2025-26 mean log
+loss 0.43697 vs the calendar weight's 0.48159). Full record, measured candidate counts and
+the SDP six-club fallback diagnosis:
+`docs/prospective-live-data-plumbing-2026-11-21.md`; preregistration:
+`docs/appearance-rostered-decay-preregistration.md`; immutable result:
+`results/appearance_decay_evaluation_v1.json`. `seasonal` stays bit-for-bit reproducible and
+its recorded vintages remain selectable sensitivities.
+
+**Owner-requested team effectiveness (2026-10-20):** SDP Attack and Defence
+default to observed goals/xG and goals conceded/xGC ratios, with a 100% reference,
+matched fixture totals, source labels and existing shot-axis options. Values may
+exceed 100%; they describe observed results and do not alter forecasts.
+See `docs/sdp-shot-axis-and-brighton-review-2026-09-15.md`.
+
+**Owner-requested Summary briefing (2026-10-17):** combine each scheduled match's
+published score outlook, reviewed @FFScout team news and rest/minute context for
+up to five players per team by current-season points per appearance into one
+English/Thai shareable message. DGW legs remain distinct and
+unknown evidence stays unavailable. See `docs/summary-gameweek-briefing-2026-10-17.md`.
+
 **Owner-directed forecast automation active (2026-10-05):** connect the existing desktop
 capture cycle to the unchanged prospective primary/incumbent-shadow generator and
 evidence recorder after match/schedule changes, next-GW rollover or 24-hour age.
@@ -11,6 +35,7 @@ The existing scheduled task is enabled with this check, and its first new GW6–
 forecast for all 20 teams and 667 players is published. Independent HTTPS checks
 verified all 17 public data files. Runtime evidence and test baseline limitations
 are retained in `docs/forecast-automation-2026-10-05.md`.
+
 
 **Owner-authorized provisional-only republish (2026-10-16):** a cloud path that puts
 completed-match statistics on the public site without the owner's desktop. It restates ONLY

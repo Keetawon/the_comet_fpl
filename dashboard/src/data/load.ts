@@ -40,6 +40,7 @@ import type {
 import { PLAYER_HORIZON_FIELDS } from "./types";
 import { resolveDataUrl } from "./publicData";
 import { AVAILABILITY_LABEL } from "@/lib/availability";
+import { applyLivePlayers, applyLiveTeams, applyLiveSchedule, loadLiveFpl } from "./liveFpl";
 
 // Session cache: each bounded public read model is parsed once per tab. Failed
 // fetches are evicted for retry; publicData rejects oversized advertised payloads.
@@ -129,9 +130,10 @@ export async function loadDashboardManifest(): Promise<DashboardManifest | null>
 }
 
 export async function loadFixtureMatrix(): Promise<FixtureMatrixData> {
-  const [payload, manifest] = await Promise.all([
+  const [payload, manifest, live] = await Promise.all([
     fetchJson<unknown>("fixture_matrix.json"),
     loadDashboardManifest(),
+    loadLiveFpl(),
   ]);
   const candidate = readModelObject(
     payload,
@@ -157,17 +159,18 @@ export async function loadFixtureMatrix(): Promise<FixtureMatrixData> {
   }
   const versions = new Set(teams.flatMap((t) => t.fixtures.map((f) => f.ease_index_formula_version)));
   return {
-    teams,
-    schedule: schedule as FixtureScheduleOverlay,
+    teams: applyLiveTeams(teams, live, schedule.export_created_at),
+    schedule: applyLiveSchedule(schedule as FixtureScheduleOverlay, live),
     manifest,
     easeIndexFormulaVersion: versions.size === 1 ? [...versions][0] : [...versions].join(", "),
   };
 }
 
 export async function loadPlayers(): Promise<PlayersData> {
-  const [payload, manifest] = await Promise.all([
+  const [payload, manifest, live] = await Promise.all([
     fetchJson<unknown>("players.json"),
     loadDashboardManifest(),
+    loadLiveFpl(),
   ]);
   const candidate = readModelObject(payload, "players.json", "fpl.dashboard-players");
   if (!Array.isArray(candidate.players)) {
@@ -285,7 +288,7 @@ export async function loadPlayers(): Promise<PlayersData> {
       }
     }
   }
-  return { players: candidate.players as PlayerRecord[], manifest };
+  return { players: applyLivePlayers(candidate.players as PlayerRecord[], live), manifest };
 }
 
 const PLAYER_ACTUAL_KEYS = [

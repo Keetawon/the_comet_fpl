@@ -59,5 +59,7 @@ dashboard/public/data/
 # Local Cloudflare runtime state and generated bundles (never public assets).
 dashboard/worker/.wrangler/
 
-# Pytest temporary test data directories
+# Local linked checkouts and disposable test databases, never release evidence.
+/.worktrees/
+/.tmp/
 .pytest_tmp_*/

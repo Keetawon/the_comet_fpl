@@ -431,6 +431,18 @@ export function PlayersPage() {
         player.fixtures.length === 0
           ? null
           : rawPlayerGameweekXp({ ...player, fixtures: filtered }, filters.gwFrom);
+      // Fixed five-GW value view, across both venues. Cumulative endpoints include
+      // blank/double GWs; never present a partial horizon as five gameweeks.
+      const fiveGwEnd = filters.gwFrom + 4;
+      const fiveGwEndXp = selectedRun != null && fiveGwEnd <= selectedRun.gw_to
+        ? playerHorizon(horizonIndex, player.run_id, player.season, player.code, fiveGwEnd)?.xp
+        : null;
+      const beforeFiveGwXp = filters.gwFrom === selectedRun?.gw_from
+        ? 0
+        : playerHorizon(horizonIndex, player.run_id, player.season, player.code, filters.gwFrom - 1)?.xp;
+      const fiveGwXp = fiveGwEndXp != null && beforeFiveGwXp != null &&
+        Number.isFinite(fiveGwEndXp) && Number.isFinite(beforeFiveGwXp)
+        ? fiveGwEndXp - beforeFiveGwXp : null;
       const selectedActuals = latestPlayerActualDetails(
         rollingActualsByCode.get(player.code) ?? [],
         selectedActualGameweeks,
@@ -446,6 +458,7 @@ export function PlayersPage() {
         player: { ...player, form: null },
         filtered,
         gwFromXp: gwFromHorizon?.xp ?? filteredGwFromXp,
+        fiveGwXp,
         goalInvolvementProbability: involvement?.probability_ge_2 ?? null,
         goalInvolvementMean5: involvement?.mean_next_5 ?? null,
         bpsPerAppearance:
@@ -503,6 +516,7 @@ export function PlayersPage() {
     playerMultiFilters,
     cumulativeOutcomesAvailable,
     horizonIndex,
+    selectedRun,
     actualRange,
     selectedActualGameweeks,
     expandedActualGameweeks,
@@ -748,11 +762,6 @@ export function PlayersPage() {
           Observed form columns follow Overall, Attack, or Defense. Chip headline is fixture xP;
           its colour follows the selected source. GW columns are the pivot -- one per gameweek,
           two chips in a double gameweek.
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          The dense Players table omits the six overlapping P(≤/≥ threshold) columns. Use Player
-          analytics for the exact backend-published blank and haul probabilities; this table keeps
-          cumulative xP and observed stats readable.
         </p>
       </div>
 
