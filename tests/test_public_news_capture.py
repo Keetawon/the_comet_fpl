@@ -27,7 +27,7 @@ from fpl.ingest.public_news import (
     summarize_observation,
 )
 from fpl.jobs.capture_public_news import main
-from fpl.storage.public_news import NewsStore, SourceObservation, canonical
+from fpl.storage.public_news import CaptureStatus, NewsStore, SourceObservation, canonical
 
 NOW = datetime(2026, 9, 19, 12, tzinfo=UTC)
 SUMMARY = {
@@ -47,7 +47,7 @@ def source(**values: Any) -> XSource:
 
 
 def config(**values: Any) -> NewsCaptureConfig:
-    return NewsCaptureConfig(enabled=True, x_sources=[source()], **values)
+    return NewsCaptureConfig(enabled=True, x_enabled=True, x_sources=[source()], **values)
 
 
 def observation(
@@ -154,7 +154,9 @@ def test_no_keys_disabled_or_unapproved_never_network(tmp_path: Path) -> None:
             == "missing_key"
         )
         unapproved = NewsCaptureConfig(
-            enabled=True, x_sources=[XSource(source_id="club", name="Club", handle="ClubOfficial")]
+            enabled=True,
+            x_enabled=True,
+            x_sources=[XSource(source_id="club", name="Club", handle="ClubOfficial")],
         )
         assert (
             run_capture(
@@ -399,6 +401,7 @@ def test_team_news_profile_is_bounded_private_and_preserves_fpl(
             statuses = run_capture(
                 NewsCaptureConfig(
                     enabled=True,
+                    x_enabled=True,
                     summarize=False,
                     x_sources=[XSource.model_validate(settings)],
                     x_max_results=10,
@@ -773,3 +776,386 @@ def test_cli_never_echoes_misplaced_credential(
         )
     captured = capsys.readouterr()
     assert "DO-NOT-LOG-THIS-KEY" not in captured.err + captured.out
+
+
+@pytest.mark.parametrize("web_only", [False, True])
+def test_cli_x_opt_in_and_web_only_override(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, web_only: bool
+) -> None:
+    from fpl.jobs.capture_public_news import main
+
+    config_file = tmp_path / "news.yaml"
+    config_file.write_text(
+        "enabled: true\nsummarize: false\n"
+        + f"x_enabled: {str(web_only).lower()}\n"
+        + "x_sources:\n  - {source_id: scout, handle: FFScout, name: Scout, "
+        + "reuse_approved: true}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / ".env").write_text("X_BEARER_TOKEN=fixture-key\n", encoding="utf-8")
+    client_class = httpx.Client
+    requests = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        assert request.url.host == "api.x.com"
+        assert request.url.params["max_results"] == "10"
+        return httpx.Response(200, json={"meta": {"result_count": 0}})
+
+    monkeypatch.setattr(
+        "fpl.jobs.capture_public_news.httpx.Client",
+        lambda **kwargs: client_class(transport=httpx.MockTransport(handler), **kwargs),
+    )
+    store_path = tmp_path / "news.sqlite3"
+    for mode, expected in ((["--web-only"] if web_only else [], 0), (["--include-x"], 1)):
+        output = tmp_path / f"receipt-{expected}.json"
+        assert (
+            main(
+                [
+                    "--config",
+                    str(config_file),
+                    "--store",
+                    str(store_path),
+                    "--output",
+                    str(output),
+                    *mode,
+                ]
+            )
+            == 0
+        )
+        receipt = json.loads(output.read_text(encoding="utf-8"))
+        assert receipt["x_attempts"] == len(requests) == expected
+        state = receipt["sources"][0]
+        if expected == 0:
+            assert (state["status"], state["reason"]) == (
+                "disabled",
+                "X capture skipped (web-first default)",
+            )
+        month = datetime.now(UTC).strftime("%Y-%m")
+        assert NewsStore(store_path).reserved_microusd("x", month) == expected * 50_000
+
+
+def test_hybrid_primary_selection_bounds_and_source_isolation(tmp_path: Path) -> None:
+    from datetime import timedelta
+    from email.utils import format_datetime
+
+    from fpl.ingest.public_news_web import SPORTS_MOLE_HOST, WebClub, WebSource
+
+    clubs = {
+        code: WebClub(
+            team_code=team_id,
+            team_name=name,
+            official_name=name,
+            official_hosts=[hostname],
+            preview_slugs=[slug],
+        )
+        for code, team_id, name, hostname, slug in [
+            ("ARS", 3, "Arsenal", "arsenal.com", "arsenal"),
+            ("BOU", 91, "Bournemouth", "afcb.co.uk", "bournemouth"),
+        ]
+    }
+    settings = NewsCaptureConfig(
+        enabled=True,
+        summarize=False,
+        web_clubs=clubs,
+        x_sources=[source()],
+        web_sources=[
+            WebSource(
+                source_id="sportsmole",
+                name="Sports Mole",
+                adapter="sportsmole_preview",
+                tier="fallback",
+                url=f"https://www.{SPORTS_MOLE_HOST}/football/premier-league/",
+            ),
+            WebSource(
+                source_id="beat",
+                name="Local Beat",
+                adapter="rss",
+                club="ARS",
+                url="https://regional-news.com/arsenal?service=rss",
+            ),
+            WebSource(
+                source_id="down",
+                name="Broken Beat",
+                adapter="rss",
+                club="BOU",
+                url="https://broken-news.com/rss",
+            ),
+        ],
+    )
+    preview = (
+        "/football/arsenal/preview/arsenal-vs-bournemouth-prediction-team-news-lineups_42.html"
+    )
+    calls = []
+    date = NOW - timedelta(hours=2)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.url.path)
+        assert "authorization" not in request.headers
+        if request.url.host == "broken-news.com":
+            return httpx.Response(403)
+        if request.url.path == "/arsenal":
+            rss = "".join(
+                f"<item><title>{title}</title><link>https://regional-news.com/{n}?at_medium=RSS</link>"
+                f"<pubDate>{format_datetime(date - timedelta(hours=n))}</pubDate></item>"
+                for n, title in enumerate(
+                    [
+                        "Arsenal U21 team news",
+                        "Arsenal injury update",
+                        "Arsenal press conference",
+                        "Arsenal fitness update",
+                        "Arsenal kit quiz",
+                    ]
+                )
+            )
+            return httpx.Response(200, text=f"<rss><channel>{rss}</channel></rss>")
+        if request.url.path == "/football/premier-league/":
+            return httpx.Response(200, text=f"<a href='{preview}'>Team news</a>")
+        if request.url.path == preview:
+            return httpx.Response(
+                200,
+                text=f"""
+                <meta property="article:published_time" content="{date.isoformat()}">
+                <article><h2>Match preview</h2><p>Match preview marker</p>
+                <h2>Team News</h2><p>Arsenal confirmed an unrelated injury.</p>
+                <p>Bournemouth will assess Player A before kickoff after his recent injury.</p>
+                <p><strong>Bournemouth possible starting lineup:</strong></p>
+                <p>Starting lineup marker</p><h2>Prediction</h2><p>Prediction marker</p></article>
+            """,
+            )
+        assert request.url.path in {"/1", "/2", "/3"}
+        return httpx.Response(
+            200,
+            text="""
+            <article><p>Arsenal confirmed that Player B remains sidelined with an injury.</p>
+            <script>omit script text</script><aside><p>omit aside text</p></aside>
+            <p>The manager said he expects further assessment before the next match.</p></article>
+        """,
+        )
+
+    store = NewsStore(tmp_path / "news.sqlite3")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        statuses = run_capture(
+            settings, store, client=client, env={"X_BEARER_TOKEN": "ignored"}, clock=lambda: NOW
+        )
+    assert "/0" not in calls and "/4" not in calls
+    assert {s.source_id: s.status for s in statuses} == {
+        "beat": "ok",
+        "sportsmole": "ok",
+        "down": "error",
+        "club": "disabled",
+    }
+    rows = store.recent_observations()
+    assert {row.source_url for row in rows if row.team_code == 3} == {
+        "https://regional-news.com/1",
+        "https://regional-news.com/2",
+    }
+    (fallback,) = (row for row in rows if row.source_id == "sportsmole")
+    assert fallback.team_code == 91
+    assert "Bournemouth will assess" in fallback.text
+    assert all(row.player_code is None for row in rows)
+    private_text = " ".join(row.text for row in rows)
+    assert "omit" not in private_text and "marker" not in private_text
+    assert "unrelated" not in private_text
+    assert store.reserved_microusd("x", NOW.strftime("%Y-%m")) == 0
+
+    # A feed outage cannot queue a fallback for a retained qualifying primary.
+    calls.clear()
+    with httpx.Client(
+        transport=httpx.MockTransport(
+            lambda request: (
+                httpx.Response(503) if request.url.host == "regional-news.com" else handler(request)
+            )
+        )
+    ) as client:
+        run_capture(settings, store, client=client, env={}, clock=lambda: NOW)
+    assert [r.team_code for r in store.recent_observations() if r.source_id == "sportsmole"] == [91]
+
+
+@pytest.mark.parametrize("withdraw", ["club", "direct", "league"])
+def test_pulselive_syndication_preserves_origin_and_honors_withdrawal(
+    tmp_path: Path, withdraw: str
+) -> None:
+    from datetime import timedelta
+
+    from fpl.ingest.public_news_web import PULSE, WebClub, WebSource
+
+    club = WebClub(
+        team_code=3,
+        team_name="Arsenal",
+        official_name="Arsenal",
+        official_hosts=["arsenal.com"],
+        preview_slugs=["arsenal"],
+    )
+    feed = WebSource(
+        source_id="pl",
+        name="Premier League",
+        adapter="pulselive",
+        url=f"{PULSE}text/EN/?page=0",
+        playlist_url=f"{PULSE}playlist/EN/7",
+    )
+    row = {
+        "title": "Arsenal team news",
+        "date": (NOW - timedelta(hours=1)).isoformat(),
+        "tags": [{"label": "OptaID_t3"}],
+        "description": "<p>Arsenal confirmed Player A remains unavailable with an injury.</p>",
+    }
+
+    request_paths: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        request_paths.append(request.url.path)
+        assert request.headers["Origin"] == "https://www.premierleague.com"
+        if request.url.path.endswith("/text/EN/"):
+            return httpx.Response(
+                200,
+                json={
+                    "content": [
+                        dict(
+                            row,
+                            id=1,
+                            hotlinkUrl="https://www.arsenal.com/news/fitness?utm_source=rss#top",
+                        ),
+                        dict(row, id=3, hotlinkUrl="https://www.hayters.com/news/team-news"),
+                    ]
+                },
+            )
+        if request.url.path.endswith("/playlist/EN/7"):
+            return httpx.Response(200, json={"items": [{"id": 2, "type": "TEXT"}]})
+        assert request.url.path.endswith("/text/EN/2")
+        return httpx.Response(200, json=dict(row, id=2))
+
+    store = NewsStore(tmp_path / "news.sqlite3")
+    config = NewsCaptureConfig(
+        enabled=True, summarize=False, web_sources=[feed], web_clubs={"ARS": club}
+    )
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        run_capture(config, store, client=client, env={}, clock=lambda: NOW)
+        request_paths.clear()
+        if withdraw == "league":
+            changed = config.model_copy(
+                update={"web_sources": [feed.model_copy(update={"reuse_approved": False})]}
+            )
+            withdrawn_id = "pl"
+        elif withdraw == "direct":
+            direct = WebSource(
+                source_id="official_ars",
+                name="Arsenal",
+                club="ARS",
+                adapter="club_html",
+                url="https://www.arsenal.com/news",
+                reuse_approved=False,
+            )
+            changed = config.model_copy(update={"web_sources": [feed, direct]})
+            withdrawn_id = "official_ars"
+        else:
+            changed = config.model_copy(
+                update={"web_clubs": {"ARS": club.model_copy(update={"reuse_approved": False})}}
+            )
+            withdrawn_id = "official_ars"
+        latest = run_capture(changed, store, client=client, env={}, clock=lambda: NOW)
+    revoked = next(s for s in latest if s.source_id == withdrawn_id)
+    assert revoked.status == "unapproved" and revoked.reuse_approved is False
+    assert revoked.observations == 0
+    assert "/news" not in request_paths
+    assert bool(request_paths) == (withdraw != "league")
+    assert {
+        (row.source_id, row.source_name, row.source_url) for row in store.recent_observations()
+    } == {
+        ("official_ars", "Arsenal", "https://www.arsenal.com/news/fitness"),
+        ("pl", "Premier League", "https://www.premierleague.com/en/news/2"),
+    }
+
+
+@pytest.mark.parametrize("usable", [True, False])
+def test_partial_web_article_errors_report_actual_coverage(tmp_path: Path, usable: bool) -> None:
+    from email.utils import format_datetime
+
+    from fpl.ingest.public_news_web import WebClub, WebSource
+
+    club = WebClub(
+        team_code=3,
+        team_name="Arsenal",
+        official_name="Arsenal",
+        official_hosts=["arsenal.com"],
+        preview_slugs=["arsenal"],
+    )
+    beat = WebSource(
+        source_id="beat",
+        name="Local Beat",
+        adapter="rss",
+        club="ARS",
+        url="https://local-news.com/rss",
+    )
+    feed = NewsCaptureConfig(
+        enabled=True, summarize=False, web_clubs={"ARS": club}, web_sources=[beat]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/rss":
+            items = "".join(
+                f"<item><title>Arsenal injury latest</title><link>https://local-news.com/{slug}</link>"
+                f"<pubDate>{format_datetime(NOW)}</pubDate></item>"
+                for slug in ("good", "broken")
+            )
+            return httpx.Response(200, text=f"<rss><channel>{items}</channel></rss>")
+        if request.url.path == "/good" and usable:
+            return httpx.Response(
+                200,
+                text="<article><p>Arsenal confirmed Player A remains unavailable "
+                "with an injury.</p></article>",
+            )
+        return httpx.Response(503)
+
+    store = NewsStore(tmp_path / "news.sqlite3")
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        result = run_capture(feed, store, client=client, env={}, clock=lambda: NOW)
+    state = next(row for row in result if row.source_id == "beat")
+    assert state.observations == int(usable)
+    assert state.reuse_approved is True
+    assert state.status == ("ok" if usable else "error")
+    assert state.source_checked_at == (NOW if usable else None)
+    assert f"Skipped {1 if usable else 2} unreadable article(s)." in state.reason
+    assert store.last_successes(as_of=NOW).get("beat") == state.source_checked_at
+
+
+def test_capture_receipt_counts_concurrent_x_requests_only(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fpl.jobs.capture_public_news import main
+
+    client_class = httpx.Client
+    monkeypatch.setattr(
+        "fpl.jobs.capture_public_news.httpx.Client",
+        lambda **kwargs: client_class(
+            transport=httpx.MockTransport(lambda request: httpx.Response(204)), **kwargs
+        ),
+    )
+
+    def concurrent_capture(*args: Any, client: httpx.Client, **kwargs: Any) -> list[CaptureStatus]:
+        urls = ["https://api.x.com/test", "https://www.premierleague.com/news/test"] * 60
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            list(pool.map(client.get, urls))
+        return []
+
+    monkeypatch.setattr("fpl.jobs.capture_public_news.run_capture", concurrent_capture)
+    settings = tmp_path / "news.yaml"
+    settings.write_text("enabled: true", encoding="utf-8")
+    receipt = tmp_path / "receipt.json"
+    assert (
+        main(
+            [
+                "--config",
+                str(settings),
+                "--store",
+                str(tmp_path / "news.sqlite3"),
+                "--output",
+                str(receipt),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(receipt.read_text(encoding="utf-8"))["x_attempts"] == 60

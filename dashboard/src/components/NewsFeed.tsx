@@ -60,6 +60,10 @@ function NewsCard({ story, language, demo, selected, compact }: { story: NewsSto
   const summary = translated ? story.summary.th! : story.summary.en;
   const links = newsShareLinks(story.id, language, `${title}\n${summary}\n${story.source_name}`);
   const Heading = compact ? "h3" : "h2";
+  const coverageSource = story.source_kind === "web"
+    ? story.source_name || (language === "th" ? "แหล่งข่าวเว็บไซต์สาธารณะ" : "Public web source")
+    : story.source_kind === "x" ? "X"
+    : new URL(story.source_url).hostname === "fantasy.premierleague.com" ? t.fplOnly : t.fpl;
   const share = async () => {
     try {
       const status = await shareNews(story.id, language, `${title}\n${summary}\n${story.source_name}`);
@@ -97,7 +101,7 @@ function NewsCard({ story, language, demo, selected, compact }: { story: NewsSto
       </div>
       {feedback && <p className="mt-2 text-xs text-muted-foreground" role="status">{feedback}</p>}
       <details className="mt-3 text-xs text-muted-foreground"><summary className="w-fit cursor-pointer py-2 focus-visible:outline-2">{t.coverage}</summary><div className="mt-1 space-y-2 break-words">
-        <p>{story.source_kind === "x" ? "X" : new URL(story.source_url).hostname === "fantasy.premierleague.com" ? t.fplOnly : t.fpl}</p>
+        <p>{coverageSource}</p>
         <p>{t.captured}: {utc(story.known_at, language)}</p>
         {story.summarized_at && <p>{t.ai}: {utc(story.summarized_at, language)} · {story.ai_model}</p>}
         {!demo && <a className="inline-block underline underline-offset-2" href={newsStoryUrl(story.id, language)}>{t.storyLink}</a>}
