@@ -465,6 +465,45 @@ def _latest_form_windows(form: pl.DataFrame, key: str) -> dict[int, dict[str, An
     return result
 
 
+_SDP_ENVIRONMENT_SELECTORS = frozenset(
+    {
+        "SDP_PRIMARY",
+        "SDP_MISSING_FALLBACK",
+        "SDP_INCOMPLETE_FALLBACK",
+        "SDP_SCHEMA_FALLBACK",
+        "SDP_SOURCE_FALLBACK",
+        "SDP_IDENTITY_FALLBACK",
+    }
+)
+
+
+def _fixture_environment_selectors(modes: dict[str, Any]) -> dict[int, str]:
+    raw = modes.get("football_environment.provenance")
+    if not isinstance(raw, str):
+        return {}
+    try:
+        provenance = json.loads(raw)
+    except ValueError:
+        return {}
+    if not isinstance(provenance, dict) or provenance.get("primary") != "sdp_v2":
+        return {}
+    decisions = provenance.get("decisions")
+    if not isinstance(decisions, list):
+        return {}
+    selectors: dict[int, str] = {}
+    for decision in decisions:
+        if not isinstance(decision, dict):
+            continue
+        fixture, selector = decision.get("fixture"), decision.get("selector")
+        if type(fixture) is not int or fixture <= 0 or not isinstance(selector, str):
+            continue
+        if fixture in selectors:
+            raise DashboardJsonError("duplicate fixture environment decision in forecast run")
+        if selector in _SDP_ENVIRONMENT_SELECTORS:
+            selectors[fixture] = selector
+    return selectors
+
+
 def _build_teams(
     team_fixture: pl.DataFrame,
     dim_fixture: pl.DataFrame,
@@ -506,6 +545,10 @@ def _build_teams(
     )
     fixtures: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
     labels: dict[tuple[str, str, int], dict[str, Any]] = {}
+    selectors = {
+        run_id: _fixture_environment_selectors(modes)
+        for run_id, modes in _component_modes(runs).items()
+    }
     for row in ordered.iter_rows(named=True):
         identity = (row["run_id"], row["season"], int(row["team_code"]))
         if identity not in labels:
@@ -515,8 +558,10 @@ def _build_teams(
                 "short_name": row["short_name"],
             }
             fixtures[identity] = []
+        selector = selectors[row["run_id"]].get(row["fixture"])
         fixtures[identity].append(
             {
+                **({"environment_selector": selector} if selector is not None else {}),
                 "gw": row["gw"],
                 "fixture": row["fixture"],
                 "kickoff_time": _iso_or_none(row["_kickoff"]),
@@ -3315,8 +3360,49 @@ def _player_horizon_wire_players(models: DashboardReadModels) -> list[dict[str, 
     return players
 
 
+def _self_cold_start_teams(teams: list[dict[str, Any]]) -> set[str]:
+    """Clubs that themselves ran on the Stage A 1.0x league-average rating.
+
+    The per-fixture flag is set when EITHER club lacks a fitted rating, so a club with any
+    unflagged fixture is rated. Only clubs whose every horizon fixture is flagged are listed;
+    a lone fixture between a rated club and an unrated one cannot separate the two sides.
+    """
+    return {
+        team["short_name"]
+        for team in teams
+        if team["fixtures"] and all(f.get("stage_a_league_average_team") for f in team["fixtures"])
+    }
+
+
+def _environment_summaries(
+    teams: tuple[dict[str, Any], ...],
+) -> dict[str, dict[str, Any]]:
+    selectors: dict[str, dict[int, str]] = {}
+    by_run: dict[str, list[dict[str, Any]]] = {}
+    for team in teams:
+        run_id = team["run_id"]
+        by_run.setdefault(run_id, []).append(team)
+        for fixture in team["fixtures"]:
+            if selector := fixture.get("environment_selector"):
+                selectors.setdefault(run_id, {})[fixture["fixture"]] = selector
+    cold_teams = {
+        run_id: cold for run_id, rows in by_run.items() if (cold := _self_cold_start_teams(rows))
+    }
+    return {
+        run_id: {
+            "primary_engine": "sdp_v2" if run_id in selectors else None,
+            "sdp_primary_count": sum(selector == "SDP_PRIMARY" for selector in chosen),
+            "fallback_count": sum(selector != "SDP_PRIMARY" for selector in chosen),
+            "league_average_fallback_teams": sorted(cold_teams.get(run_id, set())),
+        }
+        for run_id in sorted(selectors.keys() | cold_teams.keys())
+        for chosen in [selectors.get(run_id, {}).values()]
+    }
+
+
 def render_read_model_files(models: DashboardReadModels) -> dict[str, bytes]:
     """Deterministic strict-JSON bytes for all read models; identical models, identical bytes."""
+    environment = _environment_summaries(models.teams)
     return {
         FIXTURE_MATRIX_FILENAME: _canonical_json_bytes(
             {
@@ -3324,6 +3410,7 @@ def render_read_model_files(models: DashboardReadModels) -> dict[str, bytes]:
                 "json_schema_version": DASHBOARD_JSON_SCHEMA_VERSION,
                 "teams": list(models.teams),
                 "schedule": models.schedule,
+                **({"environment_summary": environment} if environment else {}),
             },
             indent=2,
         ),
