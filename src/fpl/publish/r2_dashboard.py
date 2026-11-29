@@ -163,15 +163,21 @@ def inventory_hash(files: dict[str, Any]) -> str:
 
 def _validate_sdp_public_safe(document: dict[str, Any]) -> None:
     """Scan schema-validated public correction timestamps without changing their transport."""
+    # Schema validation runs first and enforces the exact field set of every entry:
+    # an owner-confirmed correction carries `owner_confirmation_recorded_at`, while an
+    # automatic corroborated-zero correction carries `policy_recorded_at` instead.
     validate_sdp_stats(document)
     scanned = deepcopy(document)
     for row in scanned["team_matches"]:
         for correction in row["display_corrections"].values():
             # The SDP schema permits exactly this public timestamp at this path.
             # Rename its key only in the scan copy; every value still gets scanned.
-            correction["confirmation_recorded_at"] = correction.pop(
-                "owner_confirmation_recorded_at"
-            )
+            # Automatic entries have no owner timestamp: `policy_recorded_at` is not
+            # sensitive and is scanned under its own name, untouched.
+            if "owner_confirmation_recorded_at" in correction:
+                correction["confirmation_recorded_at"] = correction.pop(
+                    "owner_confirmation_recorded_at"
+                )
     _assert_public_safe(scanned)
 
 
