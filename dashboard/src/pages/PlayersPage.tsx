@@ -44,7 +44,7 @@ import {
 import type { DashboardManifest, NextGwPlan, PlayerHorizonsRecord, PlayerObservedActualsRecord, PlayerRecord, TeamRecord } from "@/data/types";
 import type { ColorSource } from "@/lib/difficulty";
 import { currentAvailability } from "@/lib/availability";
-import { buildOpponentStrength } from "@/lib/opponentStrength";
+import { buildOpponentStrength, opponentStrengthForView } from "@/lib/opponentStrength";
 import {
   actualGameweekLabel,
   actualGameweeksChronological,
@@ -295,9 +295,12 @@ export function PlayersPage() {
   );
 
   const opponentStrength = useMemo(() => buildOpponentStrength(runTeams), [runTeams]);
+  // Under the opponent source the chip colour follows the analytical view: the opponent's
+  // defence strength in Attack and its attack strength in Defense. The headline stays xP.
   const opponentIndexOf = useMemo(
-    () => (teamCode: number) => opponentStrength.get(teamCode)?.index ?? null,
-    [opponentStrength],
+    () => (teamCode: number) =>
+      opponentStrengthForView(opponentStrength.get(teamCode), filters?.view ?? "overall"),
+    [opponentStrength, filters?.view],
   );
 
   const teams = useMemo(() => {
@@ -772,10 +775,13 @@ export function PlayersPage() {
           onColorSourceChange={setColorSource}
           easeIndexFormulaVersion={state.easeVersion}
           defenceScaleNote="Defence view colours on the club's defence ease index (higher = the club concedes less)."
+          view={filters?.view ?? "overall"}
         />
         <p className="mt-1 text-xs text-muted-foreground">
           Observed form columns follow Overall, Attack, or Defense. Chip headline is fixture xP;
-          its colour follows the selected source. GW columns are the pivot -- one per gameweek,
+          its colour follows the selected source (under Opponent strength: the opponent's
+          overall strength, their defence strength in Attack, or their attack strength in
+          Defense). GW columns are the pivot -- one per gameweek,
           two chips in a double gameweek.
         </p>
       </div>

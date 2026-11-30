@@ -59,7 +59,8 @@ describe("FixtureTicker", () => {
     );
     const attack = chips().find((chip) => chip.dataset.gw === "1")!;
     expect(attack).toHaveTextContent(/GW1 · 91/);
-    expect(attack).toHaveAccessibleName(/selected opponent strength 91/i);
+    // the tooltip names the component the Attack view colours on, not a generic strength
+    expect(attack).toHaveAccessibleName(/selected opponent defence strength 91/i);
 
     rerender(
       <FixtureTicker
@@ -71,6 +72,7 @@ describe("FixtureTicker", () => {
     const defense = chips().find((chip) => chip.dataset.gw === "1")!;
     expect(defense).toHaveTextContent(/GW1 · 91/);
     expect(defense.dataset.bucket).toBe("easier");
+    expect(defense).toHaveAccessibleName(/selected opponent attack strength 91/i);
   });
 
   it("uses the defence ease index for the Club ease headline and tier", () => {

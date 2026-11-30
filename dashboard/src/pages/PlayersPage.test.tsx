@@ -21,6 +21,7 @@ import type {
   PlayerProvisionalActualFixture,
   PlayerRecord,
   SummaryData,
+  TeamFixture,
   TeamRecord,
 } from "@/data/types";
 import { PLAYER_HORIZON_FIELDS } from "@/data/types";
@@ -82,6 +83,39 @@ beforeAll(() => {
 });
 
 const teamsForRunA: TeamRecord[] = teamsSample.teams.map((t) => ({ ...t, run_id: "run-a" }));
+
+// Asymmetric opponents for the view-aware Opponent strength colouring (the same construction
+// as the Fixture matrix test): Asym attack 130 / defence 80, Bysm attack 80 / defence 130,
+// both composite ~102 at the league average; the symmetric row clubs pin the mean at 1.0.
+const ASYM_ROW_LAMBDA = 0.9701923076923077;
+function asymLeague(runId: string): TeamRecord[] {
+  const l = ASYM_ROW_LAMBDA;
+  const fx = (
+    gw: number,
+    fixture: number,
+    opponent: number,
+    short: string,
+    wasHome: boolean,
+    lambdaFor: number,
+    lambdaAgainst: number,
+  ): TeamFixture => ({
+    gw, fixture, kickoff_time: `2026-09-${String(gw + 10).padStart(2, "0")}T14:00:00+00:00`,
+    opponent_team_code: opponent, opponent_short_name: short, was_home: wasHome,
+    lambda_for: lambdaFor, lambda_against: lambdaAgainst, probability_clean_sheet: null,
+    attack_ease_index: null, defence_ease_index: null, overall_ease_index: null,
+    ease_index_formula_version: "fixture-ease-v1", official_fdr: null, stage_a_league_average_team: false,
+  });
+  const record = (team_code: number, team_name: string, short_name: string, fixtures: TeamFixture[]): TeamRecord => ({
+    run_id: runId, as_of: "2026-08-21T17:30:00+00:00", season: "2026-27",
+    team_code, team_name, short_name, form: null, fixtures,
+  });
+  return [
+    record(201, "Row One", "RW1", [fx(1, 1001, 202, "ASY", true, l, l), fx(2, 1002, 202, "ASY", false, l, l)]),
+    record(202, "Asym", "ASY", [fx(1, 1001, 201, "RW1", false, 1.3, 1.25), fx(2, 1002, 201, "RW1", true, 1.3, 1.25)]),
+    record(203, "Row Two", "RW2", [fx(1, 1003, 204, "BYS", true, l, l), fx(2, 1004, 204, "BYS", false, l, l)]),
+    record(204, "Bysm", "BYS", [fx(1, 1003, 203, "RW2", false, 0.8, 1 / 1.3), fx(2, 1004, 203, "RW2", true, 0.8, 1 / 1.3)]),
+  ];
+}
 
 function actualFromForm(
   form: Partial<PlayerFormWindow>,
@@ -2191,6 +2225,88 @@ describe("PlayersPage", () => {
     expect(availability).toHaveAccessibleName("Availability filter: All statuses");
     expect(minPrice).toHaveValue(null);
     expect(clear).toHaveFocus();
+  });
+
+  it("colours Opponent strength chips by the opponent's defence in Attack and its attack in Defense, keeping xP", async () => {
+    const user = userEvent.setup();
+    const source = playersWithActuals[0];
+    // One forward facing Asym (attack 130 / defence 80 / overall 102) in GW1.
+    const player: PlayerRecord = {
+      ...source,
+      code: 777,
+      web_name: "Asym Forward",
+      position: "FWD",
+      team_code: 201,
+      team_short_name: "RW1",
+      fixtures: [
+        {
+          gw: 1, fixture: 1001, kickoff_time: "2026-08-22T14:00:00+00:00",
+          opponent_team_code: 202, opponent_short_name: "ASY", was_home: true,
+          expected_points: 6.2, probability_appears: null, probability_sixty_minutes: null,
+          expected_goals: null, expected_assists: null, probability_clean_sheet: null,
+          team_attack_ease_index: 150, team_defence_ease_index: 70, team_overall_ease_index: 110,
+          team_official_fdr: 1,
+          team_lambda_for: ASYM_ROW_LAMBDA, team_lambda_against: ASYM_ROW_LAMBDA,
+          team_probability_clean_sheet: null,
+        },
+      ],
+    };
+    const before = JSON.stringify(player);
+    vi.mocked(loadPlayers).mockResolvedValueOnce({ players: [player], manifest: null });
+    vi.mocked(loadFixtureMatrix).mockResolvedValueOnce({
+      teams: asymLeague("run-a"),
+      schedule: {
+        schema_version: 1,
+        semantics: "current_at_export_not_forecast_vintage",
+        export_created_at: "2026-08-20T00:00:00+00:00",
+        database_sha256: "d".repeat(64),
+        teams: [],
+      },
+      manifest: null,
+      easeIndexFormulaVersion: "fixture-ease-v1",
+    });
+    render(<PlayersPage />);
+    await waitFor(() => expect(screen.getByText("Asym Forward")).toBeInTheDocument());
+    const row = screen.getByText("Asym Forward").closest("tr")!;
+    const chip = () => within(row).getAllByTestId("chip").find((c) => c.dataset.gw === "1")!;
+    const view = screen.getByRole("radiogroup", { name: "View" });
+    expect(within(view).getByRole("radio", { name: "Overall" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Opponent strength" })).toBeChecked();
+
+    // Overall: the composite hides the asymmetry (102, average); the headline is the published xP.
+    expect(chip()).toHaveTextContent(/GW1 · 6\.2/);
+    expect(chip()).toHaveAttribute("data-bucket", "average");
+    expect(chip()).toHaveAccessibleName(/^GW1 vs ASY \(H\): colour source opponent strength 102; xP 6\.20/);
+
+    // Attack: the opponent's DEFENCE strength (80, Asym concedes a lot) -> green; xP unchanged.
+    await user.click(within(view).getByRole("radio", { name: "Attack" }));
+    expect(chip()).toHaveTextContent(/GW1 · 6\.2/);
+    expect(chip()).toHaveAttribute("data-bucket", "much-easier");
+    expect(chip().className).toContain("bg-green-600");
+    expect(chip()).toHaveAccessibleName(/^GW1 vs ASY \(H\): colour source opponent defence strength 80; xP 6\.20/);
+    expect(screen.getByText("Green = weak opponent defence · Red = strong opponent defence")).toBeInTheDocument();
+
+    // Defense: the opponent's ATTACK strength (130, Asym attacks strongly) -> red; xP unchanged.
+    await user.click(within(view).getByRole("radio", { name: "Defense" }));
+    expect(chip()).toHaveTextContent(/GW1 · 6\.2/);
+    expect(chip()).toHaveAttribute("data-bucket", "much-harder");
+    expect(chip().className).toContain("bg-red-600");
+    expect(chip()).toHaveAccessibleName(/^GW1 vs ASY \(H\): colour source opponent attack strength 130; xP 6\.20/);
+    expect(screen.getByTitle("Published xP for GW1: 6.2")).toHaveTextContent("6.2");
+
+    // Club ease colours on the club's own ease indices, never the opponent component; the
+    // opponent primitive is still named by the view's component inside the tooltip.
+    await user.click(screen.getByRole("radio", { name: "Club ease" }));
+    expect(chip()).toHaveTextContent(/GW1 · 6\.2/);
+    expect(chip()).toHaveAttribute("data-bucket", "much-harder"); // team_defence_ease_index 70
+    expect(chip()).not.toHaveAccessibleName(/colour source/);
+    expect(chip()).toHaveAccessibleName(/, opponent attack strength 130$/);
+    await user.click(within(view).getByRole("radio", { name: "Attack" }));
+    expect(chip()).toHaveAttribute("data-bucket", "much-easier"); // team_attack_ease_index 150
+    expect(chip()).toHaveAccessibleName(/, opponent defence strength 80$/);
+    await user.click(screen.getByRole("radio", { name: "Official FDR" }));
+    expect(chip()).toHaveTextContent(/GW1 · FDR 1/);
+    expect(JSON.stringify(player)).toBe(before);
   });
 
   it("explains when the export carries no players at all", async () => {

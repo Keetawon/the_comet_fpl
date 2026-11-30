@@ -84,6 +84,8 @@ import {
   buildOpponentStrength,
   fixtureEnvironmentLabels,
   opponentStrengthBucket,
+  opponentStrengthForView,
+  opponentStrengthLabel,
   scheduleEaseProxy,
   type OpponentStrength,
 } from "@/lib/opponentStrength";
@@ -145,9 +147,18 @@ function previousSeason(season: string): string | null {
 const fmt = (value: number | null | undefined, digits = 1) =>
   value == null ? "–" : value.toFixed(digits);
 
-function horizonHeader(colorSource: ColorSource, gwFrom: number, gwTo: number): string {
-  if (colorSource === "opponent") return `Avg Opp str (GW${gwFrom}-${gwTo})`;
-  if (colorSource === "ease") return `Avg Club ease (GW${gwFrom}-${gwTo})`;
+// The opponent source follows the analytical view: Attack evaluates the opponent's DEFENCE
+// strength (what the row club must score against), Defense the opponent's ATTACK strength
+// (what it must keep out). All three share one scale and direction, so the sort and the
+// bucket thresholds are unchanged; only the column name tells the user which one is shown.
+function horizonHeader(colorSource: ColorSource, view: ViewMode, gwFrom: number, gwTo: number): string {
+  const scope = `(GW${gwFrom}-${gwTo})`;
+  if (colorSource === "opponent") {
+    if (view === "attack") return `Avg Opp def ${scope}`;
+    if (view === "defense") return `Avg Opp atk ${scope}`;
+    return `Avg Opp str ${scope}`;
+  }
+  if (colorSource === "ease") return `Avg Club ease ${scope}`;
   return "Avg FDR";
 }
 
@@ -159,6 +170,12 @@ function horizonTitle(
 ): string {
   const scope = `GW${gwFrom}-${gwTo}`;
   if (colorSource === "opponent") {
+    if (view === "attack") {
+      return `Average opponent defence strength across measured ${scope} fixture cards; lower = weaker opponent defence, i.e. a better attacking schedule; every DGW leg counts.`;
+    }
+    if (view === "defense") {
+      return `Average opponent attack strength across measured ${scope} fixture cards; lower = weaker opponent attack, i.e. a better clean-sheet schedule; every DGW leg counts.`;
+    }
     return `Average opponent-strength index across measured ${scope} fixture cards; every DGW leg counts.`;
   }
   if (colorSource === "fdr") {
@@ -185,6 +202,13 @@ function scheduleEaseValue(
   return easeProxy.overallEase;
 }
 
+/** Direction hint appended to a schedule-only opponent proxy; the overall wording is unchanged. */
+const OPPONENT_PROXY_DIRECTION: Record<ViewMode, string> = {
+  overall: "",
+  attack: " (lower = weaker opponent defence, i.e. easier to score against)",
+  defense: " (lower = weaker opponent attack, i.e. easier to keep a clean sheet)",
+};
+
 function scheduleSourceMetric(
   fixture: ScheduleFixture,
   teamCode: number,
@@ -193,7 +217,9 @@ function scheduleSourceMetric(
   strengthOf: (teamCode: number) => OpponentStrength | null,
 ) {
   const opponentStrength = strengthOf(fixture.opponent_team_code);
-  const opponentIndex = opponentStrength?.index ?? null;
+  // Schedule-only cards sit beyond the forecast horizon, so they reuse the selected vintage's
+  // view-aware opponent component: the same number the modelled cards colour on in this view.
+  const opponentIndex = opponentStrengthForView(opponentStrength, view);
   const easeProxy = scheduleEaseProxy(strengthOf(teamCode), opponentStrength);
   const value =
     colorSource === "opponent"
@@ -209,11 +235,12 @@ function scheduleSourceMetric(
         : easeBucket(value);
   const display =
     value == null ? "—" : colorSource === "fdr" ? `FDR ${value.toFixed(0)}` : value.toFixed(0);
+  const component = opponentStrengthLabel(view).toLowerCase();
   const description =
     colorSource === "opponent"
       ? value == null
-        ? "selected-vintage opponent strength proxy unavailable"
-        : `selected-vintage opponent strength proxy ${value.toFixed(0)}`
+        ? `selected-vintage ${component} proxy unavailable`
+        : `selected-vintage ${component} proxy ${value.toFixed(0)}${OPPONENT_PROXY_DIRECTION[view]}`
       : colorSource === "fdr"
         ? value == null
           ? "current official FDR unavailable"
@@ -286,7 +313,8 @@ function TeamGwCell({
         const labels = fixtureEnvironmentLabels(f);
         const details = [
           metric.title,
-          "Opponent strength " + fmt(opponentIndex, 0) + " · Atk " + fmt(strength?.attackStrength, 0) +
+          // Always the full three-number breakdown, whichever component this view colours on.
+          "Opponent strength " + fmt(strength?.index, 0) + " · Atk " + fmt(strength?.attackStrength, 0) +
             " / Def " + fmt(strength?.defenceStrength, 0),
           "λ for " + fmt(f.lambda_for, 2) + " / λ against " + fmt(f.lambda_against, 2),
           ...labels,
@@ -549,9 +577,12 @@ export function FixtureMatrixPage() {
     () => (teamCode: number) => opponentStrength.get(teamCode) ?? null,
     [opponentStrength],
   );
+  // The component the opponent source colours on follows the analytical view, so chips, the
+  // horizon average and its sort all move together when the view toggle changes.
+  const view = filters?.view ?? "overall";
   const opponentIndexOf = useMemo(
-    () => (teamCode: number) => strengthOf(teamCode)?.index ?? null,
-    [strengthOf],
+    () => (teamCode: number) => opponentStrengthForView(strengthOf(teamCode), view),
+    [strengthOf, view],
   );
 
   const rows: TeamRow[] = useMemo(() => {
@@ -701,7 +732,7 @@ export function FixtureMatrixPage() {
             }
           >
             {filters
-              ? horizonHeader(colorSource, filters.gwFrom, filters.gwTo)
+              ? horizonHeader(colorSource, filters.view, filters.gwFrom, filters.gwTo)
               : "Fixture average"}
           </span>
         ),
@@ -901,6 +932,7 @@ export function FixtureMatrixPage() {
           colorSource={colorSource}
           onColorSourceChange={setColorSource}
           easeIndexFormulaVersion={state.easeVersion}
+          view={filters?.view ?? "overall"}
         />
         {(sdpPrimaryCount > 0 || sdpFallbackCount > 0 || coldStartTeams.length > 0) && (
           <p className="my-1 inline-flex rounded-full border px-2 py-0.5 text-xs" aria-label="Forecast environment coverage">
@@ -914,7 +946,9 @@ export function FixtureMatrixPage() {
         <p className="mt-1 text-xs text-muted-foreground">
           Sorted by the selected source average, highest first (click any column to re-sort).
           Opponent strength, club ease, and official FDR each own the table average, every card
-          headline, and the card's colour tier. Every measured double-gameweek leg counts.
+          headline, and the card's colour tier. Every measured double-gameweek leg counts. Under
+          the Attack and Defense views, Opponent strength colours on the opponent's defence or
+          attack strength (same scale: 100 = average, lower = easier).
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           Beyond GW{runBounds.to}, current official fixtures use current schedule FDR or a fixed

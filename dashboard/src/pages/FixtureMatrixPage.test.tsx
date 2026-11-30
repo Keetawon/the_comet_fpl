@@ -13,10 +13,15 @@ import summarySample from "@/data/sampleSummary.json";
 import type {
   FixtureScheduleOverlay,
   NextGwPlan,
+  ScheduleFixture,
+  ScheduleTeam,
   SummaryData,
   TeamActualFixture,
   TeamActualsData,
+  TeamFixture,
+  TeamRecord,
 } from "@/data/types";
+import { buildOpponentStrength } from "@/lib/opponentStrength";
 import { FixtureMatrixPage } from "./FixtureMatrixPage";
 
 vi.mock("@/data/competitiveSchedule", () => ({ loadCompetitiveSchedule: vi.fn().mockRejectedValue(new Error("No cup snapshot in fixture test")) }));
@@ -156,6 +161,155 @@ const schedule: FixtureScheduleOverlay = {
     },
   ],
 };
+
+// An asymmetric league for the view-aware opponent colouring. Each row club faces one
+// opponent whose attack and defence strengths point in OPPOSITE directions while the
+// composite index sits at the league average, so only the analytical view can tell green
+// from red. Lambdas are exact multiples of a 1.0 league mean: Asym scores 1.3 and concedes
+// 1.25 (attack 130 / defence 80), Bysm scores 0.8 and concedes 1/1.3 (attack 80 / defence
+// 130); the two symmetric row clubs balance the mean at exactly 1.0.
+const ASYM_ROW_LAMBDA = 0.9701923076923077;
+const ASYM_KICKOFFS = [
+  "2026-08-22T14:00:00+00:00",
+  "2026-08-29T14:00:00+00:00",
+  "2026-09-12T14:00:00+00:00",
+  "2026-09-19T14:00:00+00:00",
+  "2026-09-26T14:00:00+00:00",
+];
+
+function asymTeamFixture(
+  gw: number,
+  fixture: number,
+  opponent: number,
+  short: string,
+  wasHome: boolean,
+  lambdaFor: number,
+  lambdaAgainst: number,
+  ease: number,
+  fdr: number,
+): TeamFixture {
+  return {
+    gw,
+    fixture,
+    kickoff_time: ASYM_KICKOFFS[gw - 1],
+    opponent_team_code: opponent,
+    opponent_short_name: short,
+    was_home: wasHome,
+    lambda_for: lambdaFor,
+    lambda_against: lambdaAgainst,
+    probability_clean_sheet: null,
+    attack_ease_index: ease,
+    defence_ease_index: ease,
+    overall_ease_index: ease,
+    ease_index_formula_version: "fixture-ease-v1",
+    official_fdr: fdr,
+    stage_a_league_average_team: false,
+  };
+}
+
+const asymRecord = (
+  team_code: number,
+  team_name: string,
+  short_name: string,
+  fixtures: TeamFixture[],
+): TeamRecord => ({
+  run_id: "sample-run-0001",
+  as_of: "2026-08-21T17:30:00+00:00",
+  season: "2026-27",
+  team_code,
+  team_name,
+  short_name,
+  form: null,
+  fixtures,
+});
+
+/** The forecast vintage: GW1-2 modelled for all four clubs. */
+function asymLeague(): TeamRecord[] {
+  const l = ASYM_ROW_LAMBDA;
+  return [
+    // Row One faces Asym (strong attack, weak defence). Each row club's own ease and FDR
+    // are unlike any opponent value, so the three sources can never be mistaken.
+    asymRecord(201, "Row One", "RW1", [
+      asymTeamFixture(1, 1001, 202, "ASY", true, l, l, 150, 1),
+      asymTeamFixture(2, 1002, 202, "ASY", false, l, l, 150, 1),
+    ]),
+    asymRecord(202, "Asym", "ASY", [
+      asymTeamFixture(1, 1001, 201, "RW1", false, 1.3, 1.25, 100, 3),
+      asymTeamFixture(2, 1002, 201, "RW1", true, 1.3, 1.25, 100, 3),
+    ]),
+    asymRecord(203, "Row Two", "RW2", [
+      asymTeamFixture(1, 1003, 204, "BYS", true, l, l, 70, 5),
+      asymTeamFixture(2, 1004, 204, "BYS", false, l, l, 70, 5),
+    ]),
+    asymRecord(204, "Bysm", "BYS", [
+      asymTeamFixture(1, 1003, 203, "RW2", false, 0.8, 1 / 1.3, 100, 3),
+      asymTeamFixture(2, 1004, 203, "RW2", true, 0.8, 1 / 1.3, 100, 3),
+    ]),
+  ];
+}
+
+const asymScheduleSide = (
+  gw: number,
+  fixture: number,
+  opponent: number,
+  short: string,
+  wasHome: boolean,
+  official_fdr: number,
+): ScheduleFixture => ({
+  gw,
+  fixture,
+  kickoff_time: ASYM_KICKOFFS[gw - 1],
+  opponent_team_code: opponent,
+  opponent_short_name: short,
+  was_home: wasHome,
+  official_fdr: official_fdr,
+});
+
+/** Current official schedule: GW1-2 as modelled, GW3-5 schedule-only cards. */
+function asymSchedule(): FixtureScheduleOverlay {
+  const team = (
+    team_code: number,
+    team_name: string,
+    short_name: string,
+    fixtures: ScheduleFixture[],
+  ): ScheduleTeam => ({ season: "2026-27", team_code, team_name, short_name, fixtures });
+  return {
+    schema_version: 2,
+    semantics: "current_at_export_not_forecast_vintage",
+    export_created_at: "2026-08-20T12:00:00+00:00",
+    database_sha256: "a".repeat(64),
+    teams: [
+      team(201, "Row One", "RW1", [
+        asymScheduleSide(1, 1001, 202, "ASY", true, 1),
+        asymScheduleSide(2, 1002, 202, "ASY", false, 1),
+        asymScheduleSide(3, 1005, 204, "BYS", false, 1),
+        asymScheduleSide(4, 1006, 202, "ASY", true, 1),
+        asymScheduleSide(5, 1007, 202, "ASY", false, 1),
+      ]),
+      team(202, "Asym", "ASY", [
+        asymScheduleSide(1, 1001, 201, "RW1", false, 3),
+        asymScheduleSide(2, 1002, 201, "RW1", true, 3),
+        asymScheduleSide(3, 1009, 203, "RW2", false, 3),
+        asymScheduleSide(4, 1006, 201, "RW1", false, 3),
+        asymScheduleSide(5, 1007, 201, "RW1", true, 3),
+      ]),
+      team(203, "Row Two", "RW2", [
+        asymScheduleSide(1, 1003, 204, "BYS", true, 5),
+        asymScheduleSide(2, 1004, 204, "BYS", false, 5),
+        asymScheduleSide(3, 1009, 202, "ASY", true, 5),
+        asymScheduleSide(4, 1010, 204, "BYS", false, 5),
+        asymScheduleSide(5, 1011, 204, "BYS", true, 5),
+      ]),
+      team(204, "Bysm", "BYS", [
+        asymScheduleSide(1, 1003, 203, "RW2", false, 3),
+        asymScheduleSide(2, 1004, 203, "RW2", true, 3),
+        asymScheduleSide(3, 1005, 201, "RW1", true, 1),
+        asymScheduleSide(4, 1010, 203, "RW2", true, 5),
+        asymScheduleSide(5, 1011, 203, "RW2", false, 5),
+      ]),
+    ],
+  };
+}
 
 vi.mock("@/data/load", () => ({
   loadFixtureMatrix: vi.fn(),
@@ -475,16 +629,18 @@ describe("FixtureMatrixPage", () => {
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
 
     await user.click(screen.getByRole("radio", { name: "Attack" }));
+    // Under the opponent source the Attack view colours on the OPPONENT'S DEFENCE strength:
+    // Beta concedes heavily (def ~82), so the column name and the card move together.
     expect(
-      screen.getByRole("columnheader", { name: /Avg Opp str \(GW1-5\)/ }),
+      screen.getByRole("columnheader", { name: /Avg Opp def \(GW1-5\)/ }),
     ).toBeInTheDocument();
     const alphaAttackRow = screen.getByText("Alpha").closest("tr");
     expect(alphaAttackRow).not.toBeNull();
     const alphaAttackGw1 = within(alphaAttackRow!)
       .getAllByTestId("chip")
       .find((chip) => chip.dataset.gw === "1");
-    expect(alphaAttackGw1).toHaveTextContent(/GW1 · 90/);
-    expect(alphaAttackGw1).toHaveAttribute("data-bucket", "easier");
+    expect(alphaAttackGw1).toHaveTextContent(/GW1 · 82/);
+    expect(alphaAttackGw1).toHaveAttribute("data-bucket", "much-easier");
     expect(
       screen.getByText(/highest selected-view modelled published expected goals for at 2\.10/i),
     ).toBeInTheDocument();
@@ -520,6 +676,159 @@ describe("FixtureMatrixPage", () => {
     expect(alphaDefenseGw1).toHaveTextContent(/GW1 · 131/);
     expect(alphaDefenseGw1).toHaveAttribute("data-bucket", "much-easier");
     expect(alphaDefenseGw1).toHaveAccessibleName(/selected club defense ease index 131/i);
+  });
+
+  it("colours Opponent strength by the opponent's defence in Attack and its attack in Defense", async () => {
+    const user = userEvent.setup();
+    const teams = asymLeague();
+    const before = JSON.stringify(teams);
+    // Preconditions on the published derivation: the asymmetry is real and the composite hides it.
+    const strength = buildOpponentStrength(teams);
+    expect(strength.get(202)!.leagueAverage).toBeCloseTo(1, 10);
+    expect(strength.get(202)!.attackStrength).toBeCloseTo(130, 6);
+    expect(strength.get(202)!.defenceStrength).toBeCloseTo(80, 6);
+    expect(strength.get(204)!.attackStrength).toBeCloseTo(80, 6);
+    expect(strength.get(204)!.defenceStrength).toBeCloseTo(130, 6);
+    expect(strength.get(202)!.index).toBeCloseTo(101.98, 2);
+    expect(strength.get(204)!.index).toBeCloseTo(101.98, 2);
+    vi.mocked(loadFixtureMatrix).mockResolvedValueOnce({
+      teams,
+      schedule: asymSchedule(),
+      manifest: null,
+      easeIndexFormulaVersion: "fixture-ease-v1",
+    });
+    const { container } = render(<FixtureMatrixPage />);
+    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await waitFor(() => expect(screen.getByText("Row One")).toBeInTheDocument());
+
+    const rowOne = () => screen.getByText("Row One").closest("tr")!;
+    const rowTwo = () => screen.getByText("Row Two").closest("tr")!;
+    const card = (row: HTMLElement, gw: string, testId = "chip") =>
+      within(row).getAllByTestId(testId).find((c) => c.dataset.gw === gw)!;
+    const header = () => screen.getByRole("columnheader", { name: /^Avg Opp/ });
+    const order = () =>
+      [...container.querySelectorAll("tbody > tr")]
+        .map((row) =>
+          row.textContent?.includes("Row One")
+            ? "Row One"
+            : row.textContent?.includes("Row Two")
+              ? "Row Two"
+              : null,
+        )
+        .filter((name): name is "Row One" | "Row Two" => name != null);
+
+    // Overall: the composite hides the asymmetry. Both row clubs read an average opponent (102).
+    expect(header()).toHaveTextContent("Avg Opp str (GW1-5)");
+    expect(
+      screen.getByTitle(/Average opponent-strength index across measured GW1-5 fixture cards/),
+    ).toBeInTheDocument();
+    expect(card(rowOne(), "1")).toHaveTextContent(/GW1 · 102/);
+    expect(card(rowOne(), "1")).toHaveAttribute("data-bucket", "average");
+    expect(card(rowOne(), "1").className).not.toMatch(/bg-(green|red)/);
+    expect(card(rowOne(), "1")).toHaveAccessibleName(/selected opponent strength 102/);
+    expect(card(rowTwo(), "1")).toHaveAttribute("data-bucket", "average");
+    expect(within(rowOne()).getByText("102.0")).toBeInTheDocument();
+    expect(within(rowTwo()).getByText("102.0")).toBeInTheDocument();
+    expect(screen.getByText("Green = weak opponent · Red = strong opponent")).toBeInTheDocument();
+
+    // Attack: the OPPONENT'S DEFENCE strength. Asym concedes a lot (80) -> green for Row One;
+    // Bysm defends well (130) -> red for Row Two. Header, cards, average and sort move together.
+    await user.click(screen.getByRole("radio", { name: "Attack" }));
+    expect(header()).toHaveTextContent("Avg Opp def (GW1-5)");
+    expect(
+      screen.getByTitle(
+        /Average opponent defence strength across measured GW1-5 fixture cards; lower = weaker opponent defence/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Avg Opp str/ })).not.toBeInTheDocument();
+    expect(card(rowOne(), "1")).toHaveTextContent(/GW1 · 80/);
+    expect(card(rowOne(), "1")).toHaveAttribute("data-bucket", "much-easier");
+    expect(card(rowOne(), "1").className).toContain("bg-green-600");
+    expect(card(rowOne(), "1")).toHaveAccessibleName(/selected opponent defence strength 80/);
+    // the full three-number breakdown stays inspectable whichever component is coloured
+    expect(card(rowOne(), "1")).toHaveAccessibleName(/Opponent strength 102 · Atk 130 \/ Def 80/);
+    expect(card(rowTwo(), "1")).toHaveTextContent(/GW1 · 130/);
+    expect(card(rowTwo(), "1")).toHaveAttribute("data-bucket", "much-harder");
+    expect(card(rowTwo(), "1").className).toContain("bg-red-600");
+    expect(card(rowTwo(), "1")).toHaveAccessibleName(/selected opponent defence strength 130/);
+    expect(card(rowTwo(), "1")).toHaveAccessibleName(/Opponent strength 102 · Atk 80 \/ Def 130/);
+    // Row One: 80, 80, 130, 80, 80 -> 90.0. Row Two: 130, 130, 80, 130, 130 -> 120.0.
+    expect(within(rowOne()).getByText("90.0")).toBeInTheDocument();
+    expect(within(rowTwo()).getByText("120.0")).toBeInTheDocument();
+    expect(order()).toEqual(["Row Two", "Row One"]);
+    expect(
+      screen.getByText("Green = weak opponent defence · Red = strong opponent defence"),
+    ).toBeInTheDocument();
+    // schedule-only cards beyond the modelled horizon use the same view-aware proxy
+    expect(card(rowOne(), "3", "schedule-chip")).toHaveTextContent(/GW3 · 130/);
+    expect(card(rowOne(), "3", "schedule-chip")).toHaveAttribute("data-bucket", "much-harder");
+    expect(card(rowOne(), "3", "schedule-chip")).toHaveAccessibleName(
+      /selected metric is selected-vintage opponent defence strength proxy 130 \(lower = weaker opponent defence/,
+    );
+    expect(card(rowOne(), "4", "schedule-chip")).toHaveTextContent(/GW4 · 80/);
+    expect(card(rowOne(), "4", "schedule-chip")).toHaveAttribute("data-bucket", "much-easier");
+
+    // Defense: the OPPONENT'S ATTACK strength. Asym attacks strongly (130) -> red for Row One;
+    // Bysm attacks weakly (80) -> green for Row Two. The sort flips with it.
+    await user.click(screen.getByRole("radio", { name: "Defense" }));
+    expect(header()).toHaveTextContent("Avg Opp atk (GW1-5)");
+    expect(
+      screen.getByTitle(
+        /Average opponent attack strength across measured GW1-5 fixture cards; lower = weaker opponent attack/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Avg Opp def/ })).not.toBeInTheDocument();
+    expect(card(rowOne(), "1")).toHaveTextContent(/GW1 · 130/);
+    expect(card(rowOne(), "1")).toHaveAttribute("data-bucket", "much-harder");
+    expect(card(rowOne(), "1").className).toContain("bg-red-600");
+    expect(card(rowOne(), "1")).toHaveAccessibleName(/selected opponent attack strength 130/);
+    expect(card(rowOne(), "1")).toHaveAccessibleName(/Opponent strength 102 · Atk 130 \/ Def 80/);
+    expect(card(rowTwo(), "1")).toHaveTextContent(/GW1 · 80/);
+    expect(card(rowTwo(), "1")).toHaveAttribute("data-bucket", "much-easier");
+    expect(card(rowTwo(), "1").className).toContain("bg-green-600");
+    // Row One: 130, 130, 80, 130, 130 -> 120.0. Row Two: 80, 80, 130, 80, 80 -> 90.0.
+    expect(within(rowOne()).getByText("120.0")).toBeInTheDocument();
+    expect(within(rowTwo()).getByText("90.0")).toBeInTheDocument();
+    expect(order()).toEqual(["Row One", "Row Two"]);
+    expect(
+      screen.getByText("Green = weak opponent attack · Red = strong opponent attack"),
+    ).toBeInTheDocument();
+    expect(card(rowOne(), "3", "schedule-chip")).toHaveTextContent(/GW3 · 80/);
+    expect(card(rowOne(), "3", "schedule-chip")).toHaveAttribute("data-bucket", "much-easier");
+    expect(card(rowOne(), "3", "schedule-chip")).toHaveAccessibleName(
+      /selected metric is selected-vintage opponent attack strength proxy 80 \(lower = weaker opponent attack/,
+    );
+
+    // Back to Overall restores the composite exactly.
+    await user.click(screen.getByRole("radio", { name: "Overall" }));
+    expect(header()).toHaveTextContent("Avg Opp str (GW1-5)");
+    expect(card(rowOne(), "1")).toHaveTextContent(/GW1 · 102/);
+    expect(card(rowOne(), "1")).toHaveAttribute("data-bucket", "average");
+    expect(card(rowOne(), "1")).toHaveAccessibleName(/selected opponent strength 102/);
+
+    // The other two sources never take the opponent component, in any view.
+    await user.click(screen.getByRole("radio", { name: "Club ease" }));
+    await user.click(screen.getByRole("radio", { name: "Attack" }));
+    expect(
+      screen.getByRole("columnheader", { name: /Avg Club ease \(GW1-5\)/ }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /Avg Opp/ })).not.toBeInTheDocument();
+    expect(card(rowOne(), "1")).toHaveTextContent(/GW1 · 150/);
+    expect(card(rowOne(), "1")).toHaveAttribute("data-bucket", "much-easier");
+    expect(card(rowOne(), "1")).toHaveAccessibleName(/selected club attack ease index 150/);
+    expect(card(rowOne(), "1")).not.toHaveAccessibleName(/opponent/);
+    expect(card(rowTwo(), "1")).toHaveTextContent(/GW1 · 70/);
+    expect(card(rowTwo(), "1")).toHaveAttribute("data-bucket", "much-harder");
+    await user.click(screen.getByRole("radio", { name: "Defense" }));
+    expect(card(rowOne(), "1")).toHaveTextContent(/GW1 · 150/);
+    expect(card(rowOne(), "1")).toHaveAttribute("data-bucket", "much-easier");
+    await user.click(screen.getByRole("radio", { name: "Official FDR" }));
+    expect(screen.getByRole("columnheader", { name: "Avg FDR" })).toBeInTheDocument();
+    expect(card(rowOne(), "1")).toHaveTextContent(/GW1 · FDR 1/);
+    expect(card(rowOne(), "1")).toHaveAttribute("data-bucket", "much-easier");
+    expect(card(rowTwo(), "1")).toHaveTextContent(/GW1 · FDR 5/);
+    expect(card(rowTwo(), "1")).toHaveAttribute("data-bucket", "much-harder");
+    expect(JSON.stringify(teams)).toBe(before);
   });
 
   it("colours later fixtures with explicit proxies and current official FDR", async () => {

@@ -16,6 +16,7 @@ import {
   FDR_LEGEND,
   OPPONENT_LEGEND,
   type ColorSource,
+  type ViewMode,
 } from "@/lib/difficulty";
 
 interface DifficultyLegendProps {
@@ -24,6 +25,12 @@ interface DifficultyLegendProps {
   easeIndexFormulaVersion: string;
   /** What the defence view uses for club ease when a page needs a more specific note. */
   defenceScaleNote?: string;
+  /**
+   * Active analytical view. Opponent strength colours on the opponent's defence strength in
+   * Attack and on its attack strength in Defense, so the direction line names that component.
+   * Defaults to "overall" for pages without a view toggle.
+   */
+  view?: ViewMode;
 }
 
 const SOURCE_ORDER: readonly ColorSource[] = ["opponent", "ease", "fdr"];
@@ -34,15 +41,23 @@ const SOURCE_LABEL: Record<ColorSource, string> = {
   fdr: "Official FDR",
 };
 
+const OPPONENT_DIRECTION: Record<ViewMode, string> = {
+  overall: "Green = weak opponent · Red = strong opponent",
+  attack: "Green = weak opponent defence · Red = strong opponent defence",
+  defense: "Green = weak opponent attack · Red = strong opponent attack",
+};
+
 export function DifficultyLegend({
   colorSource,
   onColorSourceChange,
   easeIndexFormulaVersion,
   defenceScaleNote,
+  view = "overall",
 }: DifficultyLegendProps) {
   const descriptions: Record<ColorSource, string> = {
     opponent:
-      "Opponent strength from the vintage's model λ (100 = average club, higher = stronger opponent; display-time derivation, never blended into ease or FDR).",
+      "Opponent strength from the vintage's model λ (100 = average club, higher = stronger opponent; display-time derivation, never blended into ease or FDR). " +
+      "Under the Attack view it colours by the opponent's defence strength and under the Defense view by the opponent's attack strength, on the same scale and direction, so a lower value is always the greener fixture.",
     ease:
       `Ease index: 100 = league average, higher = easier (formula ${easeIndexFormulaVersion}). ` +
       (defenceScaleNote ?? "Defence view uses the club defence ease index."),
@@ -51,9 +66,7 @@ export function DifficultyLegend({
   const legend =
     colorSource === "ease" ? EASE_LEGEND : colorSource === "fdr" ? FDR_LEGEND : OPPONENT_LEGEND;
   const direction =
-    colorSource === "opponent"
-      ? "Green = weak opponent · Red = strong opponent"
-      : "Green = easier · Red = harder";
+    colorSource === "opponent" ? OPPONENT_DIRECTION[view] : "Green = easier · Red = harder";
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
       <TooltipProvider delayDuration={250}>
