@@ -5,8 +5,8 @@ import { loadCompetitiveSchedule, type CompetitiveSchedule } from "@/data/compet
 import { INTERNATIONAL_BREAK_SOURCE, internationalBreaksForRange } from "@/data/internationalBreaks";
 import type { FixtureScheduleOverlay, TeamRecord } from "@/data/types";
 import { calendarColumns, calendarFixtures, calendarRange, collapseInternationalDays, dailyCalendarColumns, footballDate, nextFixtureGameweek, listedClubGaps, MAX_DAILY_DAYS, leagueSlot, visibleCalendar, type CalendarFixture } from "@/lib/competitiveCalendar";
-import { BUCKET_CLASSES, FDR_LEGEND, OPPONENT_LEGEND, NULL_BUCKET_CLASS, fdrBucket } from "@/lib/difficulty";
-import { buildOpponentStrength, opponentStrengthBucket } from "@/lib/opponentStrength";
+import { BUCKET_CLASSES, FDR_LEGEND, OPPONENT_LEGEND, NULL_BUCKET_CLASS, fdrBucket, type ViewMode } from "@/lib/difficulty";
+import { buildOpponentStrength, opponentStrengthBucket, opponentStrengthForView, opponentStrengthLabel } from "@/lib/opponentStrength";
 import { DecisionTableFullscreen } from "@/components/DecisionTableFullscreen";
 import { MultiSelectFilter } from "@/components/MultiSelectFilter";
 import { TeamBadge } from "@/components/Avatars";
@@ -37,6 +37,7 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
   const [range, setRange] = useState<[string, string] | null>(null);
   const [horizon, setHorizon] = useState(toGw - fromGw + 1);
   const [colour, setColour] = useState<"opponent" | "fdr">("opponent");
+  const [strengthView, setStrengthView] = useState<ViewMode>("overall");
   const [view, setView] = useState<"weekly" | "daily">("weekly");
   const [expandedBreaks, setExpandedBreaks] = useState<string[]>([]);
   useEffect(() => {
@@ -80,6 +81,10 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
     ? leagueSlot(schedule, season, code, Number(column.key.slice(3))) : null;
   const strength = useMemo(() => buildOpponentStrength(teams), [teams]);
   const legend = colour === "opponent" ? OPPONENT_LEGEND : FDR_LEGEND;
+  const strengthLabel = opponentStrengthLabel(strengthView);
+  const strengthDirection = strengthView === "attack" ? " (lower = weaker opponent defence)"
+    : strengthView === "defense" ? " (lower = weaker opponent attack)" : "";
+  const strengthContext = `${strengthLabel.toLowerCase()}${strengthDirection}`;
   const description = (f: CalendarFixture) => `${f.opponent} (${venue(f.home)}) · ${f.gw === null ? f.competition : `GW${f.gw}`} · ${f.kickoff ? stamp(f.kickoff) : "Date TBC"}`;
   const gapText = (f: CalendarFixture) => gaps.has(f.key) ? `${gaps.get(f.key)!.days}d listed gap` : "Gap unavailable";
   const breakControlId = (start: string) => `calendar-break-${season}-${start}`;
@@ -125,19 +130,26 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
         </ToggleGroup>
         <label className="grid gap-1 text-xs text-muted-foreground">From<input aria-label="Calendar from" type="date" className="rounded border bg-background px-2 py-1.5 text-foreground" value={from} onChange={(e) => setRange([e.target.value, to])} /></label>
         <label className="grid gap-1 text-xs text-muted-foreground">To<input aria-label="Calendar to" type="date" className="rounded border bg-background px-2 py-1.5 text-foreground" value={to} onChange={(e) => setRange([from, e.target.value])} /></label>
-        <Button variant="ghost" size="sm" onClick={() => { setRange(null); setHorizon(toGw - fromGw + 1); setSelected([]); setColour("opponent"); setView("weekly"); setExpandedBreaks([]); }}>Reset calendar</Button>
+        <Button variant="ghost" size="sm" onClick={() => { setRange(null); setHorizon(toGw - fromGw + 1); setSelected([]); setColour("opponent"); setStrengthView("overall"); setView("weekly"); setExpandedBreaks([]); }}>Reset calendar</Button>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <ToggleGroup type="single" value={colour} onValueChange={(v) => { if (v) setColour(v as typeof colour); }} variant="outline" size="sm" aria-label="Calendar difficulty source">
           <ToggleGroupItem value="opponent">Opponent strength</ToggleGroupItem><ToggleGroupItem value="fdr">Official FDR</ToggleGroupItem>
         </ToggleGroup>
+        {colour === "opponent" && (
+          <ToggleGroup type="single" value={strengthView} onValueChange={(v) => { if (v) setStrengthView(v as ViewMode); }} variant="outline" size="sm" aria-label="Calendar opponent strength view">
+            <ToggleGroupItem value="overall">Overall</ToggleGroupItem>
+            <ToggleGroupItem value="attack">Attack</ToggleGroupItem>
+            <ToggleGroupItem value="defense">Defense</ToggleGroupItem>
+          </ToggleGroup>
+        )}
         {legend.map((l) => <span key={l.bucket} className={`rounded px-2 py-1 ${BUCKET_CLASSES[l.bucket]}`}>{l.label}</span>)}
         <span className="flex flex-wrap items-center gap-1" aria-label="Cup colours, darkest to lightest">
           {CUP_COLOURS.map((c) => <span key={c.code} title={c.name} className={`rounded px-2 py-1 ${c.classes}`}>{c.code}</span>)}
         </span>
         <span className={`rounded px-2 py-1 ${internationalClass}`}>International break</span>
       </div>
-      <p className="text-xs text-muted-foreground">PL colours use {colour === "opponent" ? `opponent strength from the selected forecast (${teams[0]?.as_of.slice(0, 10)})` : "current official FPL difficulty"}. Blue runs darkest to lightest: Champions League → Europa League → Conference League → FA Cup → League Cup. Shades identify competitions, not opponent difficulty. Yellow = international break, not confirmed player rest. A blank cell means no listed fixture.</p>
+      <p className="text-xs text-muted-foreground">PL colours use {colour === "opponent" ? `${strengthContext} from the selected forecast (${teams[0]?.as_of.slice(0, 10)})` : "current official FPL difficulty"}. Blue runs darkest to lightest: Champions League → Europa League → Conference League → FA Cup → League Cup. Shades identify competitions, not opponent difficulty. Yellow = international break, not confirmed player rest. A blank cell means no listed fixture.</p>
       {view === "daily" && <p className="text-xs text-muted-foreground">Listed gap = clear calendar days between the club’s previous and next listed games, excluding both match dates. This is not player recovery time: appearances, training, travel and national-team games are unknown. Missing cup schedules can hide games; an undated club fixture makes the gap unavailable.</p>}
       {view === "daily" && breaks.length > 0 && <p className="text-xs text-muted-foreground">International dates are folded by default. Use + Expand / − Collapse in a yellow column header to inspect individual days. Listed club games remain visible in either view.</p>}
     </div>
@@ -150,7 +162,7 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
     </div>}
     {invalidRange ? <p role="alert">{dailyTooWide ? "Daily view supports up to 366 days. Shorten the date range or use Weekly." : "Choose both dates, with the end date on or after the start date."}</p> : <>
       <p className="text-xs text-muted-foreground">{clubs.length} clubs · {view === "daily" ? `${dailyColumns.length} days · ${columns.length} columns` : `${columns.length} periods`} · {new Set(displayed.map((r) => r.key.slice(0, r.key.lastIndexOf(":")))).size} listed fixtures. {view === "daily" ? "Only games on the selected dates are shown; DGW legs keep their official GW. Empty days are not BGWs. Use Weekly for the complete GW/BGW view." : "Weekend columns include all official GW legs, including weekday games. DGW = multiple PL fixtures; BGW = no PL fixture in the published schedule."} Missing schedules stay unavailable.</p>
-      <DecisionTableFullscreen label="Club calendar table" captureContext={`${season} · All competitions · ${view} · ${from} to ${to} · ${clubs.length} clubs · ${colour === "opponent" ? "Opponent strength" : "Official FDR"}. Blue darkest to lightest: UCL > UEL > UECL > FAC > LC (competition, not difficulty); yellow: international break. Forecast as of ${teams[0]?.as_of ?? "unavailable"}; schedule exported ${schedule.export_created_at ?? "unavailable"}. Missing cup schedules remain unknown.`}>
+      <DecisionTableFullscreen label="Club calendar table" captureContext={`${season} · All competitions · ${view} · ${from} to ${to} · ${clubs.length} clubs · ${colour === "opponent" ? strengthContext : "Official FDR"}. Blue darkest to lightest: UCL > UEL > UECL > FAC > LC (competition, not difficulty); yellow: international break. Forecast as of ${teams[0]?.as_of ?? "unavailable"}; schedule exported ${schedule.export_created_at ?? "unavailable"}. Missing cup schedules remain unknown.`}>
         {({isFullscreen}) => <div className={`${isFullscreen ? "min-h-0 flex-1" : "max-h-[72vh]"} overflow-auto overscroll-contain`}>
           <TooltipProvider delayDuration={200}>
             <table aria-label={view === "daily" ? "All competitions by day" : "All competitions by period"} className="table-fixed border-collapse text-xs tabular-nums" style={{width: 152 + columns.length * columnWidth}}>
@@ -174,10 +186,23 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
                   {slotLabel(t.team_code, c) === "UNAVAILABLE" && <span className="text-[10px] text-muted-foreground">Unavailable</span>}
                   {slotLabel(t.team_code, c) === "DGW" && <span className="mb-0.5 block rounded bg-blue-50 text-[9px] font-semibold text-blue-800 dark:bg-blue-950 dark:text-blue-200">DGW · {cellFixtures(t.team_code, c.key).length} fixtures</span>}
                   {cellFixtures(t.team_code, c.key).map((f) => {
-                  const value = colour === "fdr" ? f.fdr : strength.get(f.opponentCode ?? -1)?.index;
+                  const opponent = strength.get(f.opponentCode ?? -1);
+                  const value = colour === "fdr" ? f.fdr : opponentStrengthForView(opponent, strengthView);
                   const bucket = colour === "fdr" ? fdrBucket(value ?? null) : opponentStrengthBucket(value);
                   return <Tooltip key={f.key}><TooltipTrigger asChild><button type="button" className={`block w-full rounded-sm px-1 leading-tight ${view === "daily" ? "py-0.5" : "py-1"} ${f.gw === null ? cupColour(f.competition) : bucket ? BUCKET_CLASSES[bucket] : NULL_BUCKET_CLASS}`} aria-label={`${t.team_name}: ${description(f)}`}><span className="block font-semibold">{f.opponent} <span className="font-normal">({venue(f.home)})</span></span>{c.collapsedDays && f.kickoff && <span className="block text-[9px]">{new Date(f.kickoff).toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" })}</span>}<span className="block text-[10px]">{f.gw === null ? f.competition : `GW${f.gw}`}{view === "daily" && f.kickoff ? ` · ${kickoffTime(f.kickoff)}` : ""}</span>{view === "daily" && <><span className="block text-[9px]">{gapText(f)}</span>{f.gw !== null && leagueSlot(schedule, season, f.teamCode, f.gw) === "DGW" && <span className="block text-[9px] font-semibold">DGW</span>}</>}</button></TooltipTrigger>
-                    <TooltipContent side="top" className="block max-w-72 space-y-1 p-3 text-xs"><p className="font-semibold">{t.team_name} · {f.opponentName} ({venue(f.home)})</p><p>{f.competitionName}{f.gw !== null ? ` · GW${f.gw}` : ""}</p><p>{f.kickoff ? `${stamp(f.kickoff)} UK` : "Date/time TBC"} · {f.status}</p>{view === "daily" && <p>{gapText(f)}{gaps.has(f.key) ? ` since ${stamp(gaps.get(f.key)!.previousKickoff)} UK. Counts clear dates between listed club games; not confirmed player rest.` : ": no previous dated game, or an undated club fixture remains."}</p>}{f.gw !== null && <p>{colour === "fdr" ? "Official FDR" : "Opponent strength"}: {value == null ? "Unavailable" : value.toFixed(1)}</p>}<p>{f.source} {f.source === "FPL" ? "schedule export" : "source version"}: {stamp(f.knownAt)} UK</p></TooltipContent>
+                    <TooltipContent side="top" className="block max-w-72 space-y-1 p-3 text-xs">
+                      <p className="font-semibold">{t.team_name} · {f.opponentName} ({venue(f.home)})</p>
+                      <p>{f.competitionName}{f.gw !== null ? ` · GW${f.gw}` : ""}</p>
+                      <p>{f.kickoff ? `${stamp(f.kickoff)} UK` : "Date/time TBC"} · {f.status}</p>
+                      {view === "daily" && <p>{gapText(f)}{gaps.has(f.key) ? ` since ${stamp(gaps.get(f.key)!.previousKickoff)} UK. Counts clear dates between listed club games; not confirmed player rest.` : ": no previous dated game, or an undated club fixture remains."}</p>}
+                      {f.gw !== null && <>
+                        <p>{colour === "fdr" ? "Official FDR" : strengthLabel}: {value == null ? "Unavailable" : value.toFixed(1)}</p>
+                        {colour === "opponent" && opponent?.index != null && (
+                          <p>Opponent strength {opponent.index.toFixed(0)} · Atk {opponent.attackStrength?.toFixed(0) ?? "—"} / Def {opponent.defenceStrength?.toFixed(0) ?? "—"}</p>
+                        )}
+                      </>}
+                      <p>{f.source} {f.source === "FPL" ? "schedule export" : "source version"}: {stamp(f.knownAt)} UK</p>
+                    </TooltipContent>
                   </Tooltip>;
                 })}</td>)}</tr>)}</tbody>
             </table>
