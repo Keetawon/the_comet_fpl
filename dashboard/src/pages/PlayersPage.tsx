@@ -51,7 +51,10 @@ import {
   aggregateObservedPoints,
   aggregatePlayerActuals,
   averageBpsPerAppearance,
+  averageExpectedAssistsPer30PlusMatch,
+  averageExpectedGoalInvolvementsPer30PlusMatch,
   averageExpectedGoalsConcededPerAppearance,
+  averageExpectedGoalsPer30PlusMatch,
   averageMinutesPerAppearance,
   averageObservedCountPerAppearance,
   averageObservedPointsPerAppearance,
@@ -482,6 +485,18 @@ export function PlayersPage() {
           actualRange == null
             ? null
             : averageExpectedGoalsConcededPerAppearance(selectedActuals),
+        expectedGoalsPer30PlusMatch:
+          actualRange == null
+            ? null
+            : averageExpectedGoalsPer30PlusMatch(selectedActuals),
+        expectedAssistsPer30PlusMatch:
+          actualRange == null
+            ? null
+            : averageExpectedAssistsPer30PlusMatch(selectedActuals),
+        expectedGoalInvolvementsPer30PlusMatch:
+          actualRange == null
+            ? null
+            : averageExpectedGoalInvolvementsPer30PlusMatch(selectedActuals),
         observedPointsPerAppearance:
           actualRange == null
             ? null

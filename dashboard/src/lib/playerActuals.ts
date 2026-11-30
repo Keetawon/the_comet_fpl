@@ -6,6 +6,7 @@ import type {
   PlayerObservedActualsRecord,
   PlayerObservedFixture,
   PlayerProvisionalActualsRecord,
+  WindowLabel,
 } from "@/data/types";
 
 type PlayerObservedSourceFixture = Omit<PlayerActualFixture, "points_under_rules_2026_27"> & {
@@ -301,6 +302,15 @@ type CompletePerAppearanceStat = "saves" | "defensive_contribution";
 function appearedFixtures(
   actuals: readonly PlayerObservedSourceFixture[],
 ): readonly PlayerObservedSourceFixture[] | null {
+  return qualifyingMinutesFixtures(actuals, 1);
+}
+
+export const EXPECTED_ATTACK_MIN_MINUTES = 30;
+
+function qualifyingMinutesFixtures(
+  actuals: readonly PlayerObservedSourceFixture[],
+  minMinutes: number,
+): readonly PlayerObservedSourceFixture[] | null {
   for (const row of actuals) {
     if (
       row.minutes == null ||
@@ -311,7 +321,85 @@ function appearedFixtures(
       return null;
     }
   }
-  return actuals.filter((row) => (row.minutes ?? 0) >= 1);
+  return actuals.filter((row) => (row.minutes ?? 0) >= minMinutes);
+}
+
+/**
+ * Slice a player's chronologically ordered single-season fixtures to match mart_fact_player_form's
+ * window length (`last_3`, `last_5`, `last_10`, or `season_to_date`).
+ */
+export function playerActualsForFormWindow(
+  actuals: readonly PlayerObservedSourceFixture[],
+  window: WindowLabel,
+): readonly PlayerObservedSourceFixture[] {
+  if (window === "season_to_date") return actuals;
+  const limit = window === "last_3" ? 3 : window === "last_5" ? 5 : 10;
+  return actuals.slice(-limit);
+}
+
+/**
+ * Average observed xG per match with at least 30 minutes played within the selected scope.
+ * Matches under 30 minutes (and DNPs) are excluded; unmeasured xG rows are never zero-filled.
+ */
+export function averageExpectedGoalsPer30PlusMatch(
+  actuals: readonly PlayerObservedSourceFixture[],
+): number | null {
+  const qualifying = qualifyingMinutesFixtures(actuals, EXPECTED_ATTACK_MIN_MINUTES);
+  if (qualifying == null || qualifying.length === 0) return null;
+  const measured = qualifying
+    .map((row) => row.expected_goals)
+    .filter((value): value is number => value != null);
+  if (measured.length === 0 || measured.some((value) => !Number.isFinite(value))) {
+    return null;
+  }
+  return measured.reduce((total, value) => total + value, 0) / measured.length;
+}
+
+/**
+ * Average observed xA per match with at least 30 minutes played within the selected scope.
+ * Matches under 30 minutes (and DNPs) are excluded; unmeasured xA rows are never zero-filled.
+ */
+export function averageExpectedAssistsPer30PlusMatch(
+  actuals: readonly PlayerObservedSourceFixture[],
+): number | null {
+  const qualifying = qualifyingMinutesFixtures(actuals, EXPECTED_ATTACK_MIN_MINUTES);
+  if (qualifying == null || qualifying.length === 0) return null;
+  const measured = qualifying
+    .map((row) => row.expected_assists)
+    .filter((value): value is number => value != null);
+  if (measured.length === 0 || measured.some((value) => !Number.isFinite(value))) {
+    return null;
+  }
+  return measured.reduce((total, value) => total + value, 0) / measured.length;
+}
+
+/**
+ * Average observed xGI (xG + xA) per match with at least 30 minutes played within the selected
+ * scope. Only qualifying matches with both xG and xA measured enter numerator and denominator.
+ */
+export function averageExpectedGoalInvolvementsPer30PlusMatch(
+  actuals: readonly PlayerObservedSourceFixture[],
+): number | null {
+  const qualifying = qualifyingMinutesFixtures(actuals, EXPECTED_ATTACK_MIN_MINUTES);
+  if (qualifying == null || qualifying.length === 0) return null;
+  const measured = qualifying.filter(
+    (row) => row.expected_goals != null && row.expected_assists != null,
+  );
+  if (
+    measured.length === 0 ||
+    measured.some(
+      (row) =>
+        !Number.isFinite(row.expected_goals) || !Number.isFinite(row.expected_assists),
+    )
+  ) {
+    return null;
+  }
+  return (
+    measured.reduce(
+      (total, row) => total + (row.expected_goals ?? 0) + (row.expected_assists ?? 0),
+      0,
+    ) / measured.length
+  );
 }
 
 /**

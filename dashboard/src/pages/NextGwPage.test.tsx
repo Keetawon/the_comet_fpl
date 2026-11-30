@@ -8,6 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   loadFixtureMatrix,
   loadNextGw,
+  loadPlayerActuals,
+  loadPlayerProvisionalActuals,
   loadPlayers,
   loadSummary,
 } from "@/data/load";
@@ -95,6 +97,8 @@ vi.mock("@/data/load", () => ({
   loadSummary: vi.fn(),
   loadNextGw: vi.fn(),
   loadPlayers: vi.fn(),
+  loadPlayerActuals: vi.fn(),
+  loadPlayerProvisionalActuals: vi.fn(),
   loadFixtureMatrix: vi.fn(),
 }));
 
@@ -106,6 +110,17 @@ beforeEach(() => {
   vi.mocked(loadSummary).mockResolvedValue(summarySample as unknown as SummaryData);
   vi.mocked(loadNextGw).mockResolvedValue({ plans });
   vi.mocked(loadPlayers).mockResolvedValue({ players: playersSample.players, manifest: null });
+  vi.mocked(loadPlayerActuals).mockResolvedValue({
+    schema: "fpl.dashboard-player-actuals",
+    json_schema_version: 9,
+    players: [],
+  });
+  vi.mocked(loadPlayerProvisionalActuals).mockResolvedValue({
+    schema: "fpl.dashboard-player-provisional-actuals",
+    json_schema_version: 1,
+    captured_at: null,
+    players: [],
+  });
   vi.mocked(loadFixtureMatrix).mockResolvedValue({
     teams: teamsForRunA,
     schedule: {
@@ -360,5 +375,54 @@ describe("NextGwPage", () => {
     await user.click(screen.getByText("Compare all players"));
     expect(benchRow).toHaveTextContent("48.0");
     expect(squadRow).toHaveTextContent("158.0");
+  });
+
+  it("displays xG, xA, and xGI as >=30-minute per-match averages in the selected form window", async () => {
+    const fixture = (gw: number, minutes: number, xg: number, xa: number) => ({
+      gw,
+      fixture: gw * 10,
+      kickoff_time: `2026-04-0${gw}T14:00:00+00:00`,
+      team_code: 101,
+      team_short_name: "ALP",
+      opponent_team_code: 102,
+      opponent_short_name: "BET",
+      was_home: true,
+      minutes,
+      starts: minutes >= 60 ? 1 : 0,
+      goals_scored: 0,
+      assists: 0,
+      clean_sheets: 0,
+      goals_conceded: 0,
+      saves: 0,
+      bonus: 0,
+      bps: 15,
+      defensive_contribution: 1,
+      expected_goals: xg,
+      expected_assists: xa,
+      expected_goals_conceded: 1,
+      points_under_rules_2026_27: 2,
+    });
+    vi.mocked(loadPlayerActuals).mockResolvedValueOnce({
+      schema: "fpl.dashboard-player-actuals",
+      json_schema_version: 9,
+      players: [
+        {
+          season: "2025-26",
+          code: 1,
+          actuals: [
+            fixture(1, 90, 0.8, 0.2),
+            fixture(2, 45, 0.4, 0.4),
+            fixture(3, 10, 1.5, 1.5), // excluded (<30m)
+          ],
+        },
+      ],
+    });
+
+    render(<NextGwPage />);
+    await waitFor(() => expect(screen.getByRole("columnheader", { name: "xGI" })).toBeInTheDocument());
+    const alphaRow = within(screen.getByRole("table")).getByText("Alpha").closest("tr")!;
+    expect(within(alphaRow).getByTitle("Observed xG/match (≥30m): 0.60")).toHaveTextContent("0.60");
+    expect(within(alphaRow).getByTitle("Observed xA/match (≥30m): 0.30")).toHaveTextContent("0.30");
+    expect(within(alphaRow).getByTitle("Observed xGI/match (≥30m): 0.90")).toHaveTextContent("0.90");
   });
 });

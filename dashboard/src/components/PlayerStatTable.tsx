@@ -72,6 +72,12 @@ export interface PlayerStatRow {
   defensiveContributionPerAppearance?: number | null;
   /** Players-only xGC per measured appeared fixture. */
   expectedGoalsConcededPerAppearance?: number | null;
+  /** Observed xG per match with at least 30 minutes played in the active scope. */
+  expectedGoalsPer30PlusMatch?: number | null;
+  /** Observed xA per match with at least 30 minutes played in the active scope. */
+  expectedAssistsPer30PlusMatch?: number | null;
+  /** Observed xGI (xG + xA) per match with at least 30 minutes played in the active scope. */
+  expectedGoalInvolvementsPer30PlusMatch?: number | null;
   /** Players-only status-aware points productivity over appeared fixtures. */
   observedPointsPerAppearance?: number | null;
   pointsPerAppearanceProvisional?: boolean;
@@ -600,38 +606,77 @@ export function PlayerStatTable({
       formStat("starts", "Starts"),
       minutesPerGame,
     ];
-    const expectedGoalInvolvementsColumn: LegacyColumnDef<PlayerStatRow> = {
-      id: "form-expected_goal_involvements",
+    const expectedGoalsPer30PlusColumn: LegacyColumnDef<PlayerStatRow> = {
+      id: "form-expected_goals",
       header: () => (
-        <span title="Observed expected goal involvements: xG + xA between the selected Actual Season–GW endpoints">
-          xGI
+        <span title="Average observed xG per match with ≥30 minutes played in the selected Actual window; matches under 30 minutes are excluded">
+          xG
         </span>
       ),
-      accessorFn: (row) => {
-        const expectedGoals = row.form?.expected_goals;
-        const expectedAssists = row.form?.expected_assists;
-        return expectedGoals == null || expectedAssists == null
-          ? undefined
-          : expectedGoals + expectedAssists;
-      },
+      accessorFn: (row) => row.expectedGoalsPer30PlusMatch ?? undefined,
       sortUndefined: "last",
       cell: ({ row }) => {
-        const expectedGoals = row.original.form?.expected_goals;
-        const expectedAssists = row.original.form?.expected_assists;
-        const value =
-          expectedGoals == null || expectedAssists == null
-            ? null
-            : expectedGoals + expectedAssists;
+        const value = row.original.expectedGoalsPer30PlusMatch ?? null;
         return (
           <span
             className="tabular-nums"
             title={
               value == null
-                ? "xGI is unmeasured because observed xG or xA is unavailable"
-                : `Observed xGI (xG + xA): ${fmt(value, 1)}`
+                ? "xG average is unavailable because no measured match with ≥30 minutes played exists in this scope"
+                : `Observed xG/match (≥30m): ${fmt(value, 2)}`
             }
           >
-            {fmt(value, 1)}
+            {fmt(value, 2)}
+          </span>
+        );
+      },
+    };
+    const expectedAssistsPer30PlusColumn: LegacyColumnDef<PlayerStatRow> = {
+      id: "form-expected_assists",
+      header: () => (
+        <span title="Average observed xA per match with ≥30 minutes played in the selected Actual window; matches under 30 minutes are excluded">
+          xA
+        </span>
+      ),
+      accessorFn: (row) => row.expectedAssistsPer30PlusMatch ?? undefined,
+      sortUndefined: "last",
+      cell: ({ row }) => {
+        const value = row.original.expectedAssistsPer30PlusMatch ?? null;
+        return (
+          <span
+            className="tabular-nums"
+            title={
+              value == null
+                ? "xA average is unavailable because no measured match with ≥30 minutes played exists in this scope"
+                : `Observed xA/match (≥30m): ${fmt(value, 2)}`
+            }
+          >
+            {fmt(value, 2)}
+          </span>
+        );
+      },
+    };
+    const expectedGoalInvolvementsColumn: LegacyColumnDef<PlayerStatRow> = {
+      id: "form-expected_goal_involvements",
+      header: () => (
+        <span title="Average observed xGI (xG + xA) per match with ≥30 minutes played in the selected Actual window; matches under 30 minutes are excluded">
+          xGI
+        </span>
+      ),
+      accessorFn: (row) => row.expectedGoalInvolvementsPer30PlusMatch ?? undefined,
+      sortUndefined: "last",
+      cell: ({ row }) => {
+        const value = row.original.expectedGoalInvolvementsPer30PlusMatch ?? null;
+        return (
+          <span
+            className="tabular-nums"
+            title={
+              value == null
+                ? "xGI average is unavailable because no match with ≥30 minutes and both xG and xA measured exists in this scope"
+                : `Observed xGI/match (≥30m): ${fmt(value, 2)}`
+            }
+          >
+            {fmt(value, 2)}
           </span>
         );
       },
@@ -664,8 +709,8 @@ export function PlayerStatTable({
     const attackFormColumns = [
       formStat("goals_scored", "G"),
       formStat("assists", "A"),
-      formStat("expected_goals", "xG", { digits: 1 }),
-      formStat("expected_assists", "xA", { digits: 1 }),
+      expectedGoalsPer30PlusColumn,
+      expectedAssistsPer30PlusColumn,
       expectedGoalInvolvementsColumn,
       formStat("expected_goals_per_90", "xG/90", { digits: 2 }),
       formStat("expected_assists_per_90", "xA/90", { digits: 2 }),
@@ -839,8 +884,9 @@ export function PlayerStatTable({
       minutesPerGame,
       formStat("goals_scored", "G"),
       formStat("assists", "A"),
-      formStat("expected_goals", "xG", { digits: 1 }),
-      formStat("expected_assists", "xA", { digits: 1 }),
+      expectedGoalsPer30PlusColumn,
+      expectedAssistsPer30PlusColumn,
+      expectedGoalInvolvementsColumn,
       formStat("points_under_rules_2026_27", "Pts"),
     ];
     const visibleFormColumns =

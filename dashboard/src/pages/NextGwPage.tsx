@@ -34,11 +34,33 @@ import {
   type PlayerStatRow,
   type PlayerStatSummaryRow,
 } from "@/components/PlayerStatTable";
-import { loadFixtureMatrix, loadNextGw, loadPlayers } from "@/data/load";
-import type { FixtureScheduleOverlay, NextGwPlan, PlanPlayer, PlanWeek, PlayerRecord, SquadContext, TeamRecord } from "@/data/types";
+import {
+  loadFixtureMatrix,
+  loadNextGw,
+  loadPlayerActuals,
+  loadPlayerProvisionalActuals,
+  loadPlayers,
+} from "@/data/load";
+import type {
+  FixtureScheduleOverlay,
+  NextGwPlan,
+  PlanPlayer,
+  PlanWeek,
+  PlayerObservedActualsRecord,
+  PlayerRecord,
+  SquadContext,
+  TeamRecord,
+} from "@/data/types";
 import { nextFixtureGameweek } from "@/lib/competitiveCalendar";
 import { useFootballDate } from "@/lib/useFootballDate";
 import { buildOpponentStrength } from "@/lib/opponentStrength";
+import {
+  averageExpectedAssistsPer30PlusMatch,
+  averageExpectedGoalInvolvementsPer30PlusMatch,
+  averageExpectedGoalsPer30PlusMatch,
+  mergePlayerActualRecords,
+  playerActualsForFormWindow,
+} from "@/lib/playerActuals";
 import { squadDraftHandoffHref } from "@/lib/squadDraftHandoff";
 import {
   buildPlanChipOutlook,
@@ -58,7 +80,14 @@ import type { LegacyColumnDef } from "@tanstack/react-table/legacy";
 type PageState =
   | { status: "loading" }
   | { status: "error"; message: string }
-  | { status: "ready"; plans: NextGwPlan[]; players: PlayerRecord[]; teams: TeamRecord[]; schedule: FixtureScheduleOverlay };
+  | {
+      status: "ready";
+      plans: NextGwPlan[];
+      players: PlayerRecord[];
+      playerActuals: PlayerObservedActualsRecord[];
+      teams: TeamRecord[];
+      schedule: FixtureScheduleOverlay;
+    };
 
 const fmt = (value: number | null | undefined, digits = 1) =>
   value == null ? "–" : value.toFixed(digits);
@@ -226,14 +255,24 @@ export function NextGwPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([loadNextGw(), loadPlayers(), loadFixtureMatrix()])
-      .then(([nextGw, playersData, teamsData]) => {
+    Promise.all([
+      loadNextGw(),
+      loadPlayers(),
+      loadFixtureMatrix(),
+      loadPlayerActuals(),
+      loadPlayerProvisionalActuals(),
+    ])
+      .then(([nextGw, playersData, teamsData, actualsData, provisionalActuals]) => {
         if (cancelled) return;
         const officialPlans = platformPlans(nextGw.plans);
         setState({
           status: "ready",
           plans: officialPlans,
           players: playersData.players,
+          playerActuals: mergePlayerActualRecords(
+            actualsData.players,
+            provisionalActuals.players,
+          ),
           teams: teamsData.teams,
           schedule: teamsData.schedule,
         });
@@ -295,6 +334,15 @@ export function NextGwPage() {
     return [...seen.entries()].sort((a, b) => a[1].localeCompare(b[1]));
   }, [runPlayers]);
 
+  const actualsBySeasonCode = useMemo(() => {
+    const map = new Map<string, PlayerObservedActualsRecord["actuals"]>();
+    if (state.status !== "ready") return map;
+    for (const record of state.playerActuals) {
+      map.set(`${record.season}\u0000${record.code}`, record.actuals);
+    }
+    return map;
+  }, [state]);
+
   /** Squad rows first in the plan's own order (XI by position, then bench), then anyone
    * else from the same vintage's roster by xP -- so compare mode still reads in order. */
   const { rows, weekByCode } = useMemo(() => {
@@ -318,10 +366,19 @@ export function NextGwPage() {
       const xpValues = filtered
         .map((f) => f.expected_points)
         .filter((v): v is number => v != null);
+      const actualSeason = player.form?.season ?? player.season;
+      const windowActuals = playerActualsForFormWindow(
+        actualsBySeasonCode.get(`${actualSeason}\u0000${player.code}`) ?? [],
+        playerFilters.formWindow,
+      );
       return {
         player,
         filtered,
         totalXp: xpValues.length ? xpValues.reduce((a, b) => a + b, 0) : null,
+        expectedGoalsPer30PlusMatch: averageExpectedGoalsPer30PlusMatch(windowActuals),
+        expectedAssistsPer30PlusMatch: averageExpectedAssistsPer30PlusMatch(windowActuals),
+        expectedGoalInvolvementsPer30PlusMatch:
+          averageExpectedGoalInvolvementsPer30PlusMatch(windowActuals),
         form: player.form ? player.form.windows[playerFilters.formWindow] : null,
       };
     };
@@ -336,7 +393,7 @@ export function NextGwPage() {
       .map(buildRow)
       .sort((a, b) => (b.totalXp ?? -1) - (a.totalXp ?? -1));
     return { rows: squadOnly === "squad" ? squadRows : [...squadRows, ...otherRows], weekByCode: byCode };
-  }, [plan, runPlayers, playerFilters, squadOnly]);
+  }, [plan, runPlayers, playerFilters, squadOnly, actualsBySeasonCode]);
 
   if (state.status === "loading") {
     return <p role="status" className="p-6 text-muted-foreground">Loading read models…</p>;

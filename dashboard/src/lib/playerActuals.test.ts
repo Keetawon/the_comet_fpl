@@ -10,7 +10,10 @@ import {
   aggregateObservedPoints,
   aggregatePlayerActuals,
   averageBpsPerAppearance,
+  averageExpectedAssistsPer30PlusMatch,
+  averageExpectedGoalInvolvementsPer30PlusMatch,
   averageExpectedGoalsConcededPerAppearance,
+  averageExpectedGoalsPer30PlusMatch,
   averageMinutesPerAppearance,
   averageObservedCountPerAppearance,
   averageObservedPointsPerAppearance,
@@ -18,6 +21,7 @@ import {
   latestActualGameweeks,
   latestPlayerActualDetails,
   mergePlayerActualRecords,
+  playerActualsForFormWindow,
 } from "./playerActuals";
 
 function actual(patch: Partial<PlayerActualFixture> = {}): PlayerActualFixture {
@@ -501,5 +505,57 @@ describe("latestPlayerActualDetails", () => {
         0,
       ),
     ).toEqual([]);
+  });
+});
+
+describe("30+ minute per-match xG, xA, and xGI averages", () => {
+  it("excludes matches under 30 minutes, includes the 30-minute boundary, and fails closed on missing components", () => {
+    const rows = [
+      actual({ gw: 1, fixture: 10, minutes: 90, expected_goals: 0.6, expected_assists: 0.2 }),
+      actual({ gw: 2, fixture: 20, minutes: 30, expected_goals: 0.2, expected_assists: 0.4 }),
+      // 29-minute cameo and DNP must be excluded from numerator and denominator.
+      actual({ gw: 3, fixture: 30, minutes: 29, expected_goals: 1.5, expected_assists: 1.5 }),
+      actual({ gw: 4, fixture: 40, minutes: 0, expected_goals: 0, expected_assists: 0 }),
+    ];
+
+    expect(averageExpectedGoalsPer30PlusMatch(rows)).toBeCloseTo(0.4);
+    expect(averageExpectedAssistsPer30PlusMatch(rows)).toBeCloseTo(0.3);
+    expect(averageExpectedGoalInvolvementsPer30PlusMatch(rows)).toBeCloseTo(0.7);
+  });
+
+  it("returns null when all matches are under 30 minutes or any row has invalid minutes", () => {
+    const cameoOnly = [
+      actual({ gw: 1, fixture: 10, minutes: 29, expected_goals: 0.5, expected_assists: 0.3 }),
+      actual({ gw: 2, fixture: 20, minutes: 0, expected_goals: 0, expected_assists: 0 }),
+    ];
+    expect(averageExpectedGoalsPer30PlusMatch(cameoOnly)).toBeNull();
+    expect(averageExpectedAssistsPer30PlusMatch(cameoOnly)).toBeNull();
+    expect(averageExpectedGoalInvolvementsPer30PlusMatch(cameoOnly)).toBeNull();
+
+    const invalidMinutes = [
+      actual({ gw: 1, fixture: 10, minutes: 90, expected_goals: 0.5, expected_assists: 0.2 }),
+      actual({ gw: 2, fixture: 20, minutes: null, expected_goals: 0.2, expected_assists: 0.1 }),
+    ];
+    expect(averageExpectedGoalsPer30PlusMatch(invalidMinutes)).toBeNull();
+    expect(averageExpectedAssistsPer30PlusMatch(invalidMinutes)).toBeNull();
+    expect(averageExpectedGoalInvolvementsPer30PlusMatch(invalidMinutes)).toBeNull();
+  });
+
+  it("excludes rows with missing xG or xA from xGI without zero-filling", () => {
+    const rows = [
+      actual({ gw: 1, fixture: 10, minutes: 90, expected_goals: 0.6, expected_assists: 0.2 }),
+      actual({ gw: 2, fixture: 20, minutes: 75, expected_goals: 0.2, expected_assists: null }),
+    ];
+    expect(averageExpectedGoalsPer30PlusMatch(rows)).toBeCloseTo(0.4);
+    expect(averageExpectedAssistsPer30PlusMatch(rows)).toBeCloseTo(0.2);
+    expect(averageExpectedGoalInvolvementsPer30PlusMatch(rows)).toBeCloseTo(0.8);
+  });
+
+  it("slices single-season fixtures to match form windows", () => {
+    const rows = [1, 2, 3, 4, 5, 6].map((gw) => actual({ gw, fixture: gw * 10 }));
+    expect(playerActualsForFormWindow(rows, "last_3").map((r) => r.gw)).toEqual([4, 5, 6]);
+    expect(playerActualsForFormWindow(rows, "last_5").map((r) => r.gw)).toEqual([2, 3, 4, 5, 6]);
+    expect(playerActualsForFormWindow(rows, "last_10").map((r) => r.gw)).toEqual([1, 2, 3, 4, 5, 6]);
+    expect(playerActualsForFormWindow(rows, "season_to_date").map((r) => r.gw)).toEqual([1, 2, 3, 4, 5, 6]);
   });
 });

@@ -32,11 +32,19 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { loadNextGw, loadPlayerHorizons, loadPlayers, loadSummary } from "@/data/load";
+import {
+  loadNextGw,
+  loadPlayerActuals,
+  loadPlayerHorizons,
+  loadPlayerProvisionalActuals,
+  loadPlayers,
+  loadSummary,
+} from "@/data/load";
 import type {
   DashboardManifest,
   NextGwPlan,
   PlayerHorizonsRecord,
+  PlayerObservedActualsRecord,
   PlayerRecord,
 } from "@/data/types";
 import {
@@ -53,12 +61,14 @@ import {
 import {
   buildPlayerAnalytics,
   formatPlayerAnalyticsValue,
+  isDerivedPastMetric,
   PAST_METRIC_LABEL,
   PLAYER_ANALYTICS_VIEW_LABEL,
   type HaulThreshold,
   type PastMetric,
   type PlayerAnalyticsView,
 } from "@/lib/playerAnalytics";
+import { mergePlayerActualRecords } from "@/lib/playerActuals";
 import { indexPlayerHorizons } from "@/lib/playerHorizons";
 import { defaultVintageRunId, vintageOptions } from "@/lib/vintage";
 
@@ -75,6 +85,7 @@ type PageState =
   | {
       status: "ready";
       players: PlayerRecord[];
+      playerActuals: PlayerObservedActualsRecord[];
       horizons: PlayerHorizonsRecord[];
       plans: NextGwPlan[];
       runs: AnalyticsRun[];
@@ -204,8 +215,15 @@ export function PlayerAnalyticsPage() {
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([loadPlayers(), loadPlayerHorizons(), loadNextGw(), loadSummary()])
-      .then(([playerData, horizonData, nextGw, summary]) => {
+    Promise.all([
+      loadPlayers(),
+      loadPlayerActuals(),
+      loadPlayerProvisionalActuals(),
+      loadPlayerHorizons(),
+      loadNextGw(),
+      loadSummary(),
+    ])
+      .then(([playerData, actualsData, provisionalActuals, horizonData, nextGw, summary]) => {
         if (cancelled) return;
         const runs = playerData.manifest?.runs ?? deriveRuns(playerData.players, horizonData.players);
         const fallback = summary.latest_run?.run_id ?? runs[0]?.run_id ?? null;
@@ -214,6 +232,10 @@ export function PlayerAnalyticsPage() {
         setState({
           status: "ready",
           players: playerData.players,
+          playerActuals: mergePlayerActualRecords(
+            actualsData.players,
+            provisionalActuals.players,
+          ),
           horizons: horizonData.players,
           plans: nextGw.plans,
           runs,
@@ -301,19 +323,32 @@ export function PlayerAnalyticsPage() {
     () => indexPlayerHorizons(state.status === "ready" ? state.horizons : []),
     [state],
   );
+  const actualsBySeasonCode = useMemo(() => {
+    const map = new Map<string, PlayerObservedActualsRecord["actuals"]>();
+    if (state.status !== "ready") return map;
+    for (const record of state.playerActuals) {
+      map.set(`${record.season}\u0000${record.code}`, record.actuals);
+    }
+    return map;
+  }, [state]);
 
   const analytics = useMemo(() => {
     if (selectedRun == null || effectiveGwTo == null) return null;
-    return buildPlayerAnalytics(filteredPlayers, horizonIndex, {
-      runId: selectedRun.run_id,
-      season: selectedRun.season,
-      gwFrom: selectedRun.gw_from,
-      gwTo: effectiveGwTo,
-      view,
-      haulThreshold,
-      formWindow: filters.formWindow,
-      pastMetric,
-    });
+    return buildPlayerAnalytics(
+      filteredPlayers,
+      horizonIndex,
+      {
+        runId: selectedRun.run_id,
+        season: selectedRun.season,
+        gwFrom: selectedRun.gw_from,
+        gwTo: effectiveGwTo,
+        view,
+        haulThreshold,
+        formWindow: filters.formWindow,
+        pastMetric,
+      },
+      actualsBySeasonCode,
+    );
   }, [
     selectedRun,
     effectiveGwTo,
@@ -323,6 +358,7 @@ export function PlayerAnalyticsPage() {
     haulThreshold,
     filters.formWindow,
     pastMetric,
+    actualsBySeasonCode,
   ]);
 
   const scatterPoints: AnalyticsScatterPoint[] = useMemo(
@@ -444,10 +480,18 @@ export function PlayerAnalyticsPage() {
           "Observed xGI/90 is the display-only sum of published xG/90 and xA/90; it is unavailable unless both component rates are measured.",
         ]
       : []),
+    ...(view === "past_future" &&
+    (pastMetric === "xg_per_match_30" ||
+      pastMetric === "xa_per_match_30" ||
+      pastMetric === "xgi_per_match_30")
+      ? [
+          `${PAST_METRIC_LABEL[pastMetric]} averages observed fixture rows within the selected form window while excluding matches with fewer than 30 minutes played.`,
+        ]
+      : []),
   ];
   const derivedPastMetricInsightUnavailableReason =
-    view === "past_future" && pastMetric === "xgi_per_90"
-      ? "AI explanation is unavailable for derived observed xGI/90 because that selector is not part of the typed public insight contract. Deterministic facts remain available."
+    view === "past_future" && isDerivedPastMetric(pastMetric)
+      ? `AI explanation is unavailable for derived ${PAST_METRIC_LABEL[pastMetric]} because that selector is not part of the typed public insight contract. Deterministic facts remain available.`
       : undefined;
   const unavailablePlayerInsightReason =
     filters.hideUnavailable && exactRunPlayers.some((player) => currentAvailability(player)?.status === "u")
@@ -849,10 +893,9 @@ export function PlayerAnalyticsPage() {
                 max_price_tenths: maxPriceTenthsScope(filters.maxPrice),
                 min_avg_minutes_l5: minAverageMinutesScope(filters.minMinutes),
                 availability: "all", // Current status selections disable this forecast-vintage renderer above.
-                past_metric:
-                  pastMetric === "xgi_per_90"
-                    ? undefined
-                    : playerPastMetricScope(view, pastMetric),
+                past_metric: isDerivedPastMetric(pastMetric)
+                  ? undefined
+                  : playerPastMetricScope(view, pastMetric),
                 include_cold_starts: includeColdStarts,
               }),
               unavailableReason: unavailablePlayerInsightReason ?? derivedPastMetricInsightUnavailableReason,

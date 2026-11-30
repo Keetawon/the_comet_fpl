@@ -1027,9 +1027,9 @@ describe("PlayersPage", () => {
     ).toHaveTextContent("90.0");
     expect(
       within(screen.getByText("Alpha").closest("tr")!).getByTitle(
-        "Observed xGI (xG + xA): 2.7",
+        "Observed xGI/match (≥30m): 2.70",
       ),
-    ).toHaveTextContent("2.7");
+    ).toHaveTextContent("2.70");
     expect(
       within(screen.getByText("Alpha").closest("tr")!).getByTitle(
         "Observed xGI/90 (xG/90 + xA/90): 0.54",
@@ -1101,19 +1101,19 @@ describe("PlayersPage", () => {
 
     expect(
       within(screen.getByText("Zero xGI").closest("tr")!).getByTitle(
-        "Observed xGI (xG + xA): 0.0",
+        "Observed xGI/match (≥30m): 0.00",
       ),
-    ).toHaveTextContent("0.0");
+    ).toHaveTextContent("0.00");
     expect(
       within(screen.getByText("Missing xGI").closest("tr")!).getByTitle(
-        "xGI is unmeasured because observed xG or xA is unavailable",
+        "xGI average is unavailable because no match with ≥30 minutes and both xG and xA measured exists in this scope",
       ),
     ).toHaveTextContent("–");
     expect(
       within(screen.getByText("Positive xGI").closest("tr")!).getByTitle(
-        "Observed xGI (xG + xA): 0.7",
+        "Observed xGI/match (≥30m): 0.70",
       ),
-    ).toHaveTextContent("0.7");
+    ).toHaveTextContent("0.70");
     expect(
       within(screen.getByText("Zero xGI").closest("tr")!).getByTitle(
         "Observed xGI/90 (xG/90 + xA/90): 0.00",
@@ -1151,6 +1151,59 @@ describe("PlayersPage", () => {
     expect(order()).toEqual(["Positive xGI", "Zero xGI", "Missing xGI"]);
     await user.click(within(xgiPer90Header).getByRole("button"));
     expect(order()).toEqual(["Zero xGI", "Positive xGI", "Missing xGI"]);
+  });
+
+  it("averages xG, xA, and xGI over >=30-minute matches while leaving per-90 rates on all appearances", async () => {
+    const starter = playerWithLastFive(21, "Starter Cameo", "MID", {});
+    const cameoOnly = playerWithLastFive(22, "Cameo Only", "MID", {});
+    vi.mocked(loadPlayers).mockResolvedValueOnce({
+      players: [starter, cameoOnly],
+      manifest: null,
+    });
+    vi.mocked(loadPlayerActuals).mockResolvedValueOnce({
+      ...actualsData,
+      players: [
+        {
+          season: starter.season,
+          code: starter.code,
+          actuals: [
+            actualFromForm({}, { gw: 1, fixture: 911, minutes: 90, expected_goals: 0.6, expected_assists: 0.2 }),
+            actualFromForm({}, { gw: 2, fixture: 912, minutes: 30, expected_goals: 0.2, expected_assists: 0.4 }),
+            actualFromForm({}, { gw: 3, fixture: 913, minutes: 15, expected_goals: 1.0, expected_assists: 0.5 }),
+          ],
+        },
+        {
+          season: cameoOnly.season,
+          code: cameoOnly.code,
+          actuals: [
+            actualFromForm({}, { gw: 1, fixture: 921, minutes: 20, expected_goals: 0.4, expected_assists: 0.2 }),
+          ],
+        },
+      ],
+    });
+
+    render(<PlayersPage />);
+    await waitFor(() => expect(screen.getByText("Starter Cameo")).toBeInTheDocument());
+
+    const starterRow = screen.getByText("Starter Cameo").closest("tr")!;
+    // 30+ min matches only: GW1 (0.6/0.2) and GW2 (0.2/0.4) -> means 0.40, 0.30, 0.70.
+    expect(within(starterRow).getByTitle("Observed xG/match (≥30m): 0.40")).toHaveTextContent("0.40");
+    expect(within(starterRow).getByTitle("Observed xA/match (≥30m): 0.30")).toHaveTextContent("0.30");
+    expect(within(starterRow).getByTitle("Observed xGI/match (≥30m): 0.70")).toHaveTextContent("0.70");
+    // Per-90 keeps all appearances (>=1m): (0.6+0.2+1.0)/135*90 = 1.20, (0.2+0.4+0.5)/135*90 = 0.7333 -> 1.93.
+    expect(within(starterRow).getByTitle("Observed xGI/90 (xG/90 + xA/90): 1.93")).toHaveTextContent("1.93");
+
+    const cameoRow = screen.getByText("Cameo Only").closest("tr")!;
+    expect(
+      within(cameoRow).getByTitle(
+        "xG average is unavailable because no measured match with ≥30 minutes played exists in this scope",
+      ),
+    ).toHaveTextContent("–");
+    expect(
+      within(cameoRow).getByTitle(
+        "xGI average is unavailable because no match with ≥30 minutes and both xG and xA measured exists in this scope",
+      ),
+    ).toHaveTextContent("–");
   });
 
   it("shows and sorts BPS per appearance rather than cumulative BPS", async () => {
