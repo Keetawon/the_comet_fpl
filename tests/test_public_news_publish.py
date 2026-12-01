@@ -439,3 +439,145 @@ def test_review_is_append_only_exact_time_bound_and_does_not_cover_revisions(
         for sql in ("DELETE FROM summary_reviews", "UPDATE summary_reviews SET approved=1"):
             with pytest.raises(sqlite3.IntegrityError, match="append-only"):
                 db.execute(sql)
+
+
+def test_web_requires_receipt_substantive_review_and_withdrawal_is_enforced(tmp_path: Path) -> None:
+    store = NewsStore(tmp_path / "news.sqlite3")
+    private = b"Private web article prose must never leave SQLite."
+    observation = SourceObservation(
+        source_id="club",
+        source_name="Arsenal",
+        source_kind="web",
+        source_record_id="one",
+        source_url="https://www.arsenal.com/news/fitness-update",
+        source_published_at=AS_OF.replace(hour=8),
+        captured_at=AS_OF.replace(hour=9),
+        known_at=AS_OF.replace(hour=9),
+        content_sha256=hashlib.sha256(private).hexdigest(),
+        text=private.decode(),
+        season="2026-27",
+        team_code=3,
+        team_name="Arsenal",
+    )
+    store.append(observation, private)
+    record = SummaryRecord(
+        content_sha256=observation.content_sha256,
+        model="test",
+        prompt_sha256="d" * 64,
+        summarized_at=AS_OF.replace(hour=10),
+        summary=BilingualSummary(
+            title_en="Arsenal | Team news",
+            title_th="Arsenal | ข่าวทีม",
+            summary_en="The club reported an injury.",
+            summary_th="สโมสรแจ้งอาการบาดเจ็บ",
+            category="injury",
+            has_substantive_update=True,
+        ),
+    )
+    store.save_summary(record)
+    assert not export_news_feed(store.path, as_of=AS_OF)["stories"]
+    status = CaptureStatus(
+        source_id="club",
+        source_name="Arsenal",
+        source_kind="web",
+        checked_at=AS_OF.replace(hour=10),
+        status="ok",
+        reason="captured",
+        summary_status="ok",
+    )
+    store.record_status(status)
+    assert not export_news_feed(store.path, as_of=AS_OF)["stories"]
+    store.review_summary(record, approved=True, reviewed_at=AS_OF.replace(hour=10), reason="review")
+    feed = export_news_feed(store.path, as_of=AS_OF)
+    (story,) = feed["stories"]
+    assert story["summary"] == {"en": record.summary.summary_en, "th": record.summary.summary_th}
+    assert private.decode() not in json.dumps(feed)
+    assert not export_news_feed(store.path, as_of=AS_OF.replace(day=27))["stories"]
+    for updates in [
+        {"rendering": "source_text", "ai_model": None, "summarized_at": None},
+        {"source_url": story["source_url"] + "?at_medium=RSS"},
+        {"player_code": 10, "player_name": "Unresolved player"},
+        {"source_url": "https://x.com/FFScout/status/100"},
+    ]:
+        with pytest.raises(ValueError, match=r"web news requires|invalid public HTTPS"):
+            validate_news_feed(feed | {"stories": [story | updates]})
+    store.record_status(
+        status.model_copy(
+            update={
+                "checked_at": AS_OF.replace(hour=11),
+                "status": "disabled",
+                "reuse_approved": False,
+            }
+        )
+    )
+    assert not export_news_feed(store.path, as_of=AS_OF)["stories"]
+    assert export_news_feed(store.path, as_of=AS_OF.replace(hour=10))["stories"] == [story]
+    restored = AS_OF.replace(hour=11, minute=30)
+    store.record_status(status.model_copy(update={"checked_at": restored, "reuse_approved": True}))
+    assert export_news_feed(store.path, as_of=restored)["stories"] == [story]
+    store.review_summary(record, approved=False, reviewed_at=AS_OF, reason="withdraw review")
+    assert not export_news_feed(store.path, as_of=AS_OF)["stories"]
+    assert not export_news_feed(store.path, as_of=AS_OF.replace(hour=9))["stories"]
+
+
+def test_export_source_limit_keeps_story_provenance_before_retired_receipts(tmp_path: Path) -> None:
+    store = NewsStore(tmp_path / "news.sqlite3")
+    story_source = observe(store, "Reviewed synthetic FPL overlay", 8)
+    for i in range(60):
+        store.record_status(
+            CaptureStatus(
+                source_id=f"retired_{i:02d}",
+                source_name=f"Historical outlet {i}",
+                source_kind="web",
+                status="disabled",
+                checked_at=AS_OF.replace(hour=9),
+                reason="retained receipt",
+                summary_status="disabled",
+            )
+        )
+    store.record_status(
+        CaptureStatus(
+            source_id="recent",
+            source_name="Latest source",
+            source_kind="web",
+            status="ok",
+            checked_at=AS_OF.replace(hour=10),
+            reason="recent check",
+            summary_status="disabled",
+        )
+    )
+    result = export_news_feed(store.path, as_of=AS_OF)
+    assert len(result["sources"]) == 50
+    assert [story["id"] for story in result["stories"]] == [story_source.version_id]
+    ids = {row["source_id"] for row in result["sources"]}
+    assert {"fpl", "recent", "retired_59"} <= ids
+    assert "retired_00" not in ids
+    assert len(store.latest_statuses()) == 61
+
+
+def test_export_bounds_story_provenance_when_referenced_sources_alone_exceed_cap(
+    tmp_path: Path,
+) -> None:
+    store = NewsStore(tmp_path / "news.sqlite3")
+    raw = b"synthetic overlay"
+    original = observe(store, raw.decode(), 8)
+    store.append_batch(
+        [
+            (
+                original.model_copy(
+                    update={
+                        "source_id": f"archive_{i:02d}",
+                        "source_record_id": str(i),
+                        "content_sha256": hashlib.sha256(raw).hexdigest(),
+                    }
+                ),
+                raw,
+            )
+            for i in range(55)
+        ]
+    )
+    result = export_news_feed(store.path, as_of=AS_OF)
+    assert len(result["stories"]) == len(result["sources"]) == 50
+    assert {row["source_id"] for row in result["sources"]} == {
+        row["source_id"] for row in result["stories"]
+    }

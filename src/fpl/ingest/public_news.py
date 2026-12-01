@@ -1,6 +1,6 @@
-"""Optional bounded X capture and GPT news translation. Disabled without owner setup.
+"""Private web-first news capture and optional paid collection or translation.
 
-No website scraping, player-name resolution, model inputs, or browser-side API calls.
+No player-name resolution, model inputs, or browser-side provider calls.
 Every attempt reserves its worst-case cost first; unused reservations are deliberately
 not refunded because provider billing may include an ambiguous failed response.
 """
@@ -13,6 +13,7 @@ import json
 import math
 import os
 import time
+from collections import defaultdict
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -21,6 +22,16 @@ from typing import Any, Literal, Self
 import httpx
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from fpl.ingest.public_news_web import (
+    Candidate,
+    WebClub,
+    WebRead,
+    WebSource,
+    canonical_url,
+    host,
+    run_web,
+    web_observation,
+)
 from fpl.ingest.snapshot_files import _verify_files
 from fpl.storage.public_news import (
     BilingualSummary,
@@ -105,6 +116,11 @@ class XSource(ExactModel):
 
 class NewsCaptureConfig(ExactModel):
     enabled: bool = False
+    x_enabled: bool = False
+    web_sources: list[WebSource] = Field(default_factory=list, max_length=25)
+    web_clubs: dict[str, WebClub] = Field(default_factory=dict, max_length=20)
+    web_season: str = Field(default="2026-27", pattern=r"^20\d{2}-\d{2}$")
+    web_lookback_hours: int = Field(default=72, ge=1, le=168)
     x_sources: list[XSource] = Field(default_factory=list, max_length=20)
     x_monthly_budget_usd: float = Field(default=3.0, ge=0, le=3.0)
     openai_monthly_budget_usd: float = Field(default=0.5, ge=0, le=0.5)
@@ -118,8 +134,35 @@ class NewsCaptureConfig(ExactModel):
     def unique_sources(self) -> Self:
         if self.x_max_results * self.x_max_pages > 100:
             raise ValueError("one capture may request at most 100 X posts per source")
-        if len({s.source_id for s in self.x_sources}) != len(self.x_sources):
-            raise ValueError("duplicate source identity")
+        ids = [s.source_id for s in self.x_sources] + [s.source_id for s in self.web_sources]
+        if len(set(ids)) != len(ids) or {"x", "fpl"} & set(ids):
+            raise ValueError("duplicate or reserved source identity")
+        slugs = [slug for club in self.web_clubs.values() for slug in club.preview_slugs]
+        codes = {club.team_code for club in self.web_clubs.values()}
+        if len(set(slugs)) != len(slugs) or len(codes) != len(self.web_clubs):
+            raise ValueError("duplicate club identity")
+        official = {f"official_{key.lower()}": club for key, club in self.web_clubs.items()}
+        if any(s.source_id in official for s in self.x_sources):
+            raise ValueError("official publisher identities are reserved")
+        for key, club in self.web_clubs.items():
+            if len(key) != 3 or not key.isascii() or not key.isalpha() or not key.isupper():
+                raise ValueError("invalid club registry key")
+            for hostname in club.official_hosts:
+                if host(canonical_url(f"https://{hostname}/")) != hostname:
+                    raise ValueError("expected a canonical official publisher host")
+        for source in self.web_sources:
+            if source.club is not None and source.club not in self.web_clubs:
+                raise ValueError("unregistered web club")
+            if source.adapter == "club_html":
+                club = self.web_clubs[source.club or ""]
+                if (
+                    source.source_id != f"official_{(source.club or '').lower()}"
+                    or source.name != club.official_name
+                    or host(source.url) not in club.official_hosts
+                ):
+                    raise ValueError("club site must use its verified official publisher")
+            elif source.source_id in official:
+                raise ValueError("official publisher identities are reserved")
         if len({s.handle.lower() for s in self.x_sources}) != len(self.x_sources):
             raise ValueError("duplicate X account")
         return self
@@ -264,6 +307,14 @@ def summarize_observation(
                 if observation.source_published_at
                 else None,
                 "text": observation.text,
+                **(
+                    {
+                        "club": observation.team_name,
+                        "scope": "Summarize availability of this club only.",
+                    }
+                    if observation.source_kind == "web"
+                    else {}
+                ),
             }
         ).decode(),
         "text": {
@@ -325,6 +376,120 @@ def summarize_observation(
     return record
 
 
+def _capture_web(
+    config: NewsCaptureConfig,
+    store: NewsStore,
+    client: httpx.Client,
+    environment: Mapping[str, str],
+    clock: Callable[[], datetime],
+    sleep: Callable[[float], None],
+) -> list[CaptureStatus]:
+    publishers = {
+        source.source_id: (source.name, source.reuse_approved) for source in config.web_sources
+    }
+    clubs = config.web_clubs.copy()
+    for code, club in clubs.items():
+        source_id = f"official_{code.lower()}"
+        direct_approved = publishers.get(source_id, (club.official_name, True))[1]
+        if not (club.reuse_approved and direct_approved):
+            # The direct index and syndicated articles share a publisher identity.
+            publishers[source_id] = (club.official_name, False)
+            clubs[code] = club.model_copy(update={"reuse_approved": False})
+    if not publishers:
+        return []
+    sources = [source for source in config.web_sources if publishers[source.source_id][1]]
+    selected: list[tuple[WebSource, Candidate]] = []
+    reports: dict[str, WebRead] = {}
+    if config.enabled and sources:
+        now = clock()
+        since = now - timedelta(hours=config.web_lookback_hours)
+        primary_ids = {source.source_id for source in sources if source.tier == "primary"}
+        if any(source.adapter == "pulselive" for source in sources):
+            primary_ids.update(
+                f"official_{code.lower()}" for code, club in clubs.items() if club.reuse_approved
+            )
+        codes = {
+            row.team_code
+            for row in store.recent_observations(limit=2000, as_of=now)
+            if row.source_kind == "web"
+            and row.active
+            and row.season == config.web_season
+            and row.source_id in primary_ids
+            and row.source_published_at
+            and since <= row.source_published_at <= now
+        }
+        retained_primary = {
+            key for key, club in config.web_clubs.items() if club.team_code in codes
+        }
+        selected, reports = run_web(
+            client,
+            sources,
+            clubs,
+            config.web_lookback_hours,
+            clock,
+            retained_primary,
+        )
+    rows: dict[str, list[tuple[SourceObservation, bytes]]] = defaultdict(list)
+    captured = clock()
+    for source, article in selected:
+        row = web_observation(
+            article, source, config.web_clubs[article.club], config.web_season, captured
+        )
+        publishers[row[0].source_id] = (row[0].source_name, True)
+        rows[row[0].source_id].append(row)
+    statuses = []
+    key = environment.get("OPENAI_API_KEY")
+    for source_id, (name, approved) in publishers.items():
+        saved = store.append_batch(rows[source_id]) if rows[source_id] else []
+        summary_status: Literal["disabled", "missing_key", "ok", "budget_exhausted", "error"] = (
+            "disabled"
+        )
+        summarized = 0
+        if config.summarize and saved:
+            summary_status = "ok" if key else "missing_key"
+            if key:
+                for observation in saved:
+                    try:
+                        summarize_observation(
+                            observation, store, config, client, key=key, clock=clock, sleep=sleep
+                        )
+                        summarized += 1
+                    except BudgetExhaustedError:
+                        summary_status = "budget_exhausted"
+                        break
+                    except CaptureError:
+                        summary_status = "error"
+                        break
+        state: Literal["disabled", "unapproved", "error", "ok"] = "disabled"
+        reason = "capture disabled"
+        report = reports.get(source_id)
+        issue = report.issue if report else None
+        if not approved:
+            state, reason = "unapproved", "source reuse approval withdrawn"
+        elif issue and report and not report.candidates:
+            state, reason = "error", issue
+        elif config.enabled:
+            state, reason = "ok", "bounded web collection completed"
+            if issue:
+                reason += f" with partial coverage. {issue}"
+        status = CaptureStatus(
+            source_id=source_id,
+            source_name=name,
+            source_kind="web",
+            status=state,
+            reason=reason,
+            observations=len(saved),
+            checked_at=clock(),
+            source_checked_at=captured if state == "ok" else None,
+            reuse_approved=approved,
+            summarized=summarized,
+            summary_status=summary_status,
+        )
+        store.record_status(status)
+        statuses.append(status)
+    return statuses
+
+
 def run_capture(
     config: NewsCaptureConfig,
     store: NewsStore,
@@ -334,9 +499,9 @@ def run_capture(
     clock: Callable[[], datetime] = _now,
     sleep: Callable[[float], None] = time.sleep,
 ) -> list[CaptureStatus]:
-    """A bounded complete search window; incomplete pagination never advances the cursor."""
+    """Collect free web evidence first; paid X search requires explicit opt-in."""
     environment = os.environ if env is None else env
-    statuses: list[CaptureStatus] = []
+    statuses = _capture_web(config, store, client, environment, clock, sleep)
     for source in config.x_sources:
         checked = clock()
         state: dict[str, Any] = {
@@ -348,7 +513,10 @@ def run_capture(
             "reason": "capture disabled",
             "summary_status": "disabled",
         }
-        if not source.reuse_approved:
+        state["reuse_approved"] = source.reuse_approved
+        if config.enabled and not config.x_enabled:
+            state.update(reason="X capture skipped (web-first default)")
+        elif not source.reuse_approved:
             state.update(status="unapproved", reason="source reuse approval required")
         elif config.enabled and not environment.get("X_BEARER_TOKEN"):
             state.update(status="missing_key", reason="X credential not configured")
@@ -494,7 +662,11 @@ def run_capture(
             source_kind="x",
             checked_at=clock(),
             status="disabled",
-            reason="no approved X accounts configured",
+            reason=(
+                "no approved X accounts configured"
+                if config.x_enabled
+                else "X capture skipped (web-first default)"
+            ),
             summary_status="disabled",
         )
         store.record_status(status)

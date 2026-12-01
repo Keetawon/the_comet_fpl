@@ -22,10 +22,12 @@ from pydantic import (
 )
 
 from fpl.ingest.fpl_api import BootstrapTeam
+from fpl.ingest.public_news_web import SPORTS_MOLE_HOST, canonical_url, host
 from fpl.publish.public_dashboard import PublicDashboardPackageError, _assert_public_safe
 from fpl.storage.public_news import NewsStore
 
-NewsKind = Literal["fpl", "x"]
+MAX_NEWS_SOURCES = 50
+NewsKind = Literal["fpl", "x", "web"]
 Category = Literal["injury", "suspension", "transfer", "squad", "press_conference", "other"]
 Status = Literal["ok", "disabled", "pending_key", "error", "budget_exhausted", "not_configured"]
 
@@ -120,6 +122,18 @@ class NewsStory(NewsRecord):
                 raise ValueError("X news requires its exact source post URL")
             if self.player_code is not None:
                 raise ValueError("X player mentions have no automatic identity resolution")
+        if self.source_kind == "web":
+            parsed = urlsplit(self.source_url)
+            if (
+                canonical_url(self.source_url) != self.source_url
+                or parsed.path.rstrip("/") in {"", "/news", "/en/news"}
+                or self.player_code is not None
+                or self.published_at is None
+                or self.rendering != "ai_summary"
+            ):
+                raise ValueError(
+                    "web news requires a canonical article and reviewed bilingual digest"
+                )
         if self.rendering == "source_text":
             if self.ai_model is not None or self.summarized_at is not None:
                 raise ValueError("original source text cannot claim AI provenance")
@@ -156,7 +170,7 @@ class NewsFeed(NewsRecord):
     semantics: Literal["reported_news_not_forecast"]
     generated_at: AwareDatetime
     demo: StrictBool
-    sources: list[NewsSource] = Field(max_length=50)
+    sources: list[NewsSource] = Field(max_length=MAX_NEWS_SOURCES)
     stories: list[NewsStory] = Field(max_length=100)
     roundup: RoundupSchedule | None = None
 
@@ -249,7 +263,7 @@ def export_news_feed(store: Path, *, as_of: datetime) -> dict[str, Any]:
 def attach_scout_clubs(
     document: dict[str, Any], teams: list[BootstrapTeam], *, season: str, as_of: datetime
 ) -> dict[str, Any]:
-    """Resolve an exact reviewed club heading against this edition's official registry.
+    """Validate configured web clubs and resolve exact reviewed Scout club headings.
 
     This is current descriptive metadata, not a historical identity reconstruction.
     No free-text/player matching or replacement of retained observations.
@@ -268,6 +282,11 @@ def attach_scout_clubs(
     }
     stories = []
     for story in document["stories"]:
+        if story["source_kind"] == "web" and story["team_code"] is not None:
+            matching = [team for team in teams if story["team_code"] == team.code]
+            if story["season"] == season and len(matching) == 1:
+                stories.append(story | {"team_name": matching[0].name})
+            continue
         heading, separator, kind = story["title"]["en"].partition(" | ")
         candidates = by_name.get(heading.casefold(), [])
         if not candidates and heading.casefold() in aliases:
@@ -296,6 +315,19 @@ def attach_scout_clubs(
                 "team_name": candidates[0].name,
             }
         stories.append(story)
+    # Preserve new-to-old order within a tier; preview coverage follows current reports.
+    stories.sort(
+        key=lambda story: (
+            datetime.fromisoformat(story["published_at"] or story["known_at"]),
+            story["id"],
+        ),
+        reverse=True,
+    )
+    stories.sort(
+        key=lambda story: (
+            story["source_kind"] == "web" and host(story["source_url"]) == SPORTS_MOLE_HOST
+        )
+    )
     result = document | {"stories": stories}
     validate_news_feed(result)
     return result
@@ -305,7 +337,11 @@ def _retained_feed(store: NewsStore, *, as_of: datetime) -> dict[str, Any]:
     observations = store.recent_observations(limit=2000, as_of=as_of)
     states = store.latest_statuses(as_of=as_of)
     successes = store.last_successes(as_of=as_of)
-    withdrawn = {state.source_id for state in states if state.status == "unapproved"}
+    withdrawn = {
+        state.source_id
+        for state in states
+        if state.status == "unapproved" or state.reuse_approved is False
+    }
     receipted = {state.source_id for state in states}
     sources: dict[str, dict[str, Any]] = {}
     statuses: dict[str, Status] = {"missing_key": "pending_key", "unapproved": "disabled"}
@@ -329,6 +365,7 @@ def _retained_feed(store: NewsStore, *, as_of: datetime) -> dict[str, Any]:
             "message": (state.reason + summary_note)[:300],
         }
     stories: list[dict[str, Any]] = []
+    referenced: set[str] = set()
     for observation in observations:
         if observation.source_id not in sources:
             sources[observation.source_id] = {
@@ -343,12 +380,13 @@ def _retained_feed(store: NewsStore, *, as_of: datetime) -> dict[str, Any]:
         if (
             not observation.active
             or len(stories) == 100
+            or (len(referenced) == MAX_NEWS_SOURCES and observation.source_id not in referenced)
             or observation.source_id in withdrawn
-            or (observation.source_kind == "x" and observation.source_id not in receipted)
+            or (observation.source_kind in {"x", "web"} and observation.source_id not in receipted)
         ):
             continue
         summary = store.latest_summary(observation.content_sha256, as_of=as_of)
-        if observation.source_kind == "x" and (
+        if observation.source_kind in {"x", "web"} and (
             summary is None
             or not summary.summary.has_substantive_update
             or not store.summary_approved(summary, as_of=as_of)
@@ -358,10 +396,10 @@ def _retained_feed(store: NewsStore, *, as_of: datetime) -> dict[str, Any]:
             # Publication needs exact factual review, not just valid AI JSON. Old reports
             # and unreviewed legacy samples never become current news after a restart.
             continue
-        if summary is None and (observation.source_kind == "x" or len(observation.text) > 800):
-            # X raw posts remain private. Await a validated digest instead of publishing a
-            # copied post without its required native display/attribution contract.
+        if summary is None and len(observation.text) > 800:
+            # Only the existing bounded official FPL overlay can export original text.
             continue
+        referenced.add(observation.source_id)
         stories.append(
             {
                 "id": observation.version_id,
@@ -396,13 +434,23 @@ def _retained_feed(store: NewsStore, *, as_of: datetime) -> dict[str, Any]:
                 "summarized_at": summary.summarized_at.isoformat() if summary else None,
             }
         )
+    # Story provenance always has a slot. Fill the rest with the most recently
+    # checked source receipts, regardless of how many source IDs the ledger retains.
+    coverage = sorted(
+        (state for state in states if state.source_id not in referenced),
+        key=lambda state: (state.checked_at, state.source_id),
+        reverse=True,
+    )
+    included = referenced | {
+        state.source_id for state in coverage[: MAX_NEWS_SOURCES - len(referenced)]
+    }
     document: dict[str, Any] = {
         "schema": "fpl.public-news",
         "schema_version": 1,
         "semantics": "reported_news_not_forecast",
         "generated_at": as_of.isoformat(),
         "demo": False,
-        "sources": [sources[key] for key in sorted(sources)],
+        "sources": [sources[key] for key in sorted(included)],
         "stories": stories,
     }
     validate_news_feed(document)

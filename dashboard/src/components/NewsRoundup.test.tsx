@@ -79,3 +79,30 @@ it("copies all sorted summaries with one website link and no repeated source met
   expect(screen.getByRole("button", { name: "Share all teams" })).toBeDisabled();
   expect((screen.getByRole("textbox") as HTMLTextAreaElement).value).toContain("SIMULATED NEWS");
 });
+
+it("includes only the newest primary report for a club even if its fallback is newer", () => {
+  vi.useFakeTimers(); vi.setSystemTime(new Date(feed.generated_at));
+  const primary: PublicNewsFeed["stories"][number] = {
+    id: "1".repeat(64), source_id: "official_bou", source_name: "AFC Bournemouth", source_kind: "web",
+    source_url: "https://www.afcb.co.uk/news/team-news", source_record_id: "primary",
+    published_at: "2026-10-09T15:00:00Z", known_at: "2026-10-09T17:00:00Z", source_sha256: "a".repeat(64),
+    season: "2026-27", team_code: 91, team_name: "Bournemouth", player_code: null, player_name: null,
+    category: "press_conference", title: { en: "Team news", th: "ข่าวทีม" },
+    summary: { en: "Manager update.", th: "ข่าวจากผู้จัดการทีม" },
+    rendering: "ai_summary", ai_model: "test", summarized_at: "2026-10-09T17:10:00Z",
+  };
+  const fallback = { ...primary, id: "2".repeat(64), source_id: "preview", source_name: "Sports Mole",
+    source_url: "https://www.sportsmole.co.uk/football/preview/fixture.html",
+    published_at: "2026-10-09T16:00:00Z", summary: { en: "Fallback update.", th: "ข่าวสำรอง" } };
+  const older = { ...primary, id: "3".repeat(64), published_at: "2026-10-09T14:00:00Z",
+    team_name: "Former name", summary: { en: "Older primary update.", th: null } };
+  const unscoped = { ...primary, id: "4".repeat(64), team_code: null, team_name: null,
+    summary: { en: "Unscoped update.", th: null } };
+  render(<NewsRoundup feed={{ ...feed, stories: [fallback, older, primary, unscoped] }} language="en" />);
+  const body = (screen.getByRole("textbox", { name: "All-team roundup text" }) as HTMLTextAreaElement).value;
+  expect(body).toContain("BOURNEMOUTH\nManager update.");
+  expect(body.match(/BOURNEMOUTH/g)).toHaveLength(1);
+  expect(body).not.toContain("Fallback update.");
+  expect(body).not.toContain("Older primary update.");
+  expect(body).toContain("Unscoped update.");
+});

@@ -1,3 +1,4 @@
+import { compareNewsReports, safeNewsSourceUrl } from "@/data/newsFeed";
 import type { PublicNewsFeed } from "@/data/newsFeed";
 import type { PlayerRest, RestSummary } from "@/data/restSummary";
 import type { FixtureScheduleOverlay, PlayerObservedActualsRecord, PlayerRecord, TeamRecord } from "@/data/types";
@@ -91,17 +92,18 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
       ? say("; last appearance for a previous club", "; นัดล่าสุดเป็นการเล่นให้สโมสรเดิม") : ""}`;
   };
   const newsLines = (match: MatchPreview, teamCode: number): string[] => {
-    const stories = previewNews(news, match, roster, now).stories.filter(story => story.team_code === teamCode &&
-      story.source_kind === "x" && SCOUT_POST.test(story.source_url) &&
+    const [story] = previewNews(news, match, roster, now).stories.filter(story => story.team_code === teamCode &&
+      ((story.source_kind === "x" && SCOUT_POST.test(story.source_url)) ||
+        (story.source_kind === "web" && story.rendering === "ai_summary" && safeNewsSourceUrl(story.source_url))) &&
       ["injury", "suspension", "squad", "press_conference"].includes(story.category) && story.published_at !== null &&
       Date.parse(story.published_at) >= now - NEWS_WINDOW && Date.parse(story.published_at) <= now &&
-      (match.kickoff_time === null || Date.parse(story.published_at) < Date.parse(match.kickoff_time)));
-    if (!stories.length) return [say("• No verified @FFScout update for this team in the last 7 days. Fitness unconfirmed.", "• ไม่มีอัปเดต @FFScout ที่ยืนยันตัวตนทีมได้ใน 7 วันล่าสุด ยังสรุปความฟิตไม่ได้")];
-    return stories.flatMap(story => [
+      (match.kickoff_time === null || Date.parse(story.published_at) < Date.parse(match.kickoff_time))).sort(compareNewsReports);
+    if (!story) return [say("• No verified update from selected public reports for this team in the last 7 days. Fitness unconfirmed.", "• ไม่มีอัปเดตจากรายงานสาธารณะที่เลือกและยืนยันทีมได้ใน 7 วันล่าสุด ยังสรุปความฟิตไม่ได้")];
+    return [
       // Preserve reviewed uncertainty/status lines. The browser neither classifies nor rewrites news.
       language === "th" && story.summary.th ? story.summary.th : `${language === "th" ? "[รอคำแปลไทย] " : ""}${story.summary.en}`,
-      `@FFScout · ${stamp(story.published_at)}`,
-    ]);
+      `${story.source_kind === "web" ? story.source_name : "@FFScout"} · ${stamp(story.published_at)}`,
+    ];
   };
   const lines = [say(`GW${gw} MATCHWEEK BRIEFING | THE COMET FPL`, `สรุปก่อนเกม GW${gw} | THE COMET FPL`),
     `${run.season} · ${matches.length} ${say("fixtures", "คู่")}`,
@@ -147,7 +149,7 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
   const midweekDays = freshRest === null ? "—" : freshRest.midweek_definition === "Tuesday_through_Thursday_UTC" ? say("Tue–Thu", "อ.–พฤ.") : say("Mon–Thu", "จ.–พฤ.");
   lines.push("", say(`Rest = UK calendar days and hours between witnessed kickoffs. Midweek = ${midweekDays} UTC within the report's ${freshRest?.window_hours ?? "—"}h window; nominal club minutes, not FPL minutes. Coverage may be incomplete; unknown does not mean rested. National-team minutes are not captured.`,
     `วันพักนับตามวันที่อังกฤษและชั่วโมงระหว่างเวลาเตะที่มีหลักฐาน กลางสัปดาห์คือ ${midweekDays} UTC ในช่วง ${freshRest?.window_hours ?? "—"} ชม. ของรายงาน นาทีสโมสรเป็นเวลาตามนาฬิกาเกม ไม่ใช่นาที FPL ข้อมูลอาจไม่ครบ ไม่ทราบไม่ได้แปลว่าได้พัก และยังไม่มีนาทีทีมชาติ`),
-    say("News comes from selected @FFScout reports, not confirmed lineups or proof every conference is complete. Reports may be newer than the saved forecast.", "ข่าวมาจากรายงาน @FFScout ที่เลือก ไม่ใช่การยืนยันตัวจริงหรือยืนยันว่าแถลงครบทุกทีม ข่าวอาจใหม่กว่าชุดคาดการณ์"),
+    say("News comes from selected public reports, not confirmed lineups or proof every conference is complete. Reports may be newer than the saved forecast.", "ข่าวมาจากรายงานสาธารณะที่เลือก ไม่ใช่การยืนยันตัวจริงหรือยืนยันว่าแถลงครบทุกทีม ข่าวอาจใหม่กว่าชุดคาดการณ์"),
     ...warnings, "https://www.thecometfpl.com/#summary");
   return { text: lines.join("\n"), fixtures: matches.length, forecasts, warnings };
 }

@@ -1,5 +1,5 @@
 /** Share published news only, never the current page's private filters or query. */
-import type { PublicNewsFeed } from "@/data/newsFeed";
+import { compareNewsReports, type PublicNewsFeed } from "@/data/newsFeed";
 
 export type NewsLanguage = "en" | "th";
 
@@ -8,8 +8,13 @@ export function newsRoundupText(feed: PublicNewsFeed, language: NewsLanguage): s
   const stamp = (value: string) => new Date(value).toISOString().slice(0, 16).replace("T", " ") + " UTC";
   // A source's printed club label is presentation only, never a player/team identity join.
   const label = (story: PublicNewsFeed["stories"][number]) => story.team_name || story.title.en.split(" | ")[0];
-  const stories = [...feed.stories].sort((a, b) => label(a).localeCompare(label(b), "en") ||
-    Date.parse(b.published_at || b.known_at) - Date.parse(a.published_at || a.known_at) || a.id.localeCompare(b.id));
+  const clubs = new Set<number>();
+  const stories = [...feed.stories].sort(compareNewsReports).filter(story => {
+    if (story.team_code === null) return true;
+    if (clubs.has(story.team_code)) return false;
+    clubs.add(story.team_code);
+    return true;
+  }).sort((a, b) => label(a).localeCompare(label(b), "en") || compareNewsReports(a, b));
   return [
     ...(feed.demo ? [thai ? "🧪 ข่าวสมมติ — ไม่ใช่ข่าวจริง" : "🧪 SIMULATED NEWS — NOT REAL NEWS"] : []),
     "THE COMET FPL · " + (thai ? "สรุปข่าวทุกทีม" : "All-team news roundup"),

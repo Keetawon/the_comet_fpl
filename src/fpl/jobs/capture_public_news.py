@@ -6,6 +6,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+from threading import Lock
 
 import httpx
 import yaml
@@ -62,6 +63,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--output", type=Path, required=True, help="New private capture receipt; write once"
     )
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--include-x", action="store_true", help="Opt in to approved X sources")
+    mode.add_argument("--web-only", action="store_true", help="Skip X even if enabled in config")
     parser.add_argument("--fpl-snapshot", type=Path)
     parser.add_argument("--season")
     parser.add_argument(
@@ -84,6 +88,8 @@ def main(argv: list[str] | None = None) -> int:
         )
     except (ValidationError, yaml.YAMLError):
         parser.error("invalid news configuration; use process environment or a private --env-file")
+    if args.include_x or args.web_only:
+        config = config.model_copy(update={"x_enabled": args.include_x})
     try:
         environment = _news_environment(
             args.env_file if args.env_file is not None else args.store.parent / ".env",
@@ -96,12 +102,25 @@ def main(argv: list[str] | None = None) -> int:
     statuses = []
     if args.fpl_snapshot:
         statuses.append(capture_fpl_snapshot(args.fpl_snapshot, store, season=args.season))
-    with httpx.Client(trust_env=False) as client:
+    x_attempts = 0
+    attempts_lock = Lock()
+
+    def count_attempt(request: httpx.Request) -> None:
+        nonlocal x_attempts
+        if request.url.host == "api.x.com":
+            with attempts_lock:
+                x_attempts += 1
+
+    with httpx.Client(trust_env=False, event_hooks={"request": [count_attempt]}) as client:
         statuses.extend(run_capture(config, store, client=client, env=environment))
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("x", encoding="utf-8", newline="\n") as handle:
         json.dump(
-            {"schema_version": 1, "sources": [s.model_dump(mode="json") for s in statuses]},
+            {
+                "schema_version": 1,
+                "x_attempts": x_attempts,
+                "sources": [s.model_dump(mode="json") for s in statuses],
+            },
             handle,
             ensure_ascii=False,
             sort_keys=True,
@@ -114,6 +133,7 @@ def main(argv: list[str] | None = None) -> int:
             {
                 "sources": len(statuses),
                 "network_enabled": config.enabled,
+                "x_attempts": x_attempts,
                 "statuses": {s.source_id: s.status for s in statuses},
             },
             sort_keys=True,

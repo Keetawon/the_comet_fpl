@@ -77,3 +77,29 @@ describe("public news sidecar", () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });
+
+it("requires canonical reviewed web digests and filters stale external news", async () => {
+  const value = feed();
+  value.sources[0].source_kind = "web";
+  Object.assign(value.stories[0], {
+    source_kind: "web", player_code: null, player_name: null, published_at: "2026-09-18T00:00:00Z",
+    rendering: "ai_summary", ai_model: "editorial-test", summarized_at: "2026-09-19T11:30:00Z",
+    title: { en: "Injury news", th: "ข่าว" }, summary: { en: "Reviewed digest", th: "สรุปข่าว" },
+  });
+  expect(parseNewsFeed(value)).toEqual(value);
+  const url = value.stories[0].source_url;
+  value.stories[0].source_url += "?at_medium=RSS";
+  expect(() => parseNewsFeed(value)).toThrow("web article");
+  value.stories[0].source_url = url;
+  value.stories[0].rendering = "source_text";
+  value.stories[0].ai_model = value.stories[0].summarized_at = null;
+  expect(() => parseNewsFeed(value)).toThrow("web article");
+  value.stories[0].rendering = "ai_summary";
+  value.stories[0].ai_model = "editorial-test";
+  value.stories[0].summarized_at = "2026-09-19T11:30:00Z";
+  vi.stubEnv("VITE_PUBLIC_DATA_POINTER", "https://data.thecometfpl.com/current.json");
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-26T00:00:00Z"));
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, text: async () => JSON.stringify(value) }));
+  try { expect((await loadNewsFeed()).stories).toEqual([]); }
+  finally { vi.restoreAllMocks(); }
+});

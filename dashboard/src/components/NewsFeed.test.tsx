@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NewsFeed } from "./NewsFeed";
 import { loadNewsFeed, type NewsStory, type PublicNewsFeed } from "@/data/newsFeed";
 
-vi.mock("@/data/newsFeed", () => ({ loadNewsFeed: vi.fn() }));
+vi.mock("@/data/newsFeed", async original => ({ ...await original<typeof import("@/data/newsFeed")>(), loadNewsFeed: vi.fn() }));
 const mockLoad = vi.mocked(loadNewsFeed);
 
 function story(index: number, overrides: Partial<NewsStory> = {}): NewsStory {
@@ -137,4 +137,25 @@ describe("published News feed", () => {
     expect([...facebook.searchParams.keys()]).toEqual(["u"]);
     expect(facebook.searchParams.get("u")).toContain(`story=${"1".repeat(64)}`);
   });
+});
+
+it("attributes web cards and coverage to the actual publisher", async () => {
+  const doc = fixture();
+  const report = story(1, {
+    source_id: "official_ars", source_name: "Arsenal", source_kind: "web",
+    source_url: "https://www.arsenal.com/news/availability",
+    player_code: null, player_name: null,
+  });
+  doc.stories = [report, story(2, {
+    source_id: report.source_id, source_kind: "web", source_name: report.source_name,
+    player_code: null, player_name: null,
+  })];
+  mockLoad.mockResolvedValue(doc);
+  render(<NewsFeed />);
+  const title = await screen.findByRole("heading", { name: "Update 1" });
+  expect(screen.getByRole("heading", { name: "Update 2" })).toBeInTheDocument();
+  const card = within(title.closest("article")!);
+  expect(card.getByRole("link", { name: "Original source" })).toHaveAttribute("href", report.source_url);
+  expect(card.getAllByText("Arsenal").length).toBeGreaterThanOrEqual(2);
+  expect(card.queryByText(/FPL update|FPL news updated/)).toBeNull();
 });

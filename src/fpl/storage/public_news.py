@@ -32,7 +32,7 @@ class SourceObservation(ExactModel):
     team_code: int | None = Field(default=None, gt=0)
     player_code: int | None = Field(default=None, gt=0)
     season: str | None = Field(default=None, pattern=r"^20\d{2}-\d{2}$")
-    source_kind: Literal["x", "fpl"]
+    source_kind: Literal["x", "fpl", "web"]
     team_name: str | None = Field(default=None, max_length=100)
     player_name: str | None = Field(default=None, max_length=150)
     active: bool = True
@@ -60,8 +60,8 @@ class SourceObservation(ExactModel):
             raise ValueError("news knowledge time postdates capture")
         if self.source_published_at and self.source_published_at > self.captured_at:
             raise ValueError("news publication postdates capture")
-        if self.source_kind == "x" and self.player_code is not None:
-            raise ValueError("X text cannot resolve a player identity")
+        if self.source_kind in {"x", "web"} and self.player_code is not None:
+            raise ValueError("External text cannot resolve a player identity")
         if self.active != bool(self.text.strip()):
             raise ValueError("empty news must be an inactive tombstone")
         return self
@@ -95,7 +95,7 @@ class SummaryRecord(ExactModel):
 class CaptureStatus(ExactModel):
     source_id: str
     source_name: str
-    source_kind: Literal["fpl", "x"]
+    source_kind: Literal["fpl", "x", "web"]
     checked_at: AwareDatetime
     source_checked_at: AwareDatetime | None = None
     status: Literal["disabled", "missing_key", "unapproved", "ok", "budget_exhausted", "error"]
@@ -104,6 +104,7 @@ class CaptureStatus(ExactModel):
     summarized: int = Field(default=0, ge=0)
     summary_status: Literal["disabled", "missing_key", "ok", "budget_exhausted", "error"]
     truncated: bool = False
+    reuse_approved: bool | None = None
 
     @model_validator(mode="after")
     def truthful_check_time(self) -> Self:
