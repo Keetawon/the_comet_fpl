@@ -51,14 +51,13 @@ describe("combined public GW message", () => {
   it("orders the score, home news, home rest, away news and away rest without changing inputs", () => {
     const data = input(), before = structuredClone(data), result = buildSummaryBriefing(data);
     expect(result).toMatchObject({ fixtures: 1, forecasts: 1, warnings: [] });
-    expect(result.text).toContain("1) Alpha (2) - (1) Beta");
-    expect(result.text).toContain("Expected goals 1.80 – 0.80");
-    const sections = ["1) Alpha (2) - (1) Beta", "ALP home team news", "ALP home rest", "BET away team news", "BET away rest"].map(s => result.text.indexOf(s));
+    expect(result.text).toContain("1) Alpha (2) - (1) Beta · Expected goals 1.80–0.80");
+    const sections = ["1) Alpha (2) - (1) Beta", "🏠 ALP (Home)", "Home player has returned", "⏱️ 3d (68.0h) gap", "✈️ BET (Away)", "Away fitness remains uncertain"].map(s => result.text.indexOf(s));
     expect(sections.every(index => index >= 0)).toBe(true);
     expect(sections).toEqual([...sections].sort((a, b) => a - b));
     expect(result.text).toContain("3d (68.0h) gap: 🟠 Home player (90)");
     expect(result.text).toContain(data.news!.stories[0].summary.en);
-    expect(result.text).toContain("@FFScout · 2026-10-16 09:00 UTC");
+    expect(result.text).toContain("(@FFScout · 2026-10-16 09:00 UTC)");
     expect(result.text).not.toContain("https://x.com/");
     expect(result.text).toContain("https://www.thecometfpl.com/#summary");
     expect(data).toEqual(before);
@@ -70,7 +69,7 @@ describe("combined public GW message", () => {
     const result = buildSummaryBriefing(data);
     expect(result.fixtures).toBe(2);
     expect(result.text).toContain("DGW · ALP 1/2 · BET 1/2");
-    const later = result.text.split("2) Alpha")[1];
+    const later = result.text.split("2) Alpha")[1].split("📌")[0];
     expect(later).toContain("DGW · ALP 2/2 · BET 2/2");
     expect(later).toContain("rest unavailable for this fixture: Home player (—)");
     expect(later).not.toMatch(/[🟠🟡]/u);
@@ -116,7 +115,7 @@ describe("combined public GW message", () => {
     expect(text).not.toContain("Home player (90)");
     expect(text).not.toContain("Candidate-7");
     expect(text).not.toContain("Candidate-8");
-    expect(text).toContain("Includes provisional points.");
+    expect(text).toContain("includes provisional points");
   });
   it("breaks equal-average ties by stable player code and keeps the same cohort across DGW legs", () => {
     const data = input();
@@ -207,8 +206,8 @@ describe("combined public GW message", () => {
     data.actuals.push(history(3), history(4));
     data.rest!.players.push({ ...data.rest!.players[0], code: 3 });
     const text = buildSummaryBriefing(data).text;
-    expect(text).toContain("• 3d (68.0h) gap: 🟠 Home player (90), 🟠 Teammate (90)");
-    expect(text).toContain("• rest unavailable for this fixture: Unmeasured (—)");
+    expect(text).toContain("⏱️ 3d (68.0h) gap: 🟠 Home player (90), 🟠 Teammate (90)");
+    expect(text).toContain("⏱️ rest unavailable for this fixture: Unmeasured (—)");
   });
   it("withholds rest after kickoff and uses reviewed Thai text without reclassifying fitness", () => {
     const data = input(); data.language = "th";
@@ -225,12 +224,22 @@ describe("combined public GW message", () => {
     expect(parseRestSummary(data.rest)).toBe(data.rest);
     const text = buildSummaryBriefing(data).text;
     expect(text).toContain("gap: Home player (—)");
-    expect(text).toContain("Midweek = Tue–Thu UTC");
+    expect(text).toContain("Midweek (Tue–Thu UTC");
     expect(buildSummaryBriefing({ ...data, language: "th" }).text).toContain("กลางสัปดาห์คือ อ.–พฤ. UTC");
     data.rest!.midweek_definition = "Monday_through_Thursday_UTC";
     expect(parseRestSummary(data.rest)).toBe(data.rest);
-    expect(buildSummaryBriefing(data).text).toContain("Midweek = Mon–Thu UTC");
+    expect(buildSummaryBriefing(data).text).toContain("Midweek (Mon–Thu UTC");
     expect(() => parseRestSummary({ ...data.rest, midweek_definition: "all_week" })).toThrow(/rest summary/);
+  });
+  it("formats Thai timestamps in Bangkok time and strips empty placeholder news lines", () => {
+    const data = input();
+    data.language = "th";
+    data.news!.stories[0].summary.th = "❌ Saka พัก 2 สัปดาห์\n⚠️ ไม่มีรายชื่อรอเช็กฟิตเพิ่มเติม\n✅ ไม่ระบุ";
+    const text = buildSummaryBriefing(data).text;
+    expect(text).toContain("🕒 ส. 17 ต.ค. 21:00 น.");
+    expect(text).toContain("❌ Saka พัก 2 สัปดาห์");
+    expect(text).not.toContain("✅ ไม่ระบุ");
+    expect(text).not.toContain("⚠️ ไม่มีรายชื่อรอเช็กฟิตเพิ่มเติม");
   });
 });
 

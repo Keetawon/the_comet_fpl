@@ -1,11 +1,22 @@
 /** Share published news only, never the current page's private filters or query. */
 import { compareNewsReports, type PublicNewsFeed } from "@/data/newsFeed";
+import { compactReviewedNews } from "./summaryBriefing";
 
 export type NewsLanguage = "en" | "th";
 
+const TH_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."] as const;
+const pad2 = (n: number) => String(n).padStart(2, "0");
+
 export function newsRoundupText(feed: PublicNewsFeed, language: NewsLanguage): string {
   const thai = language === "th";
-  const stamp = (value: string) => new Date(value).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  const stamp = (value: string) => {
+    const ms = Date.parse(value);
+    if (thai) {
+      const bkk = new Date(ms + 7 * 3600_000);
+      return `${bkk.getUTCDate()} ${TH_MONTHS[bkk.getUTCMonth()]} ${pad2(bkk.getUTCHours())}:${pad2(bkk.getUTCMinutes())} น.`;
+    }
+    return new Date(ms).toISOString().slice(0, 16).replace("T", " ") + " UTC";
+  };
   // A source's printed club label is presentation only, never a player/team identity join.
   const label = (story: PublicNewsFeed["stories"][number]) => story.team_name || story.title.en.split(" | ")[0];
   const clubs = new Set<number>();
@@ -17,19 +28,23 @@ export function newsRoundupText(feed: PublicNewsFeed, language: NewsLanguage): s
   }).sort((a, b) => label(a).localeCompare(label(b), "en") || compareNewsReports(a, b));
   return [
     ...(feed.demo ? [thai ? "🧪 ข่าวสมมติ — ไม่ใช่ข่าวจริง" : "🧪 SIMULATED NEWS — NOT REAL NEWS"] : []),
-    "THE COMET FPL · " + (thai ? "สรุปข่าวทุกทีม" : "All-team news roundup"),
-    `${thai ? "เผยแพร่ชุดข่าว" : "Edition published"}: ${stamp(feed.generated_at)}`,
-    thai ? "❌ ไม่พร้อมแน่นอน  |  ⚠️ ยังไม่แน่ชัด  |  ✅ ยืนยันว่าฟิต/พร้อม" : "❌ Unavailable  |  ⚠️ Doubtful / uncertain  |  ✅ Confirmed fit / available",
-    thai ? "ซ้อมแล้วไม่ได้แปลว่าพร้อมลงเล่น · ไม่มีข้อมูลไม่ได้แปลว่าฟิต" : "Training alone does not confirm availability. No report does not mean fit.",
-    "",
+    "☄️ THE COMET FPL · " + (thai ? "สรุปข่าวตัวเจ็บทุกทีม" : "All-team news roundup"),
+    `${thai ? "อัปเดต" : "Edition published"}: ${stamp(feed.generated_at)}`,
+    thai ? "❌ พลาดลง  |  ⚠️ รอเช็กฟิต  |  ✅ พร้อมลง" : "❌ Unavailable  |  ⚠️ Doubtful / uncertain  |  ✅ Confirmed fit / available",
+    "━━━━━━━━━━━━━━━━━━",
     ...stories.map(story => [
-      label(story).toUpperCase(),
-      // Preserve reviewed status lines verbatim. The browser never classifies players.
-      thai && story.summary.th ? story.summary.th : (thai ? "[รอคำแปลไทย]\n" : "") + story.summary.en,
+      `🔹 ${label(story).toUpperCase()}`,
+      // Preserve reviewed status lines verbatim while dropping empty filler placeholders.
+      thai && story.summary.th
+        ? compactReviewedNews(story.summary.th)
+        : (thai ? "[รอคำแปลไทย]\n" : "") + compactReviewedNews(story.summary.en),
       "",
     ].join("\n")),
     ...(stories.length ? [] : [thai ? "ยังไม่มีข่าวที่ตรวจแล้ว" : "No reviewed reports available.", ""]),
-    thai ? "📌 ข่าวจากแหล่งที่เลือก ไม่ใช่การยืนยันตัวจริงหรือการแถลงครบทุกทีม" : "📌 Selected-source reports, not a confirmed XI or proof that every conference has finished.",
+    "━━━━━━━━━━━━━━━━━━",
+    thai
+      ? "📌 ซ้อมแล้วไม่ได้แปลว่าพร้อมลงเล่น · ไม่มีข้อมูลไม่ได้แปลว่าฟิต · ข่าวจากแหล่งที่เลือก ไม่ใช่การยืนยันตัวจริง"
+      : "📌 Training alone does not confirm availability. No report does not mean fit. Selected-source reports, not a confirmed XI.",
     "THE COMET FPL",
     `https://www.thecometfpl.com/#news?lang=${language}`,
   ].join("\n");
