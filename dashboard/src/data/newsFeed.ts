@@ -4,7 +4,7 @@ export type NewsCategory = "injury" | "suspension" | "transfer" | "squad" | "pre
 export interface NewsSource {
   source_id: string;
   source_name: string;
-  source_kind: "fpl" | "x";
+  source_kind: "fpl" | "x" | "web";
   status: "ok" | "disabled" | "pending_key" | "error" | "budget_exhausted" | "not_configured";
   last_checked_at: string | null;
   last_success_at: string | null;
@@ -14,7 +14,7 @@ export interface NewsStory {
   id: string;
   source_id: string;
   source_name: string;
-  source_kind: "fpl" | "x";
+  source_kind: "fpl" | "x" | "web";
   source_url: string;
   source_record_id: string;
   published_at: string | null;
@@ -65,6 +65,14 @@ export function safeNewsSourceUrl(value: unknown): value is string {
   } catch { return false; }
 }
 
+/** Availability previews follow recent primary reports for the same club. */
+export function compareNewsReports(a: NewsStory, b: NewsStory): number {
+  const tier = (story: NewsStory) =>
+    Number(story.source_kind === "web" && /^https:\/\/(?:www\.)?sportsmole\.co\.uk\//i.test(story.source_url));
+  return tier(a) - tier(b) || Date.parse(b.published_at || b.known_at) - Date.parse(a.published_at || a.known_at) ||
+    a.id.localeCompare(b.id);
+}
+
 /** Public sidecar only: no private notes, manager inputs, forecast fields or client AI. */
 export function parseNewsFeed(value: unknown): PublicNewsFeed {
   if (!object(value) || !exactKeys(value, `schema schema_version semantics generated_at demo sources stories${value.schema_version === 2 ? " roundup" : ""}`) ||
@@ -82,7 +90,7 @@ export function parseNewsFeed(value: unknown): PublicNewsFeed {
   const sourceIds = new Map<string, Record<string, unknown>>();
   for (const source of value.sources) {
     if (!object(source) || !exactKeys(source, "source_id source_name source_kind status last_checked_at last_success_at message") ||
-        !text(source.source_id) || sourceIds.has(source.source_id) || !text(source.source_name) || !["fpl", "x"].includes(String(source.source_kind)) ||
+        !text(source.source_id) || sourceIds.has(source.source_id) || !text(source.source_name) || !["fpl", "x", "web"].includes(String(source.source_kind)) ||
         !["ok", "disabled", "pending_key", "error", "budget_exhausted", "not_configured"].includes(String(source.status)) ||
         !nullableDate(source.last_checked_at) || !nullableDate(source.last_success_at) || typeof source.message !== "string" ||
         [source.last_checked_at, source.last_success_at].some(at => date(at) && Date.parse(at) > Date.parse(value.generated_at as string)) ||
@@ -111,6 +119,14 @@ export function parseNewsFeed(value: unknown): PublicNewsFeed {
     const source = sourceIds.get(story.source_id);
     if (!source || source.source_kind !== story.source_kind || source.source_name !== story.source_name) throw new Error("News story source mismatch.");
     if (story.source_kind === "x" && (!/^https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/[A-Za-z0-9_]{1,15}\/status\/\d+$/.test(story.source_url) || story.player_code !== null)) throw new Error("Invalid X source permalink or player identity.");
+    if (story.source_kind === "web") {
+      const url = new URL(story.source_url);
+      if (url.search || ["", "/news", "/en/news"].includes(url.pathname.replace(/\/$/, "")) ||
+          /^(?:www\.)?(?:x\.com|twitter\.com)$/i.test(url.hostname) ||
+          story.player_code !== null || story.published_at === null || story.rendering !== "ai_summary") {
+        throw new Error("Invalid web article permalink or digest provenance.");
+      }
+    }
     const record = JSON.stringify([story.source_id, story.source_record_id]);
     if (records.has(record)) throw new Error("Duplicate published news source record.");
     records.add(record);
@@ -128,7 +144,7 @@ export async function loadNewsFeed(): Promise<PublicNewsFeed> {
   if (body.length > 1_000_000) throw new Error("News exceeds size bound.");
   const feed = parseNewsFeed(JSON.parse(body));
   if (independent && feed.demo) throw new Error("Demo news is not publishable.");
-  // An unattended old edition cannot leave week-old X reports looking current.
-  return independent ? { ...feed, stories: feed.stories.filter(story => story.source_kind !== "x" ||
+  // An unattended old edition cannot leave week-old external reports looking current.
+  return independent ? { ...feed, stories: feed.stories.filter(story => story.source_kind === "fpl" ||
     (story.published_at !== null && Date.parse(story.published_at) >= Date.now() - 7 * 86400_000)) } : feed;
 }

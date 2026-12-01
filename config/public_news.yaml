@@ -1,20 +1,267 @@
-# Development default: no paid provider calls. Keys belong only in the capture
-# process environment (X_BEARER_TOKEN / OPENAI_API_KEY), never in this file.
-enabled: false
-summarize: true
+# Web runs by default. Reuse approval and explicit opt-in are required for X.
+enabled: true
+x_enabled: false
+summarize: false
+web_season: "2026-27"
+web_lookback_hours: 72
 x_monthly_budget_usd: 3.0
 openai_monthly_budget_usd: 0.5
-x_max_results: 50
-x_max_pages: 2
+x_max_results: 10
+x_max_pages: 1
 x_lookback_hours: 48
-# Owner-selected X source only. Public reuse and automatic capture remain disabled.
-# A changed query topic must use a new source_id so an older cursor cannot skip news.
-# No --fpl-snapshot is needed: the owner does not want duplicate FPL news ingestion.
+
+web_clubs:
+  ARS:
+    team_code: 3
+    team_name: "Arsenal"
+    official_name: "Arsenal"
+    official_hosts: [arsenal.com]
+    preview_slugs: [arsenal]
+  AVL:
+    team_code: 7
+    team_name: "Aston Villa"
+    official_name: "Aston Villa"
+    official_hosts: [avfc.co.uk]
+    preview_slugs: [aston-villa]
+  BOU:
+    team_code: 91
+    team_name: "Bournemouth"
+    official_name: "AFC Bournemouth"
+    official_hosts: [afcb.co.uk]
+    preview_slugs: [bournemouth, afc-bournemouth]
+  BRE:
+    team_code: 94
+    team_name: "Brentford"
+    official_name: "Brentford"
+    official_hosts: [brentfordfc.com]
+    preview_slugs: [brentford]
+  BHA:
+    team_code: 36
+    team_name: "Brighton"
+    official_name: "Brighton & Hove Albion"
+    official_hosts: [brightonandhovealbion.com]
+    preview_slugs: [brighton, brighton-and-hove-albion]
+  CHE:
+    team_code: 8
+    team_name: "Chelsea"
+    official_name: "Chelsea"
+    official_hosts: [chelseafc.com, link.chelseafc.com]
+    preview_slugs: [chelsea]
+  COV:
+    team_code: 9
+    team_name: "Coventry City"
+    official_name: "Coventry City"
+    official_hosts: [ccfc.co.uk]
+    preview_slugs: [coventry-city, coventry]
+  CRY:
+    team_code: 31
+    team_name: "Crystal Palace"
+    official_name: "Crystal Palace"
+    official_hosts: [cpfc.co.uk]
+    preview_slugs: [crystal-palace]
+  EVE:
+    team_code: 11
+    team_name: "Everton"
+    official_name: "Everton"
+    official_hosts: [evertonfc.com]
+    preview_slugs: [everton]
+  FUL:
+    team_code: 54
+    team_name: "Fulham"
+    official_name: "Fulham"
+    official_hosts: [fulhamfc.com]
+    preview_slugs: [fulham]
+  HUL:
+    team_code: 88
+    team_name: "Hull City"
+    official_name: "Hull City"
+    official_hosts: [wearehullcity.co.uk]
+    preview_slugs: [hull-city, hull]
+  IPS:
+    team_code: 40
+    team_name: "Ipswich Town"
+    official_name: "Ipswich Town"
+    official_hosts: [itfc.co.uk]
+    preview_slugs: [ipswich-town, ipswich]
+  LEE:
+    team_code: 2
+    team_name: "Leeds"
+    official_name: "Leeds United"
+    official_hosts: [leedsunited.com]
+    preview_slugs: [leeds-united, leeds]
+  LIV:
+    team_code: 14
+    team_name: "Liverpool"
+    official_name: "Liverpool FC"
+    official_hosts: [liverpoolfc.com]
+    preview_slugs: [liverpool]
+  MCI:
+    team_code: 43
+    team_name: "Man City"
+    official_name: "Manchester City"
+    official_hosts: [mancity.com]
+    preview_slugs: [man-city, manchester-city]
+  MUN:
+    team_code: 1
+    team_name: "Man Utd"
+    official_name: "Manchester United"
+    official_hosts: [manutd.com]
+    preview_slugs: [man-utd, man-united, manchester-united]
+  NEW:
+    team_code: 4
+    team_name: "Newcastle"
+    official_name: "Newcastle United"
+    official_hosts: [newcastleunited.com]
+    preview_slugs: [newcastle, newcastle-united]
+  NFO:
+    team_code: 17
+    team_name: "Nott'm Forest"
+    official_name: "Nottingham Forest"
+    official_hosts: [nottinghamforest.co.uk]
+    preview_slugs: [nottm-forest, nottingham-forest]
+  SUN:
+    team_code: 56
+    team_name: "Sunderland"
+    official_name: "Sunderland AFC"
+    official_hosts: [safc.com]
+    preview_slugs: [sunderland]
+  TOT:
+    team_code: 6
+    team_name: "Spurs"
+    official_name: "Tottenham Hotspur"
+    official_hosts: [tottenhamhotspur.com]
+    preview_slugs: [spurs, tottenham, tottenham-hotspur]
+
+web_sources:
+  - source_id: premier_league_pulselive
+    name: Premier League
+    adapter: pulselive
+    url: https://footballapi.pulselive.com/content/PremierLeague/text/EN/?page=0&pageSize=80
+    playlist_url: https://footballapi.pulselive.com/content/PremierLeague/playlist/EN/4372627
+  - source_id: official_avl
+    name: Aston Villa
+    club: AVL
+    adapter: club_html
+    url: https://www.avfc.co.uk/news
+  - source_id: official_bre
+    name: Brentford
+    club: BRE
+    adapter: club_html
+    url: https://www.brentfordfc.com/en/news
+  - source_id: official_ips
+    name: Ipswich Town
+    club: IPS
+    adapter: club_html
+    url: https://www.itfc.co.uk/news
+  - source_id: official_lee
+    name: Leeds United
+    club: LEE
+    adapter: club_html
+    url: https://www.leedsunited.com/en/news
+  - source_id: official_mci
+    name: Manchester City
+    club: MCI
+    adapter: club_html
+    url: https://www.mancity.com/news
+  - source_id: official_mun
+    name: Manchester United
+    club: MUN
+    adapter: club_html
+    url: https://www.manutd.com/en/news
+  - source_id: official_new
+    name: Newcastle United
+    club: NEW
+    adapter: club_html
+    url: https://www.newcastleunited.com/en/news
+  - source_id: rss_ars
+    name: football.london
+    club: ARS
+    adapter: rss
+    url: https://www.football.london/arsenal-fc/?service=rss
+  - source_id: rss_avl
+    name: Birmingham Live
+    club: AVL
+    adapter: rss
+    url: https://www.birminghammail.co.uk/all-about/aston-villa-fc?service=rss
+  - source_id: rss_bha
+    name: Sussex Express
+    club: BHA
+    adapter: rss
+    url: https://www.sussexexpress.co.uk/sport/football/brighton-and-hove-albion/rss
+  - source_id: rss_che
+    name: football.london
+    club: CHE
+    adapter: rss
+    url: https://www.football.london/chelsea-fc/?service=rss
+  - source_id: rss_cov
+    name: CoventryLive
+    club: COV
+    adapter: rss
+    url: https://www.coventrytelegraph.net/all-about/coventry-city-fc?service=rss
+  - source_id: rss_eve
+    name: Liverpool Echo
+    club: EVE
+    adapter: rss
+    url: https://www.liverpoolecho.co.uk/all-about/everton-fc?service=rss
+  - source_id: rss_hul
+    name: Hull Live
+    club: HUL
+    adapter: rss
+    url: https://www.hulldailymail.co.uk/all-about/hull-city?service=rss
+  - source_id: rss_ips
+    name: East Anglian Daily Times
+    club: IPS
+    adapter: rss
+    url: https://www.eadt.co.uk/sport/ipswich-town/rss/
+  - source_id: rss_lee
+    name: Yorkshire Evening Post
+    club: LEE
+    adapter: rss
+    url: https://www.yorkshireeveningpost.co.uk/sport/football/leeds-united/rss
+  - source_id: rss_liv
+    name: Liverpool Echo
+    club: LIV
+    adapter: rss
+    url: https://www.liverpoolecho.co.uk/all-about/liverpool-fc?service=rss
+  - source_id: rss_mci
+    name: Manchester Evening News
+    club: MCI
+    adapter: rss
+    url: https://www.manchestereveningnews.co.uk/all-about/manchester-city-fc?service=rss
+  - source_id: rss_mun
+    name: Manchester Evening News
+    club: MUN
+    adapter: rss
+    url: https://www.manchestereveningnews.co.uk/all-about/manchester-united-fc?service=rss
+  - source_id: rss_new
+    name: ChronicleLive
+    club: NEW
+    adapter: rss
+    url: https://www.chroniclelive.co.uk/all-about/newcastle-united-fc?service=rss
+  - source_id: rss_nfo
+    name: Nottinghamshire Live
+    club: NFO
+    adapter: rss
+    url: https://www.nottinghampost.com/all-about/nottingham-forest-fc?service=rss
+  - source_id: rss_sun
+    name: Sunderland Echo
+    club: SUN
+    adapter: rss
+    url: https://www.sunderlandecho.com/sport/football/sunderland-afc/rss
+  - source_id: rss_tot
+    name: football.london
+    club: TOT
+    adapter: rss
+    url: https://www.football.london/tottenham-hotspur-fc/?service=rss
+  - source_id: sportsmole_previews
+    name: Sports Mole
+    adapter: sportsmole_preview
+    tier: fallback
+    url: https://www.sportsmole.co.uk/football/premier-league/
+
 x_sources:
   - source_id: ffscout_press_conferences_v2
     name: Fantasy Football Scout
     handle: FFScout
-    # Read the full selected-source window: fitness keywords miss some club reports.
-    # Promotions are rejected by substantive-content review before publication.
     topic: all
     reuse_approved: false

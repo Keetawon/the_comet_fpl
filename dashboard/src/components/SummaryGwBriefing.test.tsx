@@ -150,7 +150,7 @@ describe("combined public GW message", () => {
     if (kind === "demo") data.news!.demo = true;
     if (kind === "different GW") data.news!.roundup = { season: run.season, gw: 6, deadline_at: "2026-10-10T10:00:00Z", opens_at: "2026-10-10T05:00:00Z", schedule_captured_at: asOf, schedule_sha256: "a".repeat(64) };
     expect(buildSummaryBriefing(data).text).not.toContain(story.summary.en);
-    expect(buildSummaryBriefing(data).text).toContain("No verified @FFScout update");
+    expect(buildSummaryBriefing(data).text).toContain("No verified update from selected public reports");
   });
   it("includes a scheduled fixture with missing or rescheduled forecast as unavailable", () => {
     const data = input(); data.teams[0].fixtures = [];
@@ -272,4 +272,40 @@ it("still offers score text when both context sources fail", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Create GW briefing" }));
   const area = await screen.findByRole("textbox");
   expect(area).toHaveValue(buildSummaryBriefing({ ...data, news: null, rest: null }).text);
+});
+
+it("attributes web summaries to the publisher and preserves legacy Scout reports", () => {
+  const data = input();
+  const home = data.news!.stories[0];
+  Object.assign(home, {
+    source_kind: "web", source_id: "local_beat", source_name: "Local Beat",
+    source_url: "https://regional-news.com/sport/alpha-injuries",
+    title: { en: "Alpha injury update", th: "ข่าวทีม" },
+    rendering: "ai_summary", ai_model: "reviewed-test", summarized_at: "2026-10-16T09:30:00Z",
+  });
+  const text = buildSummaryBriefing(data).text;
+  expect(text).toContain("Local Beat · 2026-10-16 09:00 UTC");
+  expect(text).toContain(home.summary.en);
+  expect(text).toContain("@FFScout · 2026-10-16 09:00 UTC");
+  expect(text).toContain("selected public reports");
+  home.source_url = "http://regional-news.com/invalid";
+  expect(buildSummaryBriefing(data).text).not.toContain("Local Beat");
+});
+
+
+it("chooses one eligible report per club by priority and then by publication time", () => {
+  const data = input();
+  const home = data.news!.stories[0];
+  const older = { ...home, id: "2".repeat(64), published_at: "2026-10-16T08:00:00Z",
+    summary: { en: "Older Scout report.", th: null } };
+  const fallback = { ...home, id: "3".repeat(64), source_kind: "web" as const, source_name: "Sports Mole",
+    source_url: "https://www.sportsmole.co.uk/football/preview/fixture.html",
+    published_at: "2026-10-16T09:15:00Z", known_at: "2026-10-16T09:20:00Z",
+    rendering: "ai_summary" as const, summary: { en: "Newer fallback report.", th: null } };
+  data.news!.stories.unshift(fallback, older);
+  const text = buildSummaryBriefing(data).text;
+  expect(text).toContain(home.summary.en);
+  expect(text).toContain("Away fitness remains uncertain.");
+  expect(text).not.toContain("Older Scout report.");
+  expect(text).not.toContain("Newer fallback report.");
 });
