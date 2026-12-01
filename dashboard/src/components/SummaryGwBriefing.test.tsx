@@ -241,6 +241,38 @@ describe("combined public GW message", () => {
     expect(text).not.toContain("✅ ไม่ระบุ");
     expect(text).not.toContain("⚠️ ไม่มีรายชื่อรอเช็กฟิตเพิ่มเติม");
   });
+  it("excludes FPL injured, suspended and unavailable players from key-player rest while keeping doubtful players", () => {
+    const data = input();
+    data.players.push(
+      { ...data.players[0], code: 30, web_name: "Injured star", availability_status: "i", chance_of_playing: 0 },
+      { ...data.players[0], code: 31, web_name: "Suspended star", availability_status: "s", chance_of_playing: 0 },
+      { ...data.players[0], code: 32, web_name: "Loaned star", availability_status: "a", chance_of_playing: 100,
+        current_availability: { season: run.season, code: 32, status: "u", chance_of_playing_next_round: 0, news: "On loan", news_added: null, next_gw: 7, captured_at: asOf, capture_id: "c1", source: "FPL", source_sha256: "a".repeat(64), semantics: "current_reported_not_forecast" } },
+      { ...data.players[0], code: 33, web_name: "Doubtful star", availability_status: "d", chance_of_playing: 75 },
+    );
+    data.actuals.push(history(30, [10]), history(31, [9]), history(32, [8]), history(33, [7]));
+    data.rest!.players.push(
+      { ...data.rest!.players[0], code: 30, rest_days: null, rest_hours: null, last_appearance: null, midweek_appearances: 0, midweek_nominal_minutes: null, unknown_reasons: ["no_witnessed_appearance_in_window"] },
+      { ...data.rest!.players[0], code: 33 },
+    );
+    const text = buildSummaryBriefing(data).text;
+    expect(text).not.toContain("Injured star");
+    expect(text).not.toContain("Suspended star");
+    expect(text).not.toContain("Loaned star");
+    expect(text).toContain("Doubtful star");
+    expect(text).toContain("Home player");
+  });
+  it("labels no witnessed appearance in the rest window clearly instead of rest unknown", () => {
+    const data = input();
+    Object.assign(data.rest!.players[0], {
+      verdict: "unknown", rest_days: null, rest_hours: null, last_appearance: null,
+      midweek_appearances: 0, midweek_nominal_minutes: null, unknown_reasons: ["no_witnessed_appearance_in_window", "schedule_coverage_unproven"],
+    });
+    expect(buildSummaryBriefing({ ...data, language: "en" }).text).toContain("⏱️ no witnessed app in last 7d: Home player (—)");
+    expect(buildSummaryBriefing({ ...data, language: "th" }).text).toContain("⏱️ ไม่พบนัดลงเล่นใน 7 วันล่าสุด: Home player (—)");
+    data.rest!.players[0].unknown_reasons = ["schedule_coverage_unproven"];
+    expect(buildSummaryBriefing({ ...data, language: "th" }).text).toContain("⏱️ ไม่ทราบวันพัก: Home player (—)");
+  });
 });
 
 it("loads context on demand, copies the complete message and switches languages", async () => {

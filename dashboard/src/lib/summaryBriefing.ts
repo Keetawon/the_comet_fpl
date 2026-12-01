@@ -2,6 +2,7 @@ import { compareNewsReports, safeNewsSourceUrl } from "@/data/newsFeed";
 import type { PublicNewsFeed } from "@/data/newsFeed";
 import type { PlayerRest, RestSummary } from "@/data/restSummary";
 import type { FixtureScheduleOverlay, PlayerObservedActualsRecord, PlayerRecord, TeamRecord } from "@/data/types";
+import { currentAvailability } from "./availability";
 import { buildMatchPreviews, previewNews, previewRest, type MatchPreview } from "./matchPreview";
 import { averageObservedPointsPerAppearance } from "./playerActuals";
 
@@ -47,6 +48,13 @@ export function compactReviewedNews(text: string): string {
 }
 
 const DIVIDER = "━━━━━━━━━━━━━━━━━━";
+const RULED_OUT_STATUSES = new Set(["i", "s", "u", "n"]);
+const isRuledOutByOfficialFpl = (player: PlayerRecord): boolean => {
+  const current = currentAvailability(player);
+  const status = current ? current.status : player.availability_status;
+  const chance = current ? current.chance_of_playing_next_round : player.chance_of_playing;
+  return (status !== null && RULED_OUT_STATUSES.has(status)) || chance === 0;
+};
 const rounded = (value: number | null) => value === null ? "—" : String(Math.round(value));
 const decimal = (value: number | null) => value === null ? "—" : value.toFixed(2);
 const sameKickoff = (a: string | null, b: string | null) => a === b || a !== null && b !== null && Date.parse(a) === Date.parse(b);
@@ -109,9 +117,15 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
   ]));
   const includesProvisional = [...averages.values()].some(value => value.includesProvisional);
 
+  const windowDays = freshRest ? Math.round(freshRest.window_hours / 24) : null;
   const restLabel = (row: PlayerRest | null): string => {
     if (!row) return say("rest unavailable for this fixture", "ยังไม่มีวันพักของคู่นี้");
-    const gap = row.rest_days === null || row.rest_hours === null ? say("rest unknown", "ไม่ทราบวันพัก")
+    const noWitnessedWindowApp = row.rest_days === null && row.rest_hours === null &&
+      row.last_appearance === null && row.unknown_reasons.includes("no_witnessed_appearance_in_window");
+    const gap = row.rest_days === null || row.rest_hours === null
+      ? noWitnessedWindowApp && windowDays !== null
+        ? say(`no witnessed app in last ${windowDays}d`, `ไม่พบนัดลงเล่นใน ${windowDays} วันล่าสุด`)
+        : say("rest unknown", "ไม่ทราบวันพัก")
       : say(`${row.rest_days}d (${row.rest_hours.toFixed(1)}h) gap`, `พัก ${row.rest_days} วัน (${row.rest_hours.toFixed(1)} ชม.)`);
     return `${gap}${row.last_appearance?.observed_team_code != null && row.last_appearance.observed_team_code !== row.team_code
       ? say("; last appearance for a previous club", "; นัดล่าสุดเล่นให้สโมสรเดิม") : ""}`;
@@ -160,7 +174,8 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
       const sideBadge = sideIndex ? "✈️" : "🏠";
       const sideLabel = sideIndex ? say("Away", "ทีมเยือน") : say("Home", "เจ้าบ้าน");
       lines.push("", `${sideBadge} ${side.team.short_name} (${sideLabel})`, ...newsLines(match, side.team.team_code));
-      const rows = report.rows.filter(row => row.player.team_code === side.team.team_code && averages.get(row.player.code)?.pointsPerAppearance != null)
+      const rows = report.rows.filter(row => row.player.team_code === side.team.team_code &&
+        !isRuledOutByOfficialFpl(row.player) && averages.get(row.player.code)?.pointsPerAppearance != null)
         .sort((a, b) => averages.get(b.player.code)!.pointsPerAppearance! - averages.get(a.player.code)!.pointsPerAppearance! || a.player.code - b.player.code)
         .slice(0, 5);
       const groups = new Map<string, string[]>();
@@ -181,8 +196,8 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
   lines.push(
     DIVIDER,
     say(
-      `📌 Notes: Scores are rounded goal averages, not exact-score picks. Key players: up to 5 per team by ${run.season} points per appearance before GW${gw}${includesProvisional ? " (includes provisional points)" : ""}. Midweek (${midweekDays} UTC, ${freshRest?.window_hours ?? "—"}h): 🟠 >45 · 🟡 1–45 · 0 = 0 min · (—) = midweek minutes unknown or did not play. Rest counts witnessed club kickoffs only; national-team minutes are not captured. News comes from selected public reports, not confirmed lineups.`,
-      `📌 หมายเหตุ: ตัวเลขในวงเล็บคือค่าเฉลี่ยประตูปัดเศษ ไม่ใช่คำทายสกอร์ · นักเตะหลักคัดสูงสุดทีมละ 5 คนตามแต้มเฉลี่ยต่อนัดฤดูกาล ${run.season} ก่อน GW${gw}${includesProvisional ? " (รวมแต้มชั่วคราว)" : ""} · กลางสัปดาห์คือ ${midweekDays} UTC (${freshRest?.window_hours ?? "—"} ชม.): 🟠 >45 · 🟡 1–45 · 0 = 0 นาที · (—) = ไม่ทราบนาทีกลางสัปดาห์ หรือไม่ได้ลงเล่น · วันพักนับเฉพาะนัดสโมสรที่มีหลักฐาน ไม่รวมทีมชาติ · ข่าวมาจากรายงานสาธารณะที่เลือก ไม่ใช่การยืนยันตัวจริง`,
+      `📌 Notes: Scores are rounded goal averages, not exact-score picks. Key players: up to 5 per team by ${run.season} points per appearance before GW${gw}${includesProvisional ? " (includes provisional points)" : ""}, excluding FPL injured/suspended/unavailable. Midweek (${midweekDays} UTC, ${freshRest?.window_hours ?? "—"}h): 🟠 >45 · 🟡 1–45 · 0 = 0 min · (—) = midweek minutes unknown or did not play. Rest counts witnessed club kickoffs only; national-team minutes are not captured. News comes from selected public reports, not confirmed lineups.`,
+      `📌 หมายเหตุ: ตัวเลขในวงเล็บคือค่าเฉลี่ยประตูปัดเศษ ไม่ใช่คำทายสกอร์ · นักเตะหลักคัดสูงสุดทีมละ 5 คนตามแต้มเฉลี่ยต่อนัดฤดูกาล ${run.season} ก่อน GW${gw}${includesProvisional ? " (รวมแต้มชั่วคราว)" : ""} (ไม่รวมตัวเจ็บ/แบน/ย้ายทีมตามสถานะ FPL) · กลางสัปดาห์คือ ${midweekDays} UTC (${freshRest?.window_hours ?? "—"} ชม.): 🟠 >45 · 🟡 1–45 · 0 = 0 นาที · (—) = ไม่ทราบนาทีกลางสัปดาห์ หรือไม่ได้ลงเล่น · วันพักนับเฉพาะนัดสโมสรที่มีหลักฐาน ไม่รวมทีมชาติ · ข่าวมาจากรายงานสาธารณะที่เลือก ไม่ใช่การยืนยันตัวจริง`,
     ),
     ...warnings,
     "🌐 https://www.thecometfpl.com/#summary",
