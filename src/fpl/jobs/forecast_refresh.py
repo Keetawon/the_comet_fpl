@@ -224,17 +224,25 @@ def refresh(
     # even when match sources have not changed and the old forecast is younger than 24h.
     from fpl.config import config_dir
     from fpl.models.player_components_production import load_component_config, load_event_config
+    from fpl.models.v3_production_adapter import load_v3_engine_config
 
+    v3_path = config_dir() / "v3_engine_production.json"
+    v3_cfg, v3_sha = load_v3_engine_config(config_dir()) if v3_path.is_file() else (None, "")
     adopted, component_sha = load_component_config(config_dir())
     _, event_sha = load_event_config(config_dir())
-    if adopted.enabled and state["gw_from"] is not None and latest is not None:
-        expected_contracts = {"player_components": component_sha, "goal_involvement": event_sha}
+    active_enabled = (v3_cfg.enabled if v3_cfg is not None else False) or adopted.enabled
+    active_player_sha = v3_sha if (v3_cfg is not None and v3_cfg.enabled) else component_sha
+    if active_enabled and state["gw_from"] is not None and latest is not None:
+        expected_contracts = {
+            "player_components": active_player_sha,
+            "goal_involvement": event_sha,
+        }
         if any(
             key not in latest.contracts or latest.contracts[key].sha256 != value
             for key, value in expected_contracts.items()
         ):
             due.append("owner_adopted_player_model_changed")
-    elif not adopted.enabled and state["gw_from"] is not None and latest is not None:
+    elif not active_enabled and state["gw_from"] is not None and latest is not None:
         if "player_components" in latest.contracts:
             due.append("owner_adopted_player_model_disabled")
     report: dict[str, Any] = {

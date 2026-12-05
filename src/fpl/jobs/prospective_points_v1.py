@@ -149,6 +149,7 @@ from fpl.models.player_components_production import (
     load_component_config,
     load_event_config,
 )
+from fpl.models.player_engine_v3 import PlayerPredictionV3
 from fpl.models.points_composition import (
     DEFAULT_MAX_POINTS_FULL,
     MEASURED_CONCEDED_EXPOSURE,
@@ -165,6 +166,12 @@ from fpl.models.points_composition import (
 from fpl.models.price_starter_prior import (
     INCUMBENT_APPEARANCE_THRESHOLD,
     apply_price_starter_prior,
+)
+from fpl.models.v3_production_adapter import (
+    V3PreparedRuntime,
+    build_v3_runtime,
+    load_v3_engine_config,
+    predict_horizon_v3,
 )
 from fpl.storage.db import connect, default_db_path
 from fpl.types import Position
@@ -1560,10 +1567,10 @@ def predict_prospective_points(
     sdp_refresh_failure: str | None = None,
 ) -> ProspectivePointsResult:
     """Compose prospective full-points xP for ``season`` GW ``gw_from``..``gw_to`` at ``as_of``."""
-    if player_components not in {"incumbent", "trained"}:
+    if player_components not in {"incumbent", "trained", "v3"}:
         raise ValueError("unknown player component mode")
-    if player_components == "trained" and (attacking != "v3" or assists != "coupled"):
-        raise ValueError("trained player components require coupled goals and assists")
+    if player_components in {"trained", "v3"} and (attacking != "v3" or assists != "coupled"):
+        raise ValueError("trained/v3 player components require coupled goals and assists")
     if gw_to < gw_from:
         raise ValueError(f"gw_to ({gw_to}) < gw_from ({gw_from})")
     if attacking not in {"v1", "v3"}:
@@ -1662,7 +1669,36 @@ def predict_prospective_points(
     adopted_adapter = None
     adopted_provenance = None
     event_parameters = None
-    if player_components == "trained":
+    v3_runtime: V3PreparedRuntime | None = None
+    if player_components == "v3":
+        v3_cfg, v3_sha = load_v3_engine_config(config_dir())
+        event_config, event_sha = load_event_config(config_dir())
+        event_parameters = (
+            (config_dir() / "goal_involvement_production.json").read_bytes().decode("utf-8")
+        )
+        if hashlib.sha256(event_parameters.encode()).hexdigest() != event_sha:
+            raise ValueError("event configuration changed while loading")
+        if not v3_cfg.enabled:
+            raise ValueError("v3 engine configuration is disabled")
+        v3_runtime = build_v3_runtime(
+            con,
+            repo=repo or repo_root(),
+            config=v3_cfg,
+            config_sha256=v3_sha,
+            as_of=as_of,
+            season=season,
+            player_history=player_history,
+            bootstrap_data=bootstrap.data,
+            team_map=team_map,
+        )
+        adopted_provenance = {
+            "model": v3_cfg.name,
+            "config_sha256": v3_sha,
+            "goal_involvement_config_sha256": event_sha,
+            "serving": event_config.serving,
+            "scientific_status": v3_cfg.scientific_status,
+        }
+    elif player_components == "trained":
         adopted, adopted_sha = load_component_config(config_dir())
         event_config, event_sha = load_event_config(config_dir())
         event_parameters = (
@@ -2327,9 +2363,91 @@ def predict_prospective_points(
         return out
 
     # 5. Joint per-fixture composition -> full-points distribution per player.
+    v3_player_preds: dict[tuple[int, int], PlayerPredictionV3] = {}
+    if v3_runtime is not None:
+        v3_roster_dicts = [
+            {
+                "code": m.code,
+                "web_name": m.web_name,
+                "position": m.position,
+                "team_id": m.team_id,
+                "team_code": m.team_code,
+                "now_cost": m.now_cost,
+                "avail_mult": m.availability_multiplier,
+            }
+            for m in player_metadata
+        ]
+        v3_team_scored, v3_player_preds, v3_fix_diag = predict_horizon_v3(
+            v3_runtime,
+            season=season,
+            gw_from=gw_from,
+            schedule=schedule,
+            team_map=team_map,
+            roster_players=v3_roster_dicts,
+            use_sdp_football_v3=use_sdp,
+            incumbent_team_scored=team_scored,
+            base_seed=base_seed,
+            draws=max(draws, 1400),
+            max_points=max_points,
+        )
+        if use_sdp:
+            team_scored = v3_team_scored
+            known_team_codes = v3_runtime.football_engine.known_team_codes
+            if environment_provenance is not None:
+                environment_provenance["football_engine_v3"] = {
+                    "config_sha256": v3_runtime.config_sha256,
+                    "fixtures": {str(k): v for k, v in sorted(v3_fix_diag.items())},
+                }
+
     records: list[ProspectivePointsRecord] = []
     for fixture in sorted(by_fixture):
         targets = by_fixture[fixture]
+        if v3_runtime is not None:
+            for t in targets:
+                v3_pred = v3_player_preds[(fixture, t.code)]
+                expected = _expected_points(v3_pred.distribution)
+                metadata = live_metadata[t.code]
+                status = metadata.status
+                chance = metadata.chance_of_playing
+                mult = availability_multiplier(status, chance)
+                opp_code_v3 = team_map.get(t.opponent_team_id)
+                v3_league_avg = _stage_a_uses_league_average(
+                    team_code=t.team_code,
+                    opponent_code=opp_code_v3,
+                    known_team_codes=known_team_codes,
+                    opponent_conceded_unresolved=team_scored.get((fixture, opp_code_v3)) is None
+                    if opp_code_v3 is not None
+                    else True,
+                )
+                records.append(
+                    ProspectivePointsRecord(
+                        season=season,
+                        gw=t.gw,
+                        fixture=fixture,
+                        kickoff_time=t.kickoff_time,
+                        code=t.code,
+                        position=t.position.value,
+                        team_id=t.team_id,
+                        team_code=t.team_code,
+                        opponent_team_id=t.opponent_team_id,
+                        was_home=t.was_home,
+                        expected_points=expected,
+                        expected_bonus=v3_pred.expected_bonus,
+                        availability_status=status,
+                        availability_multiplier=mult,
+                        availability_adjusted_points=mult * expected,
+                        stage_a_league_average_team=v3_league_avg,
+                        cold_start_player=t.cold_start,
+                        transferred_no_rescale=False,
+                        distribution=v3_pred.distribution,
+                        goal_involvement=GoalInvolvementFixture(
+                            probability_zero=v3_pred.ga_prob_zero,
+                            probability_one=v3_pred.ga_prob_one,
+                            probability_appears=v3_pred.prob_appears_if_fit,
+                        ),
+                    )
+                )
+            continue
         goals_by_code = _fixture_goals(targets, fixture)
         assists_by_code = _fixture_assists(targets, fixture)
         dc_by_code: dict[int, tuple[float, ...] | None] = {}
@@ -2609,15 +2727,29 @@ def predict_prospective_points(
         goal_involvement_parameters=event_parameters,
     )
     if adopted_provenance is not None:
-        prospective_result = replace(
-            prospective_result,
-            component_names={
-                **prospective_result.component_names,
-                "goals": "sparse_prior_last_ten_conversion_v2_goals",
-                "assists": "sparse_prior_last_ten_conversion_v2_assists",
-                "defensive_contribution": "duration_conditioned_destination_club_dc_v1",
-            },
-        )
+        if v3_runtime is not None:
+            prospective_result = replace(
+                prospective_result,
+                component_names={
+                    **prospective_result.component_names,
+                    "minutes": "context_aware_two_stage_minutes_v3",
+                    "goals": "hierarchical_per90_npxg_explicit_penalty_v3",
+                    "assists": "hierarchical_per90_xa_setpiece_v3",
+                    "saves": "opponent_pressure_gk_saves_v3",
+                    "defensive_contribution": "opponent_pressure_nb_subcomponents_dc_v3",
+                    "bonus": "joint_22_player_2026_27_bps_simulator_v3",
+                },
+            )
+        else:
+            prospective_result = replace(
+                prospective_result,
+                component_names={
+                    **prospective_result.component_names,
+                    "goals": "sparse_prior_last_ten_conversion_v2_goals",
+                    "assists": "sparse_prior_last_ten_conversion_v2_assists",
+                    "defensive_contribution": "duration_conditioned_destination_club_dc_v1",
+                },
+            )
     if (
         environment_provenance is not None
         and environment_config is not None
@@ -3022,10 +3154,10 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--player-components",
-        choices=("trained", "incumbent"),
+        choices=("v3", "trained", "incumbent"),
         default=None,
         help=(
-            "defaults to the enabled frozen production configuration; "
+            "defaults to the enabled V3 / frozen production configuration; "
             "incumbent explicitly rolls back"
         ),
     )
@@ -3064,7 +3196,12 @@ def main(argv: list[str] | None = None) -> int:
             share_signal=args.share_signal,
             assists=args.assists,
             player_components=args.player_components
-            or ("trained" if load_component_config(config_dir())[0].enabled else "incumbent"),
+            or (
+                "v3"
+                if (config_dir() / "v3_engine_production.json").is_file()
+                and load_v3_engine_config(config_dir())[0].enabled
+                else ("trained" if load_component_config(config_dir())[0].enabled else "incumbent")
+            ),
             draws=args.draws,
             db_path=db_path,
             repo=repo,

@@ -91,6 +91,14 @@ export function accuracyRunRoleLabel(role: AccuracyRunRole): string {
 }
 
 export function accuracyComponentLabel(modes: ComponentModes | null): string {
+  if (modes?.["player_components.model"] === "comet_v3_full_engine") {
+    return [
+      "Comet V3 Engine",
+      ...(modes?.["football_environment.primary"] === "sdp_v2"
+        ? ["Football V3 + Player V3"]
+        : ["Incumbent env + Player V3"]),
+    ].join(" · ");
+  }
   return [
     `goals ${modes?.attacking_mode ?? "?"}`,
     `assists ${modes?.assists_mode ?? "?"}`,

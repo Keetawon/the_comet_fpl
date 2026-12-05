@@ -237,9 +237,17 @@ def test_registered_baseline_controls_repeat_and_recovers_partial_receipt(
     monkeypatch.setattr(refresh_dashboard, "latest_primary", lambda *a: (primary, SEASON, "run"))
     from fpl.config import config_dir
     from fpl.models.player_components_production import load_component_config, load_event_config
+    from fpl.models.v3_production_adapter import load_v3_engine_config
 
+    v3_path = config_dir() / "v3_engine_production.json"
+    v3_cfg, v3_sha = load_v3_engine_config(config_dir()) if v3_path.is_file() else (None, "")
+    active_sha = (
+        v3_sha
+        if (v3_cfg is not None and v3_cfg.enabled)
+        else load_component_config(config_dir())[1]
+    )
     contracts = {
-        "player_components": SimpleNamespace(sha256=load_component_config(config_dir())[1]),
+        "player_components": SimpleNamespace(sha256=active_sha),
         "goal_involvement": SimpleNamespace(sha256=load_event_config(config_dir())[1]),
     }
     if model_change == "old":
