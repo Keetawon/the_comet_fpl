@@ -16,6 +16,7 @@ from typing import Any, Final
 from uuid import uuid4
 
 import duckdb
+import polars as pl
 
 from fpl.ingest.fpl_api import (
     ApiFixture,
@@ -134,31 +135,66 @@ def write_capture(
             """,
             [identity, stamp, season, gw, mode, len(captured), manifest, manifest_sha],
         )
-        for item in captured:
+        payload_rows = [
+            (
+                identity,
+                item.endpoint,
+                item.parameter,
+                item.payload_json,
+                item.sha256,
+                item.byte_count,
+                item.row_count,
+            )
+            for item in captured
+        ]
+        bootstrap_rows = [
+            (stamp, gw, item.resource, item.payload_json, item.sha256) for item in captured
+        ]
+        df_payload = pl.DataFrame(
+            payload_rows,
+            schema=[
+                "capture_id",
+                "endpoint",
+                "parameter",
+                "payload",
+                "sha256",
+                "byte_count",
+                "row_count",
+            ],
+            orient="row",
+            infer_schema_length=None,
+        )
+        con.register("_tmp_snapshot_payload", df_payload)
+        try:
             con.execute(
                 """
                 INSERT INTO snapshot_payload
                     (capture_id, endpoint, parameter, payload, sha256, byte_count, row_count)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                [
-                    identity,
-                    item.endpoint,
-                    item.parameter,
-                    item.payload_json,
-                    item.sha256,
-                    item.byte_count,
-                    item.row_count,
-                ],
+                SELECT capture_id, endpoint, parameter, payload, sha256, byte_count, row_count
+                FROM _tmp_snapshot_payload
+                """
             )
-            # Compatibility for existing databases and operational queries.
+        finally:
+            con.unregister("_tmp_snapshot_payload")
+
+        # Compatibility for existing databases and operational queries.
+        df_boot = pl.DataFrame(
+            bootstrap_rows,
+            schema=["captured_at", "gw", "endpoint", "payload", "sha256"],
+            orient="row",
+            infer_schema_length=None,
+        )
+        con.register("_tmp_snapshot_bootstrap", df_boot)
+        try:
             con.execute(
                 """
                 INSERT INTO snapshot_bootstrap (captured_at, gw, endpoint, payload, sha256)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                [stamp, gw, item.resource, item.payload_json, item.sha256],
+                SELECT captured_at, gw, endpoint, payload, sha256
+                FROM _tmp_snapshot_bootstrap
+                """
             )
+        finally:
+            con.unregister("_tmp_snapshot_bootstrap")
         loaded = load_capture(con, identity)
         con.execute("COMMIT")
     except BaseException:
@@ -206,8 +242,15 @@ def _insert_many(
     if table not in allowed:
         raise ValueError(f"unapproved live table: {table}")
     projection = ", ".join(columns)
-    placeholders = ", ".join("?" for _ in columns)
-    con.executemany(f"INSERT OR IGNORE INTO {table} ({projection}) VALUES ({placeholders})", rows)
+    frame = pl.DataFrame(rows, schema=list(columns), orient="row", infer_schema_length=None)
+    con.register("_tmp_live_insert", frame)
+    try:
+        con.execute(
+            f"INSERT OR IGNORE INTO {table} ({projection}) "
+            f"SELECT {projection} FROM _tmp_live_insert"
+        )
+    finally:
+        con.unregister("_tmp_live_insert")
 
 
 def _record_skew(
