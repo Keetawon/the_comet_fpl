@@ -80,13 +80,13 @@ it("shows Score Prediction with unchanged goal averages and team clean-sheet cha
   expect(text).toHaveAttribute("readonly");
   expect(text).toHaveAttribute("lang", "th");
   expect(text.value).toContain("สรุป GW5");
-  expect(text.value).toContain("1. Alpha (2) - (2) Beta");
-  expect(screen.getByText(/Rounded goal averages, with the original estimates/)).toBeInTheDocument();
+  expect(text.value).toContain("1. Alpha vs Beta\n📊 xG: ALP 1.80 – 1.80 BET · 🛡️ %CS: ALP 30.0% – 30.0% BET");
+  expect(text.value).not.toContain("(2) - (2)");
+  expect(screen.getByText(/Model expected goals \(xG\) and team clean-sheet probabilities/)).toBeInTheDocument();
   const match = screen.getByRole("article", { name: "Alpha v Beta" });
-  expect(within(match).getAllByText("(1.80)")).toHaveLength(2);
-  expect(within(match).getAllByText("2")).toHaveLength(2);
-  expect(within(match).getByRole("group", { name: "Alpha goal outlook" })).toHaveTextContent("Rounded expected goals: 2Published expected goals: (1.80)");
-  expect(within(match).getAllByText("30%")).toHaveLength(2);
+  expect(within(match).getAllByText("1.80")).toHaveLength(2);
+  expect(within(match).getByRole("group", { name: "Alpha goal outlook" })).toHaveTextContent("Expected goals: 1.80xG");
+  expect(within(match).getAllByText("30.0%")).toHaveLength(2);
   expect(screen.queryByRole("checkbox", { name: /Edit|review/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Reset draft" })).not.toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: /reason/i })).not.toBeInTheDocument();
@@ -104,7 +104,7 @@ it("selects only actual published GW keys and retains explicit vintage control i
   expect((await ready()).value).toContain("1/2 fixtures match");
   fireEvent.change(gw, { target: { value: "7" } });
   expect((await ready()).value).toContain("GW7 | THE COMET FPL");
-  expect((await ready()).value).toContain("1. Alpha (3) - (3) Beta");
+  expect((await ready()).value).toContain("📊 xG: ALP 2.60 – 2.60 BET · 🛡️ %CS: ALP 30.0% – 30.0% BET");
   sources();
   fireEvent.change(screen.getByRole("combobox", { name: "Forecast record" }), { target: { value: "old-record" } });
   expect((await ready()).value).toContain("GW3 | THE COMET FPL");
@@ -158,14 +158,14 @@ it("does not fill a missing goal estimate or clean-sheet probability with zero",
   expect(within(match).queryByText("(0.00)")).not.toBeInTheDocument();
 });
 
-it("retains observed zero and the original estimate below the rounded score", async () => {
+it("retains observed zero and exact expected goals without rounded scorelines", async () => {
   const data = matrix();
   data.teams[0].fixtures[0].lambda_for = 0;
   data.teams[1].fixtures[0].lambda_for = 1.77;
   vi.mocked(loadFixtureMatrix).mockResolvedValue(data);
   render(<GwAnalysisPage />); await ready();
-  expect(screen.getByRole("group", { name: "Alpha goal outlook" })).toHaveTextContent("Rounded expected goals: 0Published expected goals: (0.00)");
-  expect(screen.getByRole("group", { name: "Beta goal outlook" })).toHaveTextContent("Rounded expected goals: 2Published expected goals: (1.77)");
+  expect(screen.getByRole("group", { name: "Alpha goal outlook" })).toHaveTextContent("Expected goals: 0.00xG");
+  expect(screen.getByRole("group", { name: "Beta goal outlook" })).toHaveTextContent("Expected goals: 1.77xG");
   expect(data.teams[1].fixtures[0].lambda_for).toBe(1.77);
 });
 

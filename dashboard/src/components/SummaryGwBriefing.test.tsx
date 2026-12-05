@@ -51,8 +51,9 @@ describe("combined public GW message", () => {
   it("orders the score, home news, home rest, away news and away rest without changing inputs", () => {
     const data = input(), before = structuredClone(data), result = buildSummaryBriefing(data);
     expect(result).toMatchObject({ fixtures: 1, forecasts: 1, warnings: [] });
-    expect(result.text).toContain("1) Alpha (2) - (1) Beta · Expected goals 1.80–0.80");
-    const sections = ["1) Alpha (2) - (1) Beta", "🏠 ALP (Home)", "Home player has returned", "⏱️ 3d (68.0h) gap", "✈️ BET (Away)", "Away fitness remains uncertain"].map(s => result.text.indexOf(s));
+    expect(result.text).toContain("1) Alpha vs Beta\n📊 xG: ALP 1.80 – 0.80 BET · 🛡️ %CS: ALP 40.0% – 40.0% BET");
+    expect(result.text).not.toContain("(2) - (1)");
+    const sections = ["1) Alpha vs Beta", "📊 xG: ALP 1.80 – 0.80 BET", "🏠 ALP (Home)", "Home player has returned", "⏱️ 3d (68.0h) gap", "✈️ BET (Away)", "Away fitness remains uncertain"].map(s => result.text.indexOf(s));
     expect(sections.every(index => index >= 0)).toBe(true);
     expect(sections).toEqual([...sections].sort((a, b) => a - b));
     expect(result.text).toContain("3d (68.0h) gap: 🟠 Home player (90)");
@@ -133,7 +134,8 @@ describe("combined public GW message", () => {
     const data = input();
     for (const actuals of [null, [], data.actuals.map(row => ({ ...row, season: "2025-26" }))]) {
       const text = buildSummaryBriefing({ ...data, actuals }).text;
-      expect(text).toContain("Alpha (2) - (1) Beta");
+      expect(text).toContain("1) Alpha vs Beta");
+      expect(text).toContain("📊 xG: ALP 1.80 – 0.80 BET · 🛡️ %CS: ALP 40.0% – 40.0% BET");
       expect(text).toContain("Key-player ranking unavailable");
       expect(text).not.toContain("Home player (90)");
     }
@@ -155,7 +157,8 @@ describe("combined public GW message", () => {
     const data = input(); data.teams[0].fixtures = [];
     let result = buildSummaryBriefing(data);
     expect(result).toMatchObject({ fixtures: 1, forecasts: 0 });
-    expect(result.text).toContain("Alpha (—) - (—) Beta");
+    expect(result.text).toContain("1) Alpha vs Beta");
+    expect(result.text).toContain("📊 xG: ALP — – — BET · 🛡️ %CS: ALP — – — BET");
     const moved = input(); moved.schedule.teams.forEach(team => { team.fixtures[0].kickoff_time = "2026-10-18T14:00:00Z"; });
     result = buildSummaryBriefing(moved);
     expect(result.forecasts).toBe(0);

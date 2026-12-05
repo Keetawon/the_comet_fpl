@@ -55,8 +55,8 @@ const isRuledOutByOfficialFpl = (player: PlayerRecord): boolean => {
   const chance = current ? current.chance_of_playing_next_round : player.chance_of_playing;
   return (status !== null && RULED_OUT_STATUSES.has(status)) || chance === 0;
 };
-const rounded = (value: number | null) => value === null ? "—" : String(Math.round(value));
-const decimal = (value: number | null) => value === null ? "—" : value.toFixed(2);
+const decimal = (value: number | null) => value !== null && Number.isFinite(value) && value >= 0 ? value.toFixed(2) : "—";
+const percent = (value: number | null) => value !== null && Number.isFinite(value) && value >= 0 && value <= 1 ? `${(value * 100).toFixed(1)}%` : "—";
 const sameKickoff = (a: string | null, b: string | null) => a === b || a !== null && b !== null && Date.parse(a) === Date.parse(b);
 const SCOUT_POST = /^https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/FFScout\/status\/\d+$/i;
 const NEWS_WINDOW = 7 * 86400_000;
@@ -158,9 +158,11 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
   ];
   if (run.run_id.startsWith("DEMO-")) lines.unshift(say("DEMO — synthetic forecasts, not current predictions.", "DEMO — ข้อมูลคาดการณ์สมมติ ไม่ใช่ผลปัจจุบัน"));
   for (const [index, match] of matches.entries()) {
+    const hShort = match.home.team.short_name, aShort = match.away.team.short_name;
     lines.push(
       DIVIDER,
-      `${index + 1}) ${match.home.team.team_name} (${rounded(match.home.forecast.lambda_for)}) - (${rounded(match.away.forecast.lambda_for)}) ${match.away.team.team_name} · ${say("Expected goals", "xG โมเดล")} ${decimal(match.home.forecast.lambda_for)}–${decimal(match.away.forecast.lambda_for)}`,
+      `${index + 1}) ${match.home.team.team_name} vs ${match.away.team.team_name}`,
+      `📊 xG: ${hShort} ${decimal(match.home.forecast.lambda_for)} – ${decimal(match.away.forecast.lambda_for)} ${aShort} · 🛡️ %CS: ${hShort} ${percent(match.home.forecast.probability_clean_sheet)} – ${percent(match.away.forecast.probability_clean_sheet)} ${aShort}`,
       `🕒 ${stamp(match.kickoff_time, language, true)}`,
     );
     const doubleLegs = [match.home, match.away].flatMap(side => {
@@ -196,8 +198,8 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
   lines.push(
     DIVIDER,
     say(
-      `📌 Notes: Scores are rounded goal averages, not exact-score picks. Key players: up to 5 per team by ${run.season} points per appearance before GW${gw}${includesProvisional ? " (includes provisional points)" : ""}, excluding FPL injured/suspended/unavailable. Midweek (${midweekDays} UTC, ${freshRest?.window_hours ?? "—"}h): 🟠 >45 · 🟡 1–45 · 0 = 0 min · (—) = midweek minutes unknown or did not play. Rest counts witnessed club kickoffs only; national-team minutes are not captured. News comes from selected public reports, not confirmed lineups.`,
-      `📌 หมายเหตุ: ตัวเลขในวงเล็บคือค่าเฉลี่ยประตูปัดเศษ ไม่ใช่คำทายสกอร์ · นักเตะหลักคัดสูงสุดทีมละ 5 คนตามแต้มเฉลี่ยต่อนัดฤดูกาล ${run.season} ก่อน GW${gw}${includesProvisional ? " (รวมแต้มชั่วคราว)" : ""} (ไม่รวมตัวเจ็บ/แบน/ย้ายทีมตามสถานะ FPL) · กลางสัปดาห์คือ ${midweekDays} UTC (${freshRest?.window_hours ?? "—"} ชม.): 🟠 >45 · 🟡 1–45 · 0 = 0 นาที · (—) = ไม่ทราบนาทีกลางสัปดาห์ หรือไม่ได้ลงเล่น · วันพักนับเฉพาะนัดสโมสรที่มีหลักฐาน ไม่รวมทีมชาติ · ข่าวมาจากรายงานสาธารณะที่เลือก ไม่ใช่การยืนยันตัวจริง`,
+      `📌 Notes: xG = model expected goals; %CS = team clean-sheet probability. Key players: up to 5 per team by ${run.season} points per appearance before GW${gw}${includesProvisional ? " (includes provisional points)" : ""}, excluding FPL injured/suspended/unavailable. Midweek (${midweekDays} UTC, ${freshRest?.window_hours ?? "—"}h): 🟠 >45 · 🟡 1–45 · 0 = 0 min · (—) = midweek minutes unknown or did not play. Rest counts witnessed club kickoffs only; national-team minutes are not captured. News comes from selected public reports, not confirmed lineups.`,
+      `📌 หมายเหตุ: xG = ค่าเฉลี่ยประตูคาดการณ์จากโมเดล · %CS = โอกาสเก็บคลีนชีตของทีม · นักเตะหลักคัดสูงสุดทีมละ 5 คนตามแต้มเฉลี่ยต่อนัดฤดูกาล ${run.season} ก่อน GW${gw}${includesProvisional ? " (รวมแต้มชั่วคราว)" : ""} (ไม่รวมตัวเจ็บ/แบน/ย้ายทีมตามสถานะ FPL) · กลางสัปดาห์คือ ${midweekDays} UTC (${freshRest?.window_hours ?? "—"} ชม.): 🟠 >45 · 🟡 1–45 · 0 = 0 นาที · (—) = ไม่ทราบนาทีกลางสัปดาห์ หรือไม่ได้ลงเล่น · วันพักนับเฉพาะนัดสโมสรที่มีหลักฐาน ไม่รวมทีมชาติ · ข่าวมาจากรายงานสาธารณะที่เลือก ไม่ใช่การยืนยันตัวจริง`,
     ),
     ...warnings,
     "🌐 https://www.thecometfpl.com/#summary",

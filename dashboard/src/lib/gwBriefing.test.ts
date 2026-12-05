@@ -35,14 +35,16 @@ function input(patch: Partial<GwBriefingInput> = {}): GwBriefingInput {
 
 describe("source-bound GW briefing text", () => {
   it.each([
-    [0, "0"], [0.49, "0"], [0.5, "1"], [1.499, "1"], [1.5, "2"],
+    [0, "0.00"], [0.49, "0.49"], [0.5, "0.50"], [1.499, "1.50"], [1.5, "1.50"],
     [null, "—"], [NaN, "—"], [Infinity, "—"], [-1, "—"],
-  ] as const)("rounds only valid goal averages for sharing: %s", (value, formatted) => {
+  ] as const)("formats only valid expected goals and %CS without rounded scores: %s", (value, formatted) => {
     const source = input();
     source.matches[0].home.forecast.lambda_for = value;
     const before = structuredClone(source);
     const result = buildGwBriefing(source);
-    expect(result.text).toContain(`1. Alpha (${formatted}) - (1) Beta`);
+    expect(result.text).toContain("1. Alpha vs Beta");
+    expect(result.text).toContain(`📊 xG: ALP ${formatted} – 0.80 BET · 🛡️ %CS: ALP 40.0% – 40.0% BET`);
+    expect(result.text).not.toContain("(2) - (1)");
     expect(result.text).toContain("ALP: xG 1.50, xGA 0.75, SOT 3.00");
     expect(source).toEqual(before);
   });
@@ -57,21 +59,18 @@ describe("source-bound GW briefing text", () => {
     expect(result.text).toContain("Model forecast cutoff: 2026-09-17 08:00 UTC");
     expect(result.text).toContain("Dashboard export: 2026-09-19 10:00 UTC");
     expect(result.text).toContain("SDP statistics publication: 2026-09-19 09:00 UTC; latest retained SDP capture: 2026-09-19 07:00 UTC");
-    expect(result.text).toContain("1. Alpha (2) - (1) Beta\nALP: xG");
-    expect(result.text).not.toContain("Alpha v Beta");
-    expect(result.text).not.toContain("Rounded goal averages:");
+    expect(result.text).toContain("1. Alpha vs Beta\n📊 xG: ALP 1.75 – 0.80 BET · 🛡️ %CS: ALP 40.0% – 40.0% BET\nALP: xG");
+    expect(result.text).not.toContain("(2) - (1)");
     expect(result.text).toContain("ALP: xG 1.50, xGA 0.75, SOT 3.00 per match (2 recorded matches, GW1–2)");
     expect(result.text).toContain("not a historical pre-deadline snapshot");
-    expect(result.text).toContain("not predicted scores or win probabilities");
-    expect(result.text).not.toMatch(/winner:|prediction:|\d+%/i);
-    expect(result.text).toContain("nearest integer (0.5 rounds up)");
+    expect(result.text).toContain("not exact-score picks or win probabilities");
+    expect(result.text).not.toMatch(/winner:|prediction:/i);
     const thai = buildGwBriefing({ ...source, language: "th" });
     expect(thai.text).toContain("สรุป GW5 | THE COMET FPL");
     expect(thai.text).toContain("โมเดลตัดข้อมูล ณ 2026-09-17 08:00 UTC");
     expect(thai.text).toContain("เก็บข้อมูล SDP ล่าสุด: 2026-09-19 07:00 UTC");
     expect(thai.text).toContain("ไม่ใช่สกอร์ทายหรือโอกาสชนะ");
-    expect(thai.text).toContain("1. Alpha (2) - (1) Beta\nALP: xG");
-    expect(thai.text).not.toContain("ปัดค่าเฉลี่ยประตู:");
+    expect(thai.text).toContain("1. Alpha vs Beta\n📊 xG: ALP 1.75 – 0.80 BET · 🛡️ %CS: ALP 40.0% – 40.0% BET\nALP: xG");
     expect(source).toEqual(before);
   });
 
@@ -97,8 +96,8 @@ describe("source-bound GW briefing text", () => {
     const later = { ...first, fixture: 51, gw: 6, kickoff_time: "2026-09-27T14:00:00Z" };
     const result = buildGwBriefing(input({ matches: [later, second, first], expectedFixtureIds: [42, 41] }));
     expect(result.coverage).toMatch(/^2\/2/);
-    expect(result.text.match(/^\d+\. Alpha \(2\) - \(1\) Beta$/gm)).toHaveLength(2);
-    expect(result.text).toContain("2. Alpha (2) - (1) Beta");
+    expect(result.text.match(/^\d+\. Alpha vs Beta$/gm)).toHaveLength(2);
+    expect(result.text).toContain("2. Alpha vs Beta");
     expect(result.text).not.toContain("3. Alpha");
   });
 
@@ -146,9 +145,10 @@ describe("source-bound GW briefing text", () => {
     const source = input();
     source.matches[0].home.forecast.lambda_for = 0;
     source.matches[0].away.forecast.lambda_for = null;
+    source.matches[0].away.forecast.probability_clean_sheet = null;
     source.stats!.team_matches.forEach(row => { row.sdp.expected_goals = 0; });
     const result = buildGwBriefing(source);
-    expect(result.text).toContain("1. Alpha (0) - (—) Beta");
+    expect(result.text).toContain("📊 xG: ALP 0.00 – — BET · 🛡️ %CS: ALP 40.0% – — BET");
     expect(result.text).toContain("ALP: xG 0.00");
   });
 
@@ -171,7 +171,8 @@ describe("source-bound GW briefing text", () => {
 
   it("keeps forecast text usable when optional SDP is absent or an earliest kickoff cannot be proved", () => {
     const absent = buildGwBriefing(input({ stats: null }));
-    expect(absent.text).toContain("1. Alpha (2) - (1) Beta");
+    expect(absent.text).toContain("1. Alpha vs Beta");
+    expect(absent.text).toContain("📊 xG: ALP 1.75 – 0.80 BET · 🛡️ %CS: ALP 40.0% – 40.0% BET");
     expect(absent.text).toContain("Observed SDP statistics are unavailable");
     expect(absent.text).not.toContain("per match (");
     const unknown = matches(); unknown[0].kickoff_time = null;
@@ -194,8 +195,9 @@ describe("source-bound GW briefing text", () => {
     const source = stats(); source.team_matches.push({ ...source.team_matches[0] });
     const result = buildGwBriefing(input({ stats: source }));
     expect(result.text).toContain("Duplicate SDP club-fixture records");
-    expect(result.text).toContain("1. Alpha (2) - (1) Beta");
-    expect(result.text).not.toContain("ALP: xG");
+    expect(result.text).toContain("1. Alpha vs Beta");
+    expect(result.text).toContain("📊 xG: ALP 1.75 – 0.80 BET · 🛡️ %CS: ALP 40.0% – 40.0% BET");
+    expect(result.text).not.toContain("ALP: xG ");
   });
 
   it("keeps ended rows usable when whole-GW completion is missing or unfinished", () => {
