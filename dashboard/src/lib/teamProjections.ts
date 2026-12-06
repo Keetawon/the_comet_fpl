@@ -1,13 +1,28 @@
-// Calibrated football projection buckets, horizon summaries, and 2-club rotation helpers
-// for the Goals & %CS fixture tab. Reuses the dashboard's canonical BUCKET_CLASSES tiers
-// (GREEN = stronger for the named club, RED = tougher, NULL = unmeasured -> neutral dashed).
+// Calibrated football projection buckets, colour scales, horizon summaries, and 2-club
+// rotation helpers for the Goals & %CS fixture tab.
+// - Goal Projection uses a sequential Deep Blue (high) -> Sky -> Grey (low) scale.
+// - Clean Sheet % uses the dashboard's canonical Green (high) -> Neutral -> Red (low) scale.
 
 import type { ScheduleFixture, TeamFixture, TeamRecord } from "@/data/types";
-import type { DifficultyBucket } from "@/lib/difficulty";
+import { BUCKET_CLASSES, type DifficultyBucket } from "@/lib/difficulty";
 
-export type ProjectionLens = "combined" | "goals" | "cs";
 export type ProjectionHorizon = 3 | 5 | 10;
 export type ProjectionVenue = "all" | "home" | "away";
+export type ProjectionMetricKind = "goals" | "cs";
+
+/** Sequential Deep Blue -> Sky -> Grey palette for Projected Goals (high = deep blue, low = grey). */
+export const GOAL_BUCKET_CLASSES: Record<DifficultyBucket, string> = {
+  "much-easier": "bg-blue-800 text-white dark:bg-blue-600 dark:text-white",
+  easier: "bg-sky-600 text-white dark:bg-sky-700 dark:text-white",
+  average:
+    "bg-sky-100 text-sky-950 dark:bg-sky-950/90 dark:text-sky-100",
+  harder: "bg-zinc-200 text-zinc-700 dark:bg-zinc-700 dark:text-zinc-200",
+  "much-harder":
+    "bg-zinc-300 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-400",
+};
+
+/** Directed Green -> Neutral -> Red palette for Clean Sheet % (high = green, low = red). */
+export const CS_BUCKET_CLASSES: Record<DifficultyBucket, string> = BUCKET_CLASSES;
 
 /** Projected team goals (lambda_for) per fixture; calibrated around ~1.38 EPL team mean. */
 export function projectedGoalsBucket(
@@ -34,44 +49,27 @@ export function projectedCsBucket(
   return "much-harder";
 }
 
-export const COMBINED_PROJECTION_LEGEND: readonly {
-  bucket: DifficultyBucket;
-  label: string;
-}[] = [
-  { bucket: "much-easier", label: "≥ 2.00G / ≥ 40% CS" },
-  { bucket: "easier", label: "1.60–1.99G / 32–39% CS" },
-  { bucket: "average", label: "1.25–1.59G / 23–31% CS" },
-  { bucket: "harder", label: "0.95–1.24G / 16–22% CS" },
-  { bucket: "much-harder", label: "< 0.95G / < 16% CS" },
-];
-
 export const GOALS_PROJECTION_LEGEND: readonly {
   bucket: DifficultyBucket;
   label: string;
 }[] = [
-  { bucket: "much-easier", label: "≥ 2.00 goals" },
-  { bucket: "easier", label: "1.60–1.99 goals" },
-  { bucket: "average", label: "1.25–1.59 average" },
-  { bucket: "harder", label: "0.95–1.24 low" },
-  { bucket: "much-harder", label: "< 0.95 blunt" },
+  { bucket: "much-easier", label: "≥ 2.00" },
+  { bucket: "easier", label: "1.60–1.99" },
+  { bucket: "average", label: "1.25–1.59" },
+  { bucket: "harder", label: "0.95–1.24" },
+  { bucket: "much-harder", label: "< 0.95" },
 ];
 
 export const CS_PROJECTION_LEGEND: readonly {
   bucket: DifficultyBucket;
   label: string;
 }[] = [
-  { bucket: "much-easier", label: "≥ 40% lockdown" },
-  { bucket: "easier", label: "32–39% strong" },
-  { bucket: "average", label: "23–31% average" },
-  { bucket: "harder", label: "16–22% fragile" },
-  { bucket: "much-harder", label: "< 16% exposed" },
+  { bucket: "much-easier", label: "≥ 40%" },
+  { bucket: "easier", label: "32–39%" },
+  { bucket: "average", label: "23–31%" },
+  { bucket: "harder", label: "16–22%" },
+  { bucket: "much-harder", label: "< 16%" },
 ];
-
-export function projectionLegendForLens(lens: ProjectionLens) {
-  if (lens === "goals") return GOALS_PROJECTION_LEGEND;
-  if (lens === "cs") return CS_PROJECTION_LEGEND;
-  return COMBINED_PROJECTION_LEGEND;
-}
 
 export function matchesProjectionVenue(
   wasHome: boolean | null,
@@ -122,10 +120,10 @@ export function summarizeTeamProjections(
 /** Sort value for an individual gameweek column; null means unmeasured/blank (sorted last). */
 export function gwCellSortValue(
   fixturesInGw: readonly TeamFixture[],
-  lens: ProjectionLens,
+  kind: ProjectionMetricKind,
 ): number | null {
   if (!fixturesInGw.length) return null;
-  if (lens === "cs") {
+  if (kind === "cs") {
     const measured = fixturesInGw
       .map((f) => f.probability_clean_sheet)
       .filter((v): v is number => v != null && Number.isFinite(v));
@@ -164,7 +162,6 @@ export function computeRotationPairSummary(
   gws: readonly number[],
   modelGwTo: number,
   venue: ProjectionVenue,
-  lens: ProjectionLens,
 ): RotationPairSummary {
   const slots: RotationGwSlot[] = [];
   let sumGoals = 0;
@@ -217,16 +214,8 @@ export function computeRotationPairSummary(
 
     const aSum = summarizeTeamProjections(aFix);
     const bSum = summarizeTeamProjections(bFix);
-    // In Combined and Clean Sheet lenses, rotation prioritizes Clean Sheet expectation
-    // (the primaryGK/DEF rotation use-case), breaking ties by Projected Goals.
-    const aScore =
-      lens === "goals"
-        ? (aSum.totalGoals ?? -1)
-        : (aSum.totalCleanSheets ?? -1);
-    const bScore =
-      lens === "goals"
-        ? (bSum.totalGoals ?? -1)
-        : (bSum.totalCleanSheets ?? -1);
+    const aScore = aSum.totalCleanSheets ?? -1;
+    const bScore = bSum.totalCleanSheets ?? -1;
     const pickA =
       aScore > bScore ||
       (aScore === bScore && (aSum.totalGoals ?? -1) >= (bSum.totalGoals ?? -1));

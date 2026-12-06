@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { TeamFixture, TeamRecord } from "@/data/types";
 import {
+  CS_BUCKET_CLASSES,
+  GOAL_BUCKET_CLASSES,
   computeRotationPairSummary,
   gwCellSortValue,
   projectedCsBucket,
@@ -28,7 +30,7 @@ function makeFixture(patch: Partial<TeamFixture> & { gw: number; fixture: number
 }
 
 describe("teamProjections", () => {
-  it("classifies projected goals and clean sheets independently without zero-filling nulls", () => {
+  it("classifies projected goals (Blue->Grey) and clean sheets (Green->Red) without zero-filling nulls", () => {
     expect(projectedGoalsBucket(null)).toBeNull();
     expect(projectedGoalsBucket(2.15)).toBe("much-easier");
     expect(projectedGoalsBucket(1.75)).toBe("easier");
@@ -36,12 +38,21 @@ describe("teamProjections", () => {
     expect(projectedGoalsBucket(1.08)).toBe("harder");
     expect(projectedGoalsBucket(0.82)).toBe("much-harder");
 
+    // Deep blue for highest goals, grey (zinc) for lowest goals (never red)
+    expect(GOAL_BUCKET_CLASSES["much-easier"]).toContain("bg-blue-800");
+    expect(GOAL_BUCKET_CLASSES["much-harder"]).toContain("bg-zinc-300");
+    expect(GOAL_BUCKET_CLASSES["much-harder"]).not.toContain("red");
+
     expect(projectedCsBucket(null)).toBeNull();
     expect(projectedCsBucket(0.42)).toBe("much-easier");
     expect(projectedCsBucket(0.35)).toBe("easier");
     expect(projectedCsBucket(0.27)).toBe("average");
     expect(projectedCsBucket(0.18)).toBe("harder");
     expect(projectedCsBucket(0.12)).toBe("much-harder");
+
+    // Green for highest CS, red for lowest CS
+    expect(CS_BUCKET_CLASSES["much-easier"]).toContain("bg-green-600");
+    expect(CS_BUCKET_CLASSES["much-harder"]).toContain("bg-red-600");
   });
 
   it("sums horizon goals and expected clean sheets across DGW legs and omits nulls", () => {
@@ -56,7 +67,7 @@ describe("teamProjections", () => {
     expect(summary.totalCleanSheets).toBeCloseTo(0.6, 5);
     expect(summary.avgCleanSheetPct).toBeCloseTo(30, 5);
     expect(summary.csFixtures).toBe(2);
-    expect(gwCellSortValue([], "combined")).toBeNull();
+    expect(gwCellSortValue([], "goals")).toBeNull();
   });
 
   it("computes best-of-pair rotation across gameweeks", () => {
@@ -93,7 +104,6 @@ describe("teamProjections", () => {
       [15, 16],
       19,
       "all",
-      "combined",
     );
     expect(res.slots[0]?.selectedTeam?.short_name).toBe("BHA");
     expect(res.slots[1]?.selectedTeam?.short_name).toBe("LEE");
