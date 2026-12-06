@@ -1103,3 +1103,40 @@ it("shows saved SDP fallback and attack/defence context on modelled fixture card
   expect(chips[0]).toHaveTextContent(/SDP fallback.*cold-start/);
   expect(chips[0]).toHaveAttribute("title", expect.stringMatching(/Atk .*Def .*λ for .*λ against.*incomplete/));
 });
+
+it("renders Goals & %CS tab with split-pill projections, lens switching, 10-GW schedule cards, and 2-club rotation", async () => {
+  const user = userEvent.setup();
+  render(<FixtureMatrixPage />);
+  await user.click(await screen.findByRole("radio", { name: "Goals & %CS" }));
+
+  const table = await screen.findByRole("table", {
+    name: "Team projected goals and clean sheets",
+  });
+  expect(within(table).getByText("Alpha")).toBeInTheDocument();
+  expect(within(table).getByText("Beta")).toBeInTheDocument();
+  expect(within(table).getAllByTestId("projection-chip").length).toBeGreaterThanOrEqual(4);
+  expect(within(table).getAllByTestId("projection-blank-slot").length).toBeGreaterThanOrEqual(1);
+
+  // Switch between Projected goals and Clean sheet % lenses
+  await user.click(screen.getByRole("radio", { name: "Clean sheet %" }));
+  expect(screen.getByText(/Clean sheet % tiers:/)).toBeInTheDocument();
+  await user.click(screen.getByRole("radio", { name: "Projected goals" }));
+  expect(screen.getByText(/Projected goals tiers:/)).toBeInTheDocument();
+
+  // Select two clubs to activate the best-of-pair rotation simulator
+  await user.click(screen.getByRole("checkbox", { name: "Compare Alpha in rotation pair" }));
+  await user.click(screen.getByRole("checkbox", { name: "Compare Beta in rotation pair" }));
+  expect(screen.getByTestId("rotation-pair-banner")).toHaveTextContent(/Best-of-pair rotation/);
+
+  // Extend to 10 GWs and verify schedule-only chips render without invented xG/%CS
+  await user.click(screen.getByRole("radio", { name: "10 GWs" }));
+  expect(within(table).getAllByTestId("projection-schedule-chip").length).toBeGreaterThan(0);
+
+  // Expand Alpha row to inspect form vs projected summary and actual results
+  await user.click(
+    within(table).getByRole("button", { name: "Expand Alpha recent results" }),
+  );
+  expect(screen.getByTestId("projection-actual-details-101")).toHaveTextContent(
+    /Form \(Last 5\) vs Projected:/,
+  );
+});

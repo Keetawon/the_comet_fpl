@@ -38,6 +38,7 @@ import {
 import { DifficultyLegend } from "@/components/DifficultyLegend";
 import { DecisionTableFullscreen } from "@/components/DecisionTableFullscreen";
 import { CompetitiveFixtureCalendar } from "@/components/CompetitiveFixtureCalendar";
+import { TeamProjectionsMatrix } from "@/components/TeamProjectionsMatrix";
 import { FilterBar, type FilterState } from "@/components/FilterBar";
 import { FilterPanel } from "@/components/FilterPanel";
 import { FixtureChip } from "@/components/FixtureTicker";
@@ -377,7 +378,7 @@ function TeamGwCell({
 }
 
 export function FixtureMatrixPage() {
-  const [layout, setLayout] = useState<"gameweeks" | "calendar">("calendar");
+  const [layout, setLayout] = useState<"gameweeks" | "projections" | "calendar">("calendar");
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [runId, setRunId] = useState<string | null>(null);
   const [colorSource, setColorSource] = useState<ColorSource>("opponent");
@@ -924,9 +925,52 @@ export function FixtureMatrixPage() {
 
       <ToggleGroup type="single" value={layout} onValueChange={(v) => { if (v) setLayout(v as typeof layout); }} variant="outline" aria-label="Fixture table view">
         <ToggleGroupItem value="gameweeks">Gameweek matrix</ToggleGroupItem>
+        <ToggleGroupItem value="projections">Goals &amp; %CS</ToggleGroupItem>
         <ToggleGroupItem value="calendar">All competitions</ToggleGroupItem>
       </ToggleGroup>
-      {layout === "calendar" ? <CompetitiveFixtureCalendar key={activeRunId} teams={runTeams} schedule={state.schedule} fromGw={runBounds.from} toGw={runBounds.from + 9} /> : nextGw === null ? <p role="status">No upcoming dated Premier League fixtures in the published schedule. Use All competitions to browse retained dates.</p> : <>
+      {layout === "calendar" ? (
+        <CompetitiveFixtureCalendar key={activeRunId} teams={runTeams} schedule={state.schedule} fromGw={runBounds.from} toGw={runBounds.from + 9} />
+      ) : nextGw === null ? (
+        <p role="status">No upcoming dated Premier League fixtures in the published schedule. Use All competitions to browse retained dates.</p>
+      ) : layout === "projections" ? (
+        <TeamProjectionsMatrix
+          key={activeRunId}
+          teams={runTeams}
+          schedule={state.schedule}
+          fixtureStartGw={fixtureStartGw}
+          scheduleMaxGw={scheduleMaxGw}
+          runBounds={runBounds}
+          teamOptions={teamOptions}
+          selectedTeamCodes={selectedTeamCodes}
+          onSelectedTeamCodesChange={(teamCodes) => {
+            setSelectedTeamCodes(teamCodes);
+            setExpanded({});
+          }}
+          formWindow={formWindow}
+          onFormWindowChange={setFormWindow}
+          actualScope={actualScope}
+          actualSeasonOptions={actualSeasonOptions}
+          onActualScopeChange={(value) => {
+            setActualScope(value);
+            setExpanded({});
+          }}
+          actualGameweeks={actualGameweeks}
+          actualScopeIncludesProvisional={actualScopeIncludesProvisional}
+          provisionalCapturedAt={state.provisionalCapturedAt}
+          actualByTeamCode={actualByTeamCode}
+          sdpPrimaryCount={sdpPrimaryCount}
+          sdpFallbackCount={sdpFallbackCount}
+          coldStartTeams={coldStartTeams}
+          manifest={state.manifest}
+          activeRunMeta={{
+            ...(state.runs.find((run) => run.run_id === activeRunId) ?? {
+              run_id: activeRunId,
+              season: activeRun?.season ?? "",
+            }),
+            as_of: activeRun?.as_of,
+          }}
+        />
+      ) : <>
       <div className="rounded-lg border bg-card p-2">
         <DifficultyLegend
           colorSource={colorSource}
