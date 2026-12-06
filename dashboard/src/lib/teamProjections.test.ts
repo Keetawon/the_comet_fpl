@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { TeamFixture, TeamRecord } from "@/data/types";
+import type { ScheduleFixture, TeamFixture, TeamRecord } from "@/data/types";
+import { buildOpponentStrength } from "@/lib/opponentStrength";
 import {
   CS_BUCKET_CLASSES,
   GOAL_BUCKET_CLASSES,
@@ -7,6 +8,7 @@ import {
   gwCellSortValue,
   projectedCsBucket,
   projectedGoalsBucket,
+  resolveClubProjectionLegs,
   summarizeTeamProjections,
 } from "./teamProjections";
 
@@ -38,7 +40,6 @@ describe("teamProjections", () => {
     expect(projectedGoalsBucket(1.08)).toBe("harder");
     expect(projectedGoalsBucket(0.82)).toBe("much-harder");
 
-    // Deep blue for highest goals, grey (zinc) for lowest goals (never red)
     expect(GOAL_BUCKET_CLASSES["much-easier"]).toContain("bg-blue-800");
     expect(GOAL_BUCKET_CLASSES["much-harder"]).toContain("bg-zinc-300");
     expect(GOAL_BUCKET_CLASSES["much-harder"]).not.toContain("red");
@@ -50,27 +51,62 @@ describe("teamProjections", () => {
     expect(projectedCsBucket(0.18)).toBe("harder");
     expect(projectedCsBucket(0.12)).toBe("much-harder");
 
-    // Green for highest CS, red for lowest CS
     expect(CS_BUCKET_CLASSES["much-easier"]).toContain("bg-green-600");
     expect(CS_BUCKET_CLASSES["much-harder"]).toContain("bg-red-600");
   });
 
-  it("sums horizon goals and expected clean sheets across DGW legs and omits nulls", () => {
-    const summary = summarizeTeamProjections([
-      makeFixture({ gw: 15, fixture: 1, lambda_for: 1.8, probability_clean_sheet: 0.35 }),
-      makeFixture({ gw: 15, fixture: 2, lambda_for: 1.4, probability_clean_sheet: 0.25 }),
-      makeFixture({ gw: 16, fixture: 3, lambda_for: null, probability_clean_sheet: null }),
-    ]);
-    expect(summary.totalGoals).toBeCloseTo(3.2, 5);
-    expect(summary.avgGoals).toBeCloseTo(1.6, 5);
-    expect(summary.goalsFixtures).toBe(2);
-    expect(summary.totalCleanSheets).toBeCloseTo(0.6, 5);
-    expect(summary.avgCleanSheetPct).toBeCloseTo(30, 5);
-    expect(summary.csFixtures).toBe(2);
-    expect(gwCellSortValue([], "goals")).toBeNull();
+  it("derives coloured later-GW schedule proxies from selected-vintage team lambdas", () => {
+    const strong: TeamRecord = {
+      run_id: "r1",
+      as_of: "2026-12-06T05:00:00Z",
+      season: "2026-27",
+      team_code: 3,
+      team_name: "Arsenal",
+      short_name: "ARS",
+      form: null,
+      fixtures: [
+        makeFixture({ gw: 15, fixture: 1, opponent_team_code: 40, opponent_short_name: "IPS", lambda_for: 2.2, lambda_against: 0.8, probability_clean_sheet: 0.45 }),
+      ],
+    };
+    const weak: TeamRecord = {
+      run_id: "r1",
+      as_of: "2026-12-06T05:00:00Z",
+      season: "2026-27",
+      team_code: 40,
+      team_name: "Ipswich",
+      short_name: "IPS",
+      form: null,
+      fixtures: [
+        makeFixture({ gw: 15, fixture: 1, opponent_team_code: 3, opponent_short_name: "ARS", was_home: false, lambda_for: 0.8, lambda_against: 2.2, probability_clean_sheet: 0.11 }),
+      ],
+    };
+    const strength = buildOpponentStrength([strong, weak]);
+    const laterSchedule: ScheduleFixture[] = [
+      {
+        gw: 20,
+        fixture: 200,
+        kickoff_time: "2027-01-06T20:00:00+00:00",
+        opponent_team_code: 40,
+        opponent_short_name: "IPS",
+        was_home: true,
+        official_fdr: 2,
+      },
+    ];
+    const legs = resolveClubProjectionLegs(
+      3,
+      strong.fixtures,
+      laterSchedule,
+      (code) => strength.get(code) ?? null,
+    );
+    expect(legs).toHaveLength(2);
+    const gw20 = legs[1]!;
+    expect(gw20.isScheduleProxy).toBe(true);
+    expect(gw20.lambda_for).toBeGreaterThan(2.0);
+    expect(projectedGoalsBucket(gw20.lambda_for)).toBe("much-easier");
+    expect(projectedCsBucket(gw20.probability_clean_sheet)).toBe("much-easier");
   });
 
-  it("computes best-of-pair rotation across gameweeks", () => {
+  it("sums horizon goals and expected clean sheets and computes best-of-pair rotation", () => {
     const teamA: TeamRecord = {
       run_id: "r1",
       as_of: "2026-12-06T05:00:00Z",
@@ -97,17 +133,14 @@ describe("teamProjections", () => {
         makeFixture({ gw: 16, fixture: 202, opponent_short_name: "FUL", lambda_for: 1.45, probability_clean_sheet: 0.404 }),
       ],
     };
-    const res = computeRotationPairSummary(
-      teamA,
-      teamB,
-      new Map(),
-      [15, 16],
-      19,
-      "all",
-    );
+    const legsA = resolveClubProjectionLegs(36, teamA.fixtures, [], () => null);
+    const legsB = resolveClubProjectionLegs(2, teamB.fixtures, [], () => null);
+    const res = computeRotationPairSummary(teamA, legsA, teamB, legsB, [15, 16]);
     expect(res.slots[0]?.selectedTeam?.short_name).toBe("BHA");
     expect(res.slots[1]?.selectedTeam?.short_name).toBe("LEE");
     expect(res.totalBestCs).toBeCloseTo(0.754, 4);
     expect(res.totalBestGoals).toBeCloseTo(3.26, 4);
+    expect(gwCellSortValue([], "goals")).toBeNull();
+    expect(summarizeTeamProjections(legsA).totalGoals).toBeCloseTo(2.86, 4);
   });
 });

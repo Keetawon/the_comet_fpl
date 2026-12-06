@@ -2,8 +2,9 @@
 // Renders two dedicated, ultra-compact full-viewport-ready tables stacked sequentially:
 //   1. Goal Projection (sequential Deep Blue = high -> Grey = low)
 //   2. Clean Sheet %   (canonical Green = high -> Neutral -> Red = low, with 2-club rotation)
-// Compact single-line 24px pills keep all 20 Premier League clubs visible simultaneously on one
-// screen when expanded to Fullscreen, without vertical scrolling on laptop or desktop monitors.
+// Beyond `runBounds.to` (10 / 15 GWs), schedule-only fixtures derive display-time Goal & %CS
+// proxies from the selected vintage's published team lambdas (`fixture-ease-proxy-v1`), colouring
+// every GW column seamlessly while clearly labelling proxy provenance on hover.
 
 import { Fragment, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Download, RotateCcw } from "lucide-react";
@@ -52,7 +53,10 @@ import {
   insightFact,
   publishedInsightProvenance,
 } from "@/lib/insights";
-import { fixtureEnvironmentLabels } from "@/lib/opponentStrength";
+import {
+  SCHEDULE_EASE_PROXY_FORMULA,
+  buildOpponentStrength,
+} from "@/lib/opponentStrength";
 import {
   teamActualDetailsForGameweeks,
   teamActualGameweekLabel,
@@ -70,10 +74,12 @@ import {
   matchesProjectionVenue,
   projectedCsBucket,
   projectedGoalsBucket,
+  resolveClubProjectionLegs,
   summarizeTeamProjections,
   type ProjectionHorizon,
   type ProjectionMetricKind,
   type ProjectionVenue,
+  type ResolvedProjectionLeg,
   type TeamProjectionHorizonSummary,
 } from "@/lib/teamProjections";
 
@@ -95,12 +101,24 @@ const fmtPct = (prob: number | null | undefined) =>
 const venueLabel = (wasHome: boolean | null) =>
   wasHome == null ? "" : wasHome ? "(H)" : "(A)";
 
+function legEnvironmentLabels(leg: ResolvedProjectionLeg): string[] {
+  const labels: string[] = [];
+  if (leg.environment_selector && leg.environment_selector !== "SDP_PRIMARY") {
+    const reason = leg.environment_selector
+      .replace(/^SDP_|_FALLBACK$/g, "")
+      .toLowerCase();
+    labels.push(`SDP fallback (${reason})`);
+  }
+  if (leg.stage_a_league_average_team) labels.push("1.0× cold-start");
+  return labels;
+}
+
 type TableSortKey = "team" | "total" | `gw-${number}`;
 
 interface ProjectionClubRow {
   team: TeamRecord;
-  filtered: TeamFixture[];
-  scheduleOnly: ScheduleFixture[];
+  filteredModelled: TeamFixture[];
+  legs: ResolvedProjectionLeg[];
   summary: TeamProjectionHorizonSummary;
   form: TeamFormWindow | null;
   formLabel: string | null;
@@ -108,27 +126,26 @@ interface ProjectionClubRow {
 }
 
 function ProjectionMetricCell({
-  fixtures,
-  scheduleOnly,
+  legs,
   teamName,
   gw,
   kind,
+  modelGwFrom,
   modelGwTo,
   compactFullscreen = false,
 }: {
-  fixtures: TeamFixture[];
-  scheduleOnly: ScheduleFixture[];
+  legs: ResolvedProjectionLeg[];
   teamName: string;
   gw: number;
   kind: ProjectionMetricKind;
+  modelGwFrom: number;
   modelGwTo: number;
   compactFullscreen?: boolean;
 }) {
-  const inGw = fixtures.filter((f) => f.gw === gw);
-  const scheduleInGw = scheduleOnly.filter((f) => f.gw === gw);
+  const inGw = legs.filter((f) => f.gw === gw);
   const minWidthClass = compactFullscreen ? "min-w-[78px]" : "min-w-[88px]";
 
-  if (!inGw.length && !scheduleInGw.length) {
+  if (!inGw.length) {
     return (
       <span
         data-testid={`${kind}-blank-slot`}
@@ -147,63 +164,86 @@ function ProjectionMetricCell({
       data-gw={gw}
       className={`inline-flex w-full ${minWidthClass} flex-col items-stretch gap-0.5`}
     >
-      {inGw.map((f) => {
-        const venue = venueLabel(f.was_home);
+      {inGw.map((leg) => {
+        const venue = venueLabel(leg.was_home);
         const bucket =
           kind === "goals"
-            ? projectedGoalsBucket(f.lambda_for)
-            : projectedCsBucket(f.probability_clean_sheet);
+            ? projectedGoalsBucket(leg.lambda_for)
+            : projectedCsBucket(leg.probability_clean_sheet);
         const palette = kind === "goals" ? GOAL_BUCKET_CLASSES : CS_BUCKET_CLASSES;
         const metricDisplay =
-          kind === "goals" ? fmt(f.lambda_for, 2) : fmtPct(f.probability_clean_sheet);
-        const envLabels = fixtureEnvironmentLabels(f);
-        const kickoff = f.kickoff_time
-          ? f.kickoff_time.replace("T", " ").slice(0, 16) + " UTC"
+          kind === "goals"
+            ? fmt(leg.lambda_for, 2)
+            : fmtPct(leg.probability_clean_sheet);
+        const envLabels = legEnvironmentLabels(leg);
+        const kickoff = leg.kickoff_time
+          ? leg.kickoff_time.replace("T", " ").slice(0, 16) + " UTC"
           : "Kickoff TBC";
+        const sourceTag = leg.isScheduleProxy
+          ? `display proxy (${SCHEDULE_EASE_PROXY_FORMULA}) from GW${modelGwFrom}–GW${modelGwTo} team lambdas`
+          : "published forecast";
         const ariaSummary =
-          `${teamName} GW${f.gw} vs ${f.opponent_short_name} ${venue}: ` +
-          `projected goals ${fmt(f.lambda_for, 2)}, clean sheet ${fmtPct(f.probability_clean_sheet)}`;
+          `${teamName} GW${leg.gw} vs ${leg.opponent_short_name} ${venue} (${sourceTag}): ` +
+          `projected goals ${fmt(leg.lambda_for, 2)}, clean sheet ${fmtPct(leg.probability_clean_sheet)}`;
 
         return (
-          <Tooltip key={f.fixture}>
+          <Tooltip key={leg.fixture}>
             <TooltipTrigger asChild>
               <button
                 type="button"
-                data-testid={`${kind}-projection-chip`}
-                data-gw={f.gw}
+                data-testid={
+                  leg.isScheduleProxy
+                    ? `${kind}-schedule-chip`
+                    : `${kind}-projection-chip`
+                }
+                data-gw={leg.gw}
                 data-bucket={bucket ?? "null"}
+                data-source={leg.isScheduleProxy ? "proxy" : "modelled"}
                 aria-label={ariaSummary}
                 className={`inline-flex h-6 w-full items-center justify-between gap-1 rounded px-1.5 text-[11px] leading-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring ${
                   bucket ? palette[bucket] : NULL_BUCKET_CLASS
                 }`}
               >
                 <span className="truncate">
-                  <span className={f.was_home ? "font-semibold" : "font-medium opacity-90"}>
-                    {f.opponent_short_name}
+                  <span
+                    className={
+                      leg.was_home ? "font-semibold" : "font-medium opacity-90"
+                    }
+                  >
+                    {leg.opponent_short_name}
                   </span>
-                  {venue && <span className="ml-0.5 text-[9px] opacity-85">{venue}</span>}
+                  {venue && (
+                    <span className="ml-0.5 text-[9px] opacity-85">{venue}</span>
+                  )}
                 </span>
                 <span className="font-bold tabular-nums">{metricDisplay}</span>
               </button>
             </TooltipTrigger>
             <TooltipContent side="top" className="block max-w-72 space-y-1 p-3 text-xs">
               <p className="font-semibold">
-                {teamName} vs {f.opponent_short_name} {venue} · GW{f.gw}
+                {teamName} vs {leg.opponent_short_name} {venue} · GW{leg.gw}
               </p>
               <p>{kickoff}</p>
               <p className="tabular-nums">
-                Projected goals: <strong>{fmt(f.lambda_for, 2)}</strong> · Goals conceded:{" "}
-                <strong>{fmt(f.lambda_against, 2)}</strong>
+                Projected goals: <strong>{fmt(leg.lambda_for, 2)}</strong> · Goals
+                conceded: <strong>{fmt(leg.lambda_against, 2)}</strong>
               </p>
               <p className="tabular-nums">
                 Clean sheet:{" "}
                 <strong>
-                  {f.probability_clean_sheet == null
+                  {leg.probability_clean_sheet == null
                     ? "–"
-                    : `${(f.probability_clean_sheet * 100).toFixed(1)}%`}
+                    : `${(leg.probability_clean_sheet * 100).toFixed(1)}%`}
                 </strong>{" "}
-                · Official FDR: {f.official_fdr ?? "–"}
+                · Official FDR: {leg.official_fdr ?? "–"}
               </p>
+              {leg.isScheduleProxy && (
+                <p className="text-muted-foreground">
+                  Selected-vintage display proxy ({SCHEDULE_EASE_PROXY_FORMULA})
+                  derived from GW{modelGwFrom}–GW{modelGwTo} team lambdas; no later
+                  fixture-specific venue or rest adjustment.
+                </p>
+              )}
               {envLabels.map((note) => (
                 <p key={note} className="text-muted-foreground">
                   {note}
@@ -211,33 +251,6 @@ function ProjectionMetricCell({
               ))}
             </TooltipContent>
           </Tooltip>
-        );
-      })}
-
-      {scheduleInGw.map((s) => {
-        const venue = venueLabel(s.was_home);
-        const kickoff = s.kickoff_time
-          ? s.kickoff_time.replace("T", " ").slice(0, 16) + " UTC"
-          : "Kickoff TBC";
-        const note =
-          `GW${s.gw} vs ${s.opponent_short_name} ${venue}: official schedule beyond ` +
-          `modelled GW${modelGwTo} horizon (FDR ${s.official_fdr ?? "–"}, ${kickoff}); ` +
-          `no fixture-specific projected goals or %CS published.`;
-        return (
-          <span
-            key={s.fixture}
-            data-testid={`${kind}-schedule-chip`}
-            data-gw={s.gw}
-            title={note}
-            aria-label={note}
-            className="inline-flex h-6 w-full items-center justify-between gap-1 rounded border border-dashed bg-muted/50 px-1.5 text-[10px] leading-none text-muted-foreground"
-          >
-            <span className="truncate font-semibold text-foreground">
-              {s.opponent_short_name}
-              {venue && <span className="ml-0.5 text-[9px] font-normal text-muted-foreground">{venue}</span>}
-            </span>
-            <span className="text-[9px] tabular-nums">FDR {s.official_fdr ?? "–"}</span>
-          </span>
         );
       })}
     </span>
@@ -404,7 +417,7 @@ function sortProjectionRows(
     if (sortKey.startsWith("gw-")) {
       const gw = Number(sortKey.slice(3));
       return gwCellSortValue(
-        row.filtered.filter((f) => f.gw === gw),
+        row.legs.filter((f) => f.gw === gw),
         kind,
       );
     }
@@ -484,7 +497,6 @@ export function TeamProjectionsMatrix({
   const [horizon, setHorizon] = useState<ProjectionHorizon>(5);
   const [venue, setVenue] = useState<ProjectionVenue>("all");
 
-  // Independent sort & expansion per table so Attack and Defense workflows never collide
   const [goalsSortKey, setGoalsSortKey] = useState<TableSortKey>("total");
   const [goalsSortDesc, setGoalsSortDesc] = useState(true);
   const [goalsExpanded, setGoalsExpanded] = useState<Set<number>>(new Set());
@@ -499,6 +511,12 @@ export function TeamProjectionsMatrix({
   const visibleGws = useMemo(
     () => Array.from({ length: gwTo - gwFrom + 1 }, (_, idx) => gwFrom + idx),
     [gwFrom, gwTo],
+  );
+
+  const opponentStrength = useMemo(() => buildOpponentStrength(teams), [teams]);
+  const strengthOf = useMemo(
+    () => (code: number) => opponentStrength.get(code) ?? null,
+    [opponentStrength],
   );
 
   const scheduleByTeam = useMemo(() => {
@@ -520,6 +538,31 @@ export function TeamProjectionsMatrix({
     [pairCodes, validTeamCodes],
   );
 
+  // Full un-filtered club legs map so 2-club rotation still works even when Team filter is set
+  const allClubLegsByCode = useMemo(() => {
+    const map = new Map<number, ResolvedProjectionLeg[]>();
+    for (const team of teams) {
+      const modelled = team.fixtures.filter(
+        (f) =>
+          f.gw >= gwFrom &&
+          f.gw <= gwTo &&
+          matchesProjectionVenue(f.was_home, venue),
+      );
+      const scheduleOnly = (scheduleByTeam.get(team.team_code) ?? []).filter(
+        (s) =>
+          s.gw > runBounds.to &&
+          s.gw >= gwFrom &&
+          s.gw <= gwTo &&
+          matchesProjectionVenue(s.was_home, venue),
+      );
+      map.set(
+        team.team_code,
+        resolveClubProjectionLegs(team.team_code, modelled, scheduleOnly, strengthOf),
+      );
+    }
+    return map;
+  }, [teams, gwFrom, gwTo, venue, scheduleByTeam, runBounds.to, strengthOf]);
+
   const clubRows = useMemo<ProjectionClubRow[]>(() => {
     return teams
       .filter(
@@ -527,38 +570,18 @@ export function TeamProjectionsMatrix({
           selectedTeamCodes.length === 0 || selectedTeamCodes.includes(t.team_code),
       )
       .map((team) => {
-        const filtered = team.fixtures
-          .filter(
-            (f) =>
-              f.gw >= gwFrom &&
-              f.gw <= gwTo &&
-              matchesProjectionVenue(f.was_home, venue),
-          )
-          .sort(
-            (a, b) =>
-              a.gw - b.gw ||
-              (a.kickoff_time ?? "").localeCompare(b.kickoff_time ?? "") ||
-              a.fixture - b.fixture,
-          );
-        const scheduleOnly = (scheduleByTeam.get(team.team_code) ?? [])
-          .filter(
-            (s) =>
-              s.gw > runBounds.to &&
-              s.gw >= gwFrom &&
-              s.gw <= gwTo &&
-              matchesProjectionVenue(s.was_home, venue),
-          )
-          .sort(
-            (a, b) =>
-              a.gw - b.gw ||
-              (a.kickoff_time ?? "").localeCompare(b.kickoff_time ?? "") ||
-              a.fixture - b.fixture,
-          );
+        const filteredModelled = team.fixtures.filter(
+          (f) =>
+            f.gw >= gwFrom &&
+            f.gw <= gwTo &&
+            matchesProjectionVenue(f.was_home, venue),
+        );
+        const legs = allClubLegsByCode.get(team.team_code) ?? [];
         return {
           team,
-          filtered,
-          scheduleOnly,
-          summary: summarizeTeamProjections(filtered),
+          filteredModelled,
+          legs,
+          summary: summarizeTeamProjections(legs),
           form: team.form ? team.form.windows[formWindow] : null,
           formLabel: teamFormLabel(team.form, formWindow),
           actualDetails: teamActualDetailsForGameweeks(
@@ -573,8 +596,7 @@ export function TeamProjectionsMatrix({
     gwFrom,
     gwTo,
     venue,
-    scheduleByTeam,
-    runBounds.to,
+    allClubLegsByCode,
     formWindow,
     actualByTeamCode,
     actualGameweeks,
@@ -600,14 +622,13 @@ export function TeamProjectionsMatrix({
       teamB,
       result: computeRotationPairSummary(
         teamA,
+        allClubLegsByCode.get(teamA.team_code) ?? [],
         teamB,
-        scheduleByTeam,
+        allClubLegsByCode.get(teamB.team_code) ?? [],
         visibleGws,
-        runBounds.to,
-        venue,
       ),
     };
-  }, [activePairCodes, teams, scheduleByTeam, visibleGws, runBounds.to, venue]);
+  }, [activePairCodes, teams, allClubLegsByCode, visibleGws]);
 
   const toggleGoalsSort = (nextKey: TableSortKey) => {
     if (goalsSortKey === nextKey) setGoalsSortDesc((prev) => !prev);
@@ -653,13 +674,13 @@ export function TeamProjectionsMatrix({
       kind === "goals"
         ? [
             "Club",
-            `Proj Goals (GW${gwFrom}-GW${Math.min(gwTo, runBounds.to)})`,
+            `Proj Goals (GW${gwFrom}-GW${gwTo})`,
             "Avg Goals/m",
             ...visibleGws.map((gw) => `GW${gw}`),
           ]
         : [
             "Club",
-            `Exp CS (GW${gwFrom}-GW${Math.min(gwTo, runBounds.to)})`,
+            `Exp CS (GW${gwFrom}-GW${gwTo})`,
             "Avg CS %",
             ...visibleGws.map((gw) => `GW${gw}`),
           ];
@@ -674,23 +695,15 @@ export function TeamProjectionsMatrix({
           ? "–"
           : `${row.summary.avgCleanSheetPct.toFixed(1)}%`,
       ...visibleGws.map((gw) => {
-        const inGw = row.filtered.filter((f) => f.gw === gw);
+        const inGw = row.legs.filter((f) => f.gw === gw);
         if (inGw.length) {
           return inGw
-            .map((f) =>
-              kind === "goals"
-                ? `${f.opponent_short_name} ${venueLabel(f.was_home)} ${fmt(f.lambda_for, 2)}`
-                : `${f.opponent_short_name} ${venueLabel(f.was_home)} ${fmtPct(f.probability_clean_sheet)}`,
-            )
-            .join(" / ");
-        }
-        const sched = row.scheduleOnly.filter((s) => s.gw === gw);
-        if (sched.length) {
-          return sched
-            .map(
-              (s) =>
-                `${s.opponent_short_name} ${venueLabel(s.was_home)} (FDR ${s.official_fdr ?? "–"})`,
-            )
+            .map((leg) => {
+              const suffix = leg.isScheduleProxy ? " (proxy)" : "";
+              return kind === "goals"
+                ? `${leg.opponent_short_name} ${venueLabel(leg.was_home)} ${fmt(leg.lambda_for, 2)}${suffix}`
+                : `${leg.opponent_short_name} ${venueLabel(leg.was_home)} ${fmtPct(leg.probability_clean_sheet)}${suffix}`;
+            })
             .join(" / ");
         }
         return "BGW";
@@ -707,9 +720,13 @@ export function TeamProjectionsMatrix({
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   };
 
-  // Deterministic insight facts
+  // Deterministic insight facts (strictly over directly published modelled rows)
   const modelledPairs = sortedGoalRows.flatMap((row) =>
-    row.filtered.map((fixture) => ({ team: row.team, fixture })),
+    row.filteredModelled.map((fixture) => ({ team: row.team, fixture })),
+  );
+  const proxyLegCount = sortedGoalRows.reduce(
+    (sum, row) => sum + row.legs.filter((l) => l.isScheduleProxy).length,
+    0,
   );
   const topGoalsClub = sortedGoalRows.find((r) => r.summary.totalGoals != null);
   const topCsClub = sortedCsRows.find((r) => r.summary.totalCleanSheets != null);
@@ -721,7 +738,7 @@ export function TeamProjectionsMatrix({
     insightFact(
       "coverage.projection_rows",
       "coverage",
-      `${modelledPairs.length} modelled team-fixture projections are visible across GW${gwFrom}–GW${gwTo}.`,
+      `${modelledPairs.length} modelled team-fixture projections and ${proxyLegCount} later-schedule display-proxy legs are visible across GW${gwFrom}–GW${gwTo}.`,
       ["fixture_matrix.json"],
     ),
     ...(topGoalsClub && topGoalsClub.summary.totalGoals != null
@@ -729,7 +746,7 @@ export function TeamProjectionsMatrix({
           insightFact(
             "rank.highest_total_goals",
             "rank",
-            `${topGoalsClub.team.team_name} leads projected goals in this window at ${topGoalsClub.summary.totalGoals.toFixed(2)} (${fmt(topGoalsClub.summary.avgGoals, 2)}/match).`,
+            `${topGoalsClub.team.team_name} leads projected goals across GW${gwFrom}–GW${gwTo} at ${topGoalsClub.summary.totalGoals.toFixed(2)} (${fmt(topGoalsClub.summary.avgGoals, 2)}/match).`,
             ["fixture_matrix.json"],
           ),
         ]
@@ -739,7 +756,7 @@ export function TeamProjectionsMatrix({
           insightFact(
             "rank.highest_expected_cs",
             "rank",
-            `${topCsClub.team.team_name} leads expected clean sheets in this window at ${topCsClub.summary.totalCleanSheets.toFixed(2)} (${Math.round(topCsClub.summary.avgCleanSheetPct ?? 0)}% avg).`,
+            `${topCsClub.team.team_name} leads expected clean sheets across GW${gwFrom}–GW${gwTo} at ${topCsClub.summary.totalCleanSheets.toFixed(2)} (${Math.round(topCsClub.summary.avgCleanSheetPct ?? 0)}% avg).`,
             ["fixture_matrix.json"],
           ),
         ]
@@ -749,7 +766,7 @@ export function TeamProjectionsMatrix({
           insightFact(
             "rank.highest_single_fixture_goals",
             "rank",
-            `${singleBestGoalFixture.team.team_name} vs ${singleBestGoalFixture.fixture.opponent_short_name} (GW${singleBestGoalFixture.fixture.gw}) has the highest single-fixture projected goals at ${singleBestGoalFixture.fixture.lambda_for.toFixed(2)}.`,
+            `${singleBestGoalFixture.team.team_name} vs ${singleBestGoalFixture.fixture.opponent_short_name} (GW${singleBestGoalFixture.fixture.gw}) has the highest directly published single-fixture projected goals at ${singleBestGoalFixture.fixture.lambda_for.toFixed(2)}.`,
             ["fixture_matrix.json"],
           ),
         ]
@@ -757,8 +774,8 @@ export function TeamProjectionsMatrix({
   ];
 
   const insightCaveats = [
-    "Projected goals (λ for) and clean-sheet probabilities (%CS) come directly from the selected immutable forecast vintage.",
-    "Goal Projection and Clean Sheet % are rendered in separate tables with independent sorting; unmodelled schedule-only fixtures beyond the forecast horizon are never zero-filled.",
+    `Within GW${runBounds.from}–GW${runBounds.to}, projected goals (λ for) and clean-sheet probabilities (%CS) come directly from the selected immutable forecast vintage.`,
+    `Beyond GW${runBounds.to}, official schedule cards use the selected-vintage display proxy (${SCHEDULE_EASE_PROXY_FORMULA}) composed from GW${runBounds.from}–GW${runBounds.to} club attack and defence lambdas.`,
     "2-club rotation totals pick the higher clean-sheet club in each gameweek as a planning aid and do not alter underlying probabilities.",
   ];
 
@@ -770,138 +787,150 @@ export function TeamProjectionsMatrix({
   const arrow = (activeKey: TableSortKey, desc: boolean, col: TableSortKey) =>
     activeKey === col ? (desc ? " ↓" : " ↑") : "";
 
+  const hasProxyGws = gwTo > runBounds.to;
+
   return (
     <section className="space-y-4" aria-label="Team projected goals and clean sheets">
       {/* Shared Compact Filter Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-lg border bg-card px-3 py-2 text-sm">
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-          <MultiSelectFilter
-            label="Team"
-            ariaLabel="Team filter"
-            allLabel="All teams"
-            options={teamOptions}
-            selected={selectedTeamCodes}
-            onChange={(codes) => {
-              onSelectedTeamCodesChange(codes);
-              setGoalsExpanded(new Set());
-              setCsExpanded(new Set());
-            }}
-            searchable
-            searchLabel="Search teams"
-            emptyLabel="No teams match that search"
-            className="text-sm text-muted-foreground"
-          />
-
-          <div className="flex items-center gap-1.5 text-muted-foreground">
-            <span className="text-xs font-medium">Venue</span>
-            <ToggleGroup
-              type="single"
-              size="sm"
-              variant="outline"
-              value={venue}
-              onValueChange={(v) => {
-                if (v) setVenue(v as ProjectionVenue);
+      <div className="space-y-1.5 rounded-lg border bg-card px-3 py-2 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <MultiSelectFilter
+              label="Team"
+              ariaLabel="Team filter"
+              allLabel="All teams"
+              options={teamOptions}
+              selected={selectedTeamCodes}
+              onChange={(codes) => {
+                onSelectedTeamCodesChange(codes);
+                setGoalsExpanded(new Set());
+                setCsExpanded(new Set());
               }}
-              aria-label="Projection venue"
-            >
-              <ToggleGroupItem value="all">All</ToggleGroupItem>
-              <ToggleGroupItem value="home">Home</ToggleGroupItem>
-              <ToggleGroupItem value="away">Away</ToggleGroupItem>
-            </ToggleGroup>
-          </div>
+              searchable
+              searchLabel="Search teams"
+              emptyLabel="No teams match that search"
+              className="text-sm text-muted-foreground"
+            />
 
-          <div className="flex items-center gap-1.5 text-muted-foreground">
-            <span className="text-xs font-medium">Horizon</span>
-            <ToggleGroup
-              type="single"
-              size="sm"
-              variant="outline"
-              value={String(horizon)}
-              onValueChange={(v) => {
-                if (v) setHorizon(Number(v) as ProjectionHorizon);
-              }}
-              aria-label="Projection horizon"
-            >
-              {([3, 5, 10] as const).map((n) => (
-                <ToggleGroupItem key={n} value={String(n)}>
-                  {n} GWs
-                </ToggleGroupItem>
-              ))}
-            </ToggleGroup>
-          </div>
-
-          <div className="flex items-center gap-1.5 text-muted-foreground">
-            <span className="text-xs font-medium">Form</span>
-            <Select
-              value={formWindow}
-              onValueChange={(v) => onFormWindowChange(v as WindowLabel)}
-            >
-              <SelectTrigger size="sm" className="w-28" aria-label="Form window">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {WINDOW_LABELS.map((label) => (
-                  <SelectItem key={label} value={label}>
-                    {FORM_WINDOW_LABEL[label]}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-
-          {actualSeasonOptions.length > 0 && (
             <div className="flex items-center gap-1.5 text-muted-foreground">
-              <span className="text-xs font-medium">Actual scope</span>
-              <Select value={actualScope} onValueChange={onActualScopeChange}>
-                <SelectTrigger size="sm" className="w-32" aria-label="Actual scope">
+              <span className="text-xs font-medium">Venue</span>
+              <ToggleGroup
+                type="single"
+                size="sm"
+                variant="outline"
+                value={venue}
+                onValueChange={(v) => {
+                  if (v) setVenue(v as ProjectionVenue);
+                }}
+                aria-label="Projection venue"
+              >
+                <ToggleGroupItem value="all">All</ToggleGroupItem>
+                <ToggleGroupItem value="home">Home</ToggleGroupItem>
+                <ToggleGroupItem value="away">Away</ToggleGroupItem>
+              </ToggleGroup>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-muted-foreground">
+              <span className="text-xs font-medium">Horizon</span>
+              <ToggleGroup
+                type="single"
+                size="sm"
+                variant="outline"
+                value={String(horizon)}
+                onValueChange={(v) => {
+                  if (v) setHorizon(Number(v) as ProjectionHorizon);
+                }}
+                aria-label="Projection horizon"
+              >
+                {([3, 5, 10, 15] as const).map((n) => (
+                  <ToggleGroupItem key={n} value={String(n)}>
+                    {n} GWs
+                  </ToggleGroupItem>
+                ))}
+              </ToggleGroup>
+            </div>
+
+            <div className="flex items-center gap-1.5 text-muted-foreground">
+              <span className="text-xs font-medium">Form</span>
+              <Select
+                value={formWindow}
+                onValueChange={(v) => onFormWindowChange(v as WindowLabel)}
+              >
+                <SelectTrigger size="sm" className="w-28" aria-label="Form window">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value={ROLLING_ACTUAL_SCOPE}>Rolling 5</SelectItem>
-                  {actualSeasonOptions.map((season) => (
-                    <SelectItem key={season} value={season}>
-                      {season}
+                  {WINDOW_LABELS.map((label) => (
+                    <SelectItem key={label} value={label}>
+                      {FORM_WINDOW_LABEL[label]}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
-          )}
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {(sdpPrimaryCount > 0 || sdpFallbackCount > 0 || coldStartTeams.length > 0) && (
-            <span
-              className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
-              aria-label="Forecast environment coverage"
+            {actualSeasonOptions.length > 0 && (
+              <div className="flex items-center gap-1.5 text-muted-foreground">
+                <span className="text-xs font-medium">Actual scope</span>
+                <Select value={actualScope} onValueChange={onActualScopeChange}>
+                  <SelectTrigger size="sm" className="w-32" aria-label="Actual scope">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ROLLING_ACTUAL_SCOPE}>Rolling 5</SelectItem>
+                    {actualSeasonOptions.map((season) => (
+                      <SelectItem key={season} value={season}>
+                        {season}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {(sdpPrimaryCount > 0 || sdpFallbackCount > 0 || coldStartTeams.length > 0) && (
+              <span
+                className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
+                aria-label="Forecast environment coverage"
+              >
+                {[
+                  sdpPrimaryCount + sdpFallbackCount > 0 &&
+                    `SDP V2 · ${sdpPrimaryCount} primary · ${sdpFallbackCount} fallback`,
+                  coldStartTeams.length > 0 &&
+                    `1.0× cold-start · ${coldStartTeams.join(", ")}`,
+                ]
+                  .filter(Boolean)
+                  .join(" | ")}
+              </span>
+            )}
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => {
+                setHorizon(5);
+                setVenue("all");
+                setGoalsSortKey("total");
+                setGoalsSortDesc(true);
+                setCsSortKey("total");
+                setCsSortDesc(true);
+                setPairCodes([]);
+                onSelectedTeamCodesChange([]);
+              }}
             >
-              {[
-                sdpPrimaryCount + sdpFallbackCount > 0 &&
-                  `SDP V2 · ${sdpPrimaryCount} primary · ${sdpFallbackCount} fallback`,
-                coldStartTeams.length > 0 &&
-                  `1.0× cold-start · ${coldStartTeams.join(", ")}`,
-              ]
-                .filter(Boolean)
-                .join(" | ")}
-            </span>
-          )}
-          <Button
-            variant="ghost"
-            size="sm"
-            onClick={() => {
-              setHorizon(5);
-              setVenue("all");
-              setGoalsSortKey("total");
-              setGoalsSortDesc(true);
-              setCsSortKey("total");
-              setCsSortDesc(true);
-              setPairCodes([]);
-              onSelectedTeamCodesChange([]);
-            }}
-          >
-            <RotateCcw className="size-3.5" /> Reset
-          </Button>
+              <RotateCcw className="size-3.5" /> Reset
+            </Button>
+          </div>
         </div>
+        {hasProxyGws && (
+          <p className="text-xs text-muted-foreground">
+            GW{runBounds.to + 1}–GW{gwTo} use the selected-vintage display proxy (
+            <code>{SCHEDULE_EASE_PROXY_FORMULA}</code>) derived from GW{runBounds.from}–GW
+            {runBounds.to} club attack/defence lambdas so long-range fixture swings colour
+            consistently. Hover any card for exact provenance.
+          </p>
+        )}
       </div>
 
       {/* ========================================================================
@@ -925,7 +954,10 @@ export function TeamProjectionsMatrix({
                 <span className="text-muted-foreground">
                   GW{gwFrom}–GW{gwTo} · High = Deep Blue, Low = Grey
                 </span>
-                <span className="flex flex-wrap items-center gap-1" aria-label="Goal projection colour scale">
+                <span
+                  className="flex flex-wrap items-center gap-1"
+                  aria-label="Goal projection colour scale"
+                >
                   {GOALS_PROJECTION_LEGEND.map((item) => (
                     <span
                       key={item.bucket}
@@ -996,7 +1028,7 @@ export function TeamProjectionsMatrix({
                         <button
                           type="button"
                           onClick={() => toggleGoalsSort("total")}
-                          title={`Total (and per-match average) projected goals across modelled fixtures in GW${gwFrom}–GW${Math.min(gwTo, runBounds.to)}`}
+                          title={`Total (and per-match average) projected goals across GW${gwFrom}–GW${gwTo}`}
                           className="inline-flex items-center gap-0.5 font-semibold"
                         >
                           Proj. Goals{arrow(goalsSortKey, goalsSortDesc, "total")}
@@ -1004,7 +1036,6 @@ export function TeamProjectionsMatrix({
                       </TableHead>
                       {visibleGws.map((gw) => {
                         const colKey: TableSortKey = `gw-${gw}`;
-                        const isModelled = gw <= runBounds.to;
                         return (
                           <TableHead
                             key={gw}
@@ -1013,29 +1044,21 @@ export function TeamProjectionsMatrix({
                               isFullscreen ? "min-w-[80px]" : "min-w-[96px]"
                             } bg-muted px-1 text-center text-xs whitespace-nowrap`}
                             aria-sort={
-                              isModelled
-                                ? goalsSortKey === colKey
-                                  ? goalsSortDesc
-                                    ? "descending"
-                                    : "ascending"
-                                  : "none"
-                                : undefined
+                              goalsSortKey === colKey
+                                ? goalsSortDesc
+                                  ? "descending"
+                                  : "ascending"
+                                : "none"
                             }
                           >
-                            {isModelled ? (
-                              <button
-                                type="button"
-                                onClick={() => toggleGoalsSort(colKey)}
-                                className="inline-flex items-center justify-center gap-0.5 font-semibold"
-                              >
-                                GW{gw}
-                                {arrow(goalsSortKey, goalsSortDesc, colKey)}
-                              </button>
-                            ) : (
-                              <span className="font-semibold text-muted-foreground">
-                                GW{gw}
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleGoalsSort(colKey)}
+                              className="inline-flex items-center justify-center gap-0.5 font-semibold"
+                            >
+                              GW{gw}
+                              {arrow(goalsSortKey, goalsSortDesc, colKey)}
+                            </button>
                           </TableHead>
                         );
                       })}
@@ -1097,11 +1120,11 @@ export function TeamProjectionsMatrix({
                                 className="px-1 py-0.5 text-center align-middle whitespace-nowrap"
                               >
                                 <ProjectionMetricCell
-                                  fixtures={row.filtered}
-                                  scheduleOnly={row.scheduleOnly}
+                                  legs={row.legs}
                                   teamName={row.team.team_name}
                                   gw={gw}
                                   kind="goals"
+                                  modelGwFrom={runBounds.from}
                                   modelGwTo={runBounds.to}
                                   compactFullscreen={isFullscreen}
                                 />
@@ -1188,14 +1211,12 @@ export function TeamProjectionsMatrix({
                     className="rounded border border-dashed bg-card/70 px-2 py-1.5 text-xs text-muted-foreground"
                   >
                     <div className="font-semibold text-foreground">GW{slot.gw}</div>
-                    <div className="text-[11px]">
-                      {slot.scheduleOnlyNote ?? "No matching fixture"}
-                    </div>
+                    <div className="text-[11px]">No matching fixture</div>
                   </div>
                 );
               }
               const tier = projectedCsBucket(slot.bestCs);
-              const oppText = slot.selectedFixtures
+              const oppText = slot.selectedLegs
                 .map((f) => `${f.opponent_short_name} ${venueLabel(f.was_home)}`)
                 .join(", ");
               return (
@@ -1249,7 +1270,10 @@ export function TeamProjectionsMatrix({
                 <span className="text-muted-foreground">
                   GW{gwFrom}–GW{gwTo} · High = Green, Low = Red · Tick 2 clubs for rotation
                 </span>
-                <span className="flex flex-wrap items-center gap-1" aria-label="Clean sheet colour scale">
+                <span
+                  className="flex flex-wrap items-center gap-1"
+                  aria-label="Clean sheet colour scale"
+                >
                   {CS_PROJECTION_LEGEND.map((item) => (
                     <span
                       key={item.bucket}
@@ -1332,7 +1356,7 @@ export function TeamProjectionsMatrix({
                         <button
                           type="button"
                           onClick={() => toggleCsSort("total")}
-                          title={`Expected clean sheets (sum of CS probabilities) and average CS % across modelled fixtures in GW${gwFrom}–GW${Math.min(gwTo, runBounds.to)}`}
+                          title={`Expected clean sheets (sum of CS probabilities) and average CS % across GW${gwFrom}–GW${gwTo}`}
                           className="inline-flex items-center gap-0.5 font-semibold"
                         >
                           Exp. CS{arrow(csSortKey, csSortDesc, "total")}
@@ -1340,7 +1364,6 @@ export function TeamProjectionsMatrix({
                       </TableHead>
                       {visibleGws.map((gw) => {
                         const colKey: TableSortKey = `gw-${gw}`;
-                        const isModelled = gw <= runBounds.to;
                         return (
                           <TableHead
                             key={gw}
@@ -1349,29 +1372,21 @@ export function TeamProjectionsMatrix({
                               isFullscreen ? "min-w-[80px]" : "min-w-[96px]"
                             } bg-muted px-1 text-center text-xs whitespace-nowrap`}
                             aria-sort={
-                              isModelled
-                                ? csSortKey === colKey
-                                  ? csSortDesc
-                                    ? "descending"
-                                    : "ascending"
-                                  : "none"
-                                : undefined
+                              csSortKey === colKey
+                                ? csSortDesc
+                                  ? "descending"
+                                  : "ascending"
+                                : "none"
                             }
                           >
-                            {isModelled ? (
-                              <button
-                                type="button"
-                                onClick={() => toggleCsSort(colKey)}
-                                className="inline-flex items-center justify-center gap-0.5 font-semibold"
-                              >
-                                GW{gw}
-                                {arrow(csSortKey, csSortDesc, colKey)}
-                              </button>
-                            ) : (
-                              <span className="font-semibold text-muted-foreground">
-                                GW{gw}
-                              </span>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => toggleCsSort(colKey)}
+                              className="inline-flex items-center justify-center gap-0.5 font-semibold"
+                            >
+                              GW{gw}
+                              {arrow(csSortKey, csSortDesc, colKey)}
+                            </button>
                           </TableHead>
                         );
                       })}
@@ -1444,11 +1459,11 @@ export function TeamProjectionsMatrix({
                                 className="px-1 py-0.5 text-center align-middle whitespace-nowrap"
                               >
                                 <ProjectionMetricCell
-                                  fixtures={row.filtered}
-                                  scheduleOnly={row.scheduleOnly}
+                                  legs={row.legs}
                                   teamName={row.team.team_name}
                                   gw={gw}
                                   kind="cs"
+                                  modelGwFrom={runBounds.from}
                                   modelGwTo={runBounds.to}
                                   compactFullscreen={isFullscreen}
                                 />

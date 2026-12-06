@@ -1135,10 +1135,18 @@ it("renders sequential compact Goal Projection (Blue->Grey) and Clean Sheet % (G
   await user.click(screen.getByRole("checkbox", { name: "Compare Beta in rotation pair" }));
   expect(screen.getByTestId("rotation-pair-banner")).toHaveTextContent(/Best-of-pair GK\/DEF rotation/);
 
-  // Extend to 10 GWs and verify schedule-only chips render in both tables without invented xG/%CS
+  // Extend to 10 GWs and verify later-GW proxy chips derive real colour buckets rather than grey uncoloured boxes
   await user.click(screen.getByRole("radio", { name: "10 GWs" }));
-  expect(within(goalsTable).getAllByTestId("goals-schedule-chip").length).toBeGreaterThan(0);
-  expect(within(csTable).getAllByTestId("cs-schedule-chip").length).toBeGreaterThan(0);
+  const goalScheduleChips = within(goalsTable).getAllByTestId("goals-schedule-chip");
+  const csScheduleChips = within(csTable).getAllByTestId("cs-schedule-chip");
+  expect(goalScheduleChips.length).toBeGreaterThan(0);
+  expect(csScheduleChips.length).toBeGreaterThan(0);
+  expect(
+    goalScheduleChips.some((chip) => chip.getAttribute("data-bucket") !== "null"),
+  ).toBe(true);
+  expect(
+    csScheduleChips.some((chip) => chip.getAttribute("data-bucket") !== "null"),
+  ).toBe(true);
 
   // Expand Alpha row on Goal projection table to inspect form vs projected summary
   await user.click(
