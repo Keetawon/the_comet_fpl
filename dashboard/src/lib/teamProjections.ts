@@ -1,12 +1,16 @@
-// Calibrated football projection buckets, colour scales, horizon summaries, and 2-club
-// rotation helpers for the Goals & %CS fixture tab.
+// Calibrated football projection buckets, colour scales, horizon summaries, later-GW
+// display proxies, and 2-club rotation helpers for the Goals & %CS fixture tab.
 // - Goal Projection uses a sequential Deep Blue (high) -> Sky -> Grey (low) scale.
 // - Clean Sheet % uses the dashboard's canonical Green (high) -> Neutral -> Red (low) scale.
 
 import type { ScheduleFixture, TeamFixture, TeamRecord } from "@/data/types";
 import { BUCKET_CLASSES, type DifficultyBucket } from "@/lib/difficulty";
+import {
+  SCHEDULE_EASE_PROXY_FORMULA,
+  type OpponentStrength,
+} from "@/lib/opponentStrength";
 
-export type ProjectionHorizon = 3 | 5 | 10;
+export type ProjectionHorizon = 3 | 5 | 10 | 15;
 export type ProjectionVenue = "all" | "home" | "away";
 export type ProjectionMetricKind = "goals" | "cs";
 
@@ -80,6 +84,129 @@ export function matchesProjectionVenue(
   return wasHome === false;
 }
 
+export interface ScheduleProjectionProxy {
+  lambdaFor: number | null;
+  lambdaAgainst: number | null;
+  probabilityCleanSheet: number | null;
+  formula: string;
+}
+
+/**
+ * Display-only later-schedule projection proxy (`fixture-ease-proxy-v1`), composing the
+ * selected vintage's average club attack and defence lambdas for schedule-only gameweeks
+ * beyond `runBounds.to`. Never mutates published forecast records.
+ */
+export function scheduleProjectionProxy(
+  own: OpponentStrength | null | undefined,
+  opponent: OpponentStrength | null | undefined,
+): ScheduleProjectionProxy {
+  const unavailable: ScheduleProjectionProxy = {
+    lambdaFor: null,
+    lambdaAgainst: null,
+    probabilityCleanSheet: null,
+    formula: SCHEDULE_EASE_PROXY_FORMULA,
+  };
+  const league = own?.leagueAverage;
+  if (
+    own == null ||
+    opponent == null ||
+    league == null ||
+    !Number.isFinite(league) ||
+    league <= 0 ||
+    own.avgFor == null ||
+    own.avgAgainst == null ||
+    opponent.avgFor == null ||
+    opponent.avgAgainst == null
+  ) {
+    return unavailable;
+  }
+
+  const lambdaFor = (own.avgFor * opponent.avgAgainst) / league;
+  const lambdaAgainst = (own.avgAgainst * opponent.avgFor) / league;
+  if (
+    !Number.isFinite(lambdaFor) ||
+    lambdaFor < 0 ||
+    !Number.isFinite(lambdaAgainst) ||
+    lambdaAgainst < 0
+  ) {
+    return unavailable;
+  }
+
+  return {
+    lambdaFor,
+    lambdaAgainst,
+    probabilityCleanSheet: Math.exp(-lambdaAgainst),
+    formula: SCHEDULE_EASE_PROXY_FORMULA,
+  };
+}
+
+export interface ResolvedProjectionLeg {
+  gw: number;
+  fixture: number;
+  kickoff_time: string | null;
+  opponent_team_code: number;
+  opponent_short_name: string;
+  was_home: boolean | null;
+  official_fdr: number | null;
+  lambda_for: number | null;
+  lambda_against: number | null;
+  probability_clean_sheet: number | null;
+  isScheduleProxy: boolean;
+  environment_selector?: string | null;
+  stage_a_league_average_team?: boolean;
+}
+
+export function resolveClubProjectionLegs(
+  teamCode: number,
+  modelledFixtures: readonly TeamFixture[],
+  scheduleOnlyFixtures: readonly ScheduleFixture[],
+  strengthOf: (code: number) => OpponentStrength | null,
+): ResolvedProjectionLeg[] {
+  const ownStrength = strengthOf(teamCode);
+  const modelled: ResolvedProjectionLeg[] = modelledFixtures.map((f) => ({
+    gw: f.gw,
+    fixture: f.fixture,
+    kickoff_time: f.kickoff_time,
+    opponent_team_code: f.opponent_team_code,
+    opponent_short_name: f.opponent_short_name,
+    was_home: f.was_home,
+    official_fdr: f.official_fdr ?? null,
+    lambda_for: f.lambda_for,
+    lambda_against: f.lambda_against,
+    probability_clean_sheet: f.probability_clean_sheet,
+    isScheduleProxy: false,
+    environment_selector: f.environment_selector,
+    stage_a_league_average_team: f.stage_a_league_average_team,
+  }));
+
+  const proxied: ResolvedProjectionLeg[] = scheduleOnlyFixtures.map((s) => {
+    const proxy = scheduleProjectionProxy(
+      ownStrength,
+      strengthOf(s.opponent_team_code),
+    );
+    return {
+      gw: s.gw,
+      fixture: s.fixture,
+      kickoff_time: s.kickoff_time,
+      opponent_team_code: s.opponent_team_code,
+      opponent_short_name: s.opponent_short_name,
+      was_home: s.was_home,
+      official_fdr: s.official_fdr ?? null,
+      lambda_for: proxy.lambdaFor,
+      lambda_against: proxy.lambdaAgainst,
+      probability_clean_sheet: proxy.probabilityCleanSheet,
+      isScheduleProxy: true,
+    };
+  });
+
+  return [...modelled, ...proxied].sort(
+    (a, b) =>
+      a.gw - b.gw ||
+      (a.kickoff_time ?? "").localeCompare(b.kickoff_time ?? "") ||
+      a.fixture - b.fixture,
+  );
+}
+
 export interface TeamProjectionHorizonSummary {
   totalGoals: number | null;
   avgGoals: number | null;
@@ -90,12 +217,15 @@ export interface TeamProjectionHorizonSummary {
 }
 
 export function summarizeTeamProjections(
-  fixtures: readonly TeamFixture[],
+  legs: readonly Pick<
+    ResolvedProjectionLeg,
+    "lambda_for" | "probability_clean_sheet"
+  >[],
 ): TeamProjectionHorizonSummary {
-  const goalValues = fixtures
+  const goalValues = legs
     .map((f) => f.lambda_for)
     .filter((v): v is number => v != null && Number.isFinite(v));
-  const csValues = fixtures
+  const csValues = legs
     .map((f) => f.probability_clean_sheet)
     .filter((v): v is number => v != null && Number.isFinite(v));
 
@@ -119,17 +249,20 @@ export function summarizeTeamProjections(
 
 /** Sort value for an individual gameweek column; null means unmeasured/blank (sorted last). */
 export function gwCellSortValue(
-  fixturesInGw: readonly TeamFixture[],
+  legsInGw: readonly Pick<
+    ResolvedProjectionLeg,
+    "lambda_for" | "probability_clean_sheet"
+  >[],
   kind: ProjectionMetricKind,
 ): number | null {
-  if (!fixturesInGw.length) return null;
+  if (!legsInGw.length) return null;
   if (kind === "cs") {
-    const measured = fixturesInGw
+    const measured = legsInGw
       .map((f) => f.probability_clean_sheet)
       .filter((v): v is number => v != null && Number.isFinite(v));
     return measured.length ? measured.reduce((s, v) => s + v, 0) : null;
   }
-  const measured = fixturesInGw
+  const measured = legsInGw
     .map((f) => f.lambda_for)
     .filter((v): v is number => v != null && Number.isFinite(v));
   return measured.length ? measured.reduce((s, v) => s + v, 0) : null;
@@ -138,14 +271,13 @@ export function gwCellSortValue(
 export interface RotationGwSlot {
   gw: number;
   selectedTeam: TeamRecord | null;
-  selectedFixtures: TeamFixture[];
+  selectedLegs: ResolvedProjectionLeg[];
   benchTeam: TeamRecord | null;
-  benchFixtures: TeamFixture[];
+  benchLegs: ResolvedProjectionLeg[];
   bestGoals: number | null;
   bestCs: number | null;
   benchCs: number | null;
   benchGoals: number | null;
-  scheduleOnlyNote: string | null;
 }
 
 export interface RotationPairSummary {
@@ -157,11 +289,10 @@ export interface RotationPairSummary {
 
 export function computeRotationPairSummary(
   teamA: TeamRecord,
+  legsA: readonly ResolvedProjectionLeg[],
   teamB: TeamRecord,
-  scheduleByTeam: ReadonlyMap<number, readonly ScheduleFixture[]>,
+  legsB: readonly ResolvedProjectionLeg[],
   gws: readonly number[],
-  modelGwTo: number,
-  venue: ProjectionVenue,
 ): RotationPairSummary {
   const slots: RotationGwSlot[] = [];
   let sumGoals = 0;
@@ -171,43 +302,20 @@ export function computeRotationPairSummary(
   let measuredGws = 0;
 
   for (const gw of gws) {
-    const aFix = teamA.fixtures.filter(
-      (f) => f.gw === gw && matchesProjectionVenue(f.was_home, venue),
-    );
-    const bFix = teamB.fixtures.filter(
-      (f) => f.gw === gw && matchesProjectionVenue(f.was_home, venue),
-    );
+    const aFix = legsA.filter((f) => f.gw === gw);
+    const bFix = legsB.filter((f) => f.gw === gw);
 
     if (!aFix.length && !bFix.length) {
-      let scheduleNote: string | null = null;
-      if (gw > modelGwTo) {
-        const aSched = (scheduleByTeam.get(teamA.team_code) ?? []).filter(
-          (s) => s.gw === gw && matchesProjectionVenue(s.was_home, venue),
-        );
-        const bSched = (scheduleByTeam.get(teamB.team_code) ?? []).filter(
-          (s) => s.gw === gw && matchesProjectionVenue(s.was_home, venue),
-        );
-        const parts = [
-          ...aSched.map(
-            (s) => `${teamA.short_name}: ${s.opponent_short_name} (${s.was_home ? "H" : "A"})`,
-          ),
-          ...bSched.map(
-            (s) => `${teamB.short_name}: ${s.opponent_short_name} (${s.was_home ? "H" : "A"})`,
-          ),
-        ];
-        scheduleNote = parts.length ? parts.join(" · ") : null;
-      }
       slots.push({
         gw,
         selectedTeam: null,
-        selectedFixtures: [],
+        selectedLegs: [],
         benchTeam: null,
-        benchFixtures: [],
+        benchLegs: [],
         bestGoals: null,
         bestCs: null,
         benchCs: null,
         benchGoals: null,
-        scheduleOnlyNote: scheduleNote,
       });
       continue;
     }
@@ -221,10 +329,10 @@ export function computeRotationPairSummary(
       (aScore === bScore && (aSum.totalGoals ?? -1) >= (bSum.totalGoals ?? -1));
 
     const selectedTeam = pickA ? teamA : teamB;
-    const selectedFixtures = pickA ? aFix : bFix;
+    const selectedLegs = pickA ? aFix : bFix;
     const selectedSummary = pickA ? aSum : bSum;
     const benchTeam = pickA ? teamB : teamA;
-    const benchFixtures = pickA ? bFix : aFix;
+    const benchLegs = pickA ? bFix : aFix;
     const benchSummary = pickA ? bSum : aSum;
 
     if (selectedSummary.totalGoals != null) {
@@ -242,14 +350,13 @@ export function computeRotationPairSummary(
     slots.push({
       gw,
       selectedTeam,
-      selectedFixtures,
-      benchTeam: benchFixtures.length ? benchTeam : null,
-      benchFixtures,
+      selectedLegs,
+      benchTeam: benchLegs.length ? benchTeam : null,
+      benchLegs,
       bestGoals: selectedSummary.totalGoals,
       bestCs: selectedSummary.totalCleanSheets,
       benchCs: benchSummary.totalCleanSheets,
       benchGoals: benchSummary.totalGoals,
-      scheduleOnlyNote: null,
     });
   }
 
