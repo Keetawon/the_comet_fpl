@@ -1104,39 +1104,49 @@ it("shows saved SDP fallback and attack/defence context on modelled fixture card
   expect(chips[0]).toHaveAttribute("title", expect.stringMatching(/Atk .*Def .*λ for .*λ against.*incomplete/));
 });
 
-it("renders Goals & %CS tab with split-pill projections, lens switching, 10-GW schedule cards, and 2-club rotation", async () => {
+it("renders sequential compact Goal Projection (Blue->Grey) and Clean Sheet % (Green->Red) tables with fullscreen, 10-GW schedule cards, and 2-club rotation", async () => {
   const user = userEvent.setup();
   render(<FixtureMatrixPage />);
   await user.click(await screen.findByRole("radio", { name: "Goals & %CS" }));
 
-  const table = await screen.findByRole("table", {
-    name: "Team projected goals and clean sheets",
-  });
-  expect(within(table).getByText("Alpha")).toBeInTheDocument();
-  expect(within(table).getByText("Beta")).toBeInTheDocument();
-  expect(within(table).getAllByTestId("projection-chip").length).toBeGreaterThanOrEqual(4);
-  expect(within(table).getAllByTestId("projection-blank-slot").length).toBeGreaterThanOrEqual(1);
+  const goalsTable = await screen.findByRole("table", { name: "Goal projection" });
+  const csTable = await screen.findByRole("table", { name: "Clean sheet %" });
 
-  // Switch between Projected goals and Clean sheet % lenses
-  await user.click(screen.getByRole("radio", { name: "Clean sheet %" }));
-  expect(screen.getByText(/Clean sheet % tiers:/)).toBeInTheDocument();
-  await user.click(screen.getByRole("radio", { name: "Projected goals" }));
-  expect(screen.getByText(/Projected goals tiers:/)).toBeInTheDocument();
+  // Goal projection precedes Clean sheet % in document order, each with its own fullscreen button
+  expect(
+    goalsTable.compareDocumentPosition(csTable) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Enter Goal projection table fullscreen" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByRole("button", { name: "Enter Clean sheet % table fullscreen" }),
+  ).toBeInTheDocument();
 
-  // Select two clubs to activate the best-of-pair rotation simulator
+  expect(within(goalsTable).getByText("Alpha")).toBeInTheDocument();
+  expect(within(csTable).getByText("Beta")).toBeInTheDocument();
+  expect(within(goalsTable).getAllByTestId("goals-projection-chip").length).toBeGreaterThanOrEqual(4);
+  expect(within(csTable).getAllByTestId("cs-projection-chip").length).toBeGreaterThanOrEqual(4);
+  expect(within(goalsTable).getAllByTestId("goals-blank-slot").length).toBeGreaterThanOrEqual(1);
+  expect(within(csTable).getAllByTestId("cs-blank-slot").length).toBeGreaterThanOrEqual(1);
+
+  // Select two clubs on the Clean Sheet % table to activate best-of-pair rotation
   await user.click(screen.getByRole("checkbox", { name: "Compare Alpha in rotation pair" }));
   await user.click(screen.getByRole("checkbox", { name: "Compare Beta in rotation pair" }));
-  expect(screen.getByTestId("rotation-pair-banner")).toHaveTextContent(/Best-of-pair rotation/);
+  expect(screen.getByTestId("rotation-pair-banner")).toHaveTextContent(/Best-of-pair GK\/DEF rotation/);
 
-  // Extend to 10 GWs and verify schedule-only chips render without invented xG/%CS
+  // Extend to 10 GWs and verify schedule-only chips render in both tables without invented xG/%CS
   await user.click(screen.getByRole("radio", { name: "10 GWs" }));
-  expect(within(table).getAllByTestId("projection-schedule-chip").length).toBeGreaterThan(0);
+  expect(within(goalsTable).getAllByTestId("goals-schedule-chip").length).toBeGreaterThan(0);
+  expect(within(csTable).getAllByTestId("cs-schedule-chip").length).toBeGreaterThan(0);
 
-  // Expand Alpha row to inspect form vs projected summary and actual results
+  // Expand Alpha row on Goal projection table to inspect form vs projected summary
   await user.click(
-    within(table).getByRole("button", { name: "Expand Alpha recent results" }),
+    within(goalsTable).getByRole("button", {
+      name: "Expand Alpha goal projection results",
+    }),
   );
-  expect(screen.getByTestId("projection-actual-details-101")).toHaveTextContent(
+  expect(screen.getByTestId("goals-actual-details-101")).toHaveTextContent(
     /Form \(Last 5\) vs Projected:/,
   );
 });
