@@ -7,7 +7,7 @@
 // is never compared across architectures.
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowUpRight, CalendarDays, CircleAlert, Newspaper, Target, UsersRound } from "lucide-react";
+import { ArrowUpRight, CalendarDays } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { InsightSummaryPanel } from "@/components/InsightSummaryPanel";
 import { PlayerPhoto, TeamBadge } from "@/components/Avatars";
@@ -46,7 +46,7 @@ import {
 } from "@/lib/nextGw";
 import { defaultVintageRunId, vintageOptions } from "@/lib/vintage";
 import { compactInsightScope, publishedInsightProvenance } from "@/lib/insights";
-import { useLanguage } from "@/lib/i18n";
+import { formatDisplayDateTime, useLanguage } from "@/lib/i18n";
 import { isHostedStatic } from "@/lib/pageAccess";
 
 type PageState =
@@ -95,7 +95,7 @@ function Card({
 }
 
 export function SummaryPage() {
-  const { tx } = useLanguage();
+  const { lang, tx } = useLanguage();
   const today = useFootballDate();
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [runId, setRunId] = useState<string | null>(null);
@@ -181,22 +181,20 @@ export function SummaryPage() {
       )
       .slice(0, 8);
 
-    const teamEase = teams
-      .map((team) => {
-        const values = team.fixtures
-          .map((f) => f.overall_ease_index)
-          .filter((v): v is number => v != null);
-        return {
-          team,
-          avgEase: values.length ? values.reduce((a, b) => a + b, 0) / values.length : null,
-        };
+    const swingTo = Math.min(gwTo, gwFrom + 4);
+    const rankedRuns = (metric: "lambda_for" | "probability_clean_sheet") => teams
+      .flatMap((team) => {
+        const fixtures = team.fixtures.filter(({ gw }) => gw >= gwFrom && gw <= swingTo);
+        const values = fixtures.map(fixture => fixture[metric]);
+        if (!values.length || !values.every((value): value is number => value != null && Number.isFinite(value))) return [];
+        return [{ team, total: values.reduce((sum, value) => sum + value, 0), count: values.length }];
       })
-      .filter((t): t is { team: TeamRecord; avgEase: number } => t.avgEase != null)
-      .sort((a, b) => b.avgEase - a.avgEase);
-    const easiest = teamEase.slice(0, 3);
-    const hardest = [...teamEase].reverse().slice(0, 3);
+      .sort((a, b) => b.total - a.total || a.team.team_code - b.team.team_code)
+      .slice(0, 3);
+    const attacking = rankedRuns("lambda_for");
+    const cleanSheets = rankedRuns("probability_clean_sheet");
 
-    return { run, players, teams, gwFrom, gwTo, nextGw, firstKickoff, fixtureCount, opponentIndexOf, topNext, flagged, easiest, hardest };
+    return { run, players, teams, gwFrom, gwTo, nextGw, firstKickoff, fixtureCount, opponentIndexOf, topNext, flagged, swingTo, attacking, cleanSheets };
   }, [state, runId, today]);
 
   if (state.status === "loading") {
@@ -252,89 +250,30 @@ export function SummaryPage() {
   const summaryMatchesVisible = summary.latest_run?.run_id === view.run.run_id;
 
   return (
-    <div className="flex min-w-0 flex-col gap-6 p-4 lg:p-6">
+    <div className="flex min-w-0 flex-col gap-4 p-4 lg:p-6">
       {state.manifest && <PublicationStatus manifestHash={state.manifest.content_sha256} freshnessOnly />}
-      <header className="comet-hero overflow-hidden rounded-2xl border p-5 text-foreground sm:p-7">
-        <div className="flex flex-wrap items-center gap-2 text-xs font-medium text-muted-foreground">
-          <span className="rounded-full bg-secondary/70 px-3 py-1">{tx("THE COMET / MATCHWEEK BRIEFING", "THE COMET / สรุปโพยประจำสัปดาห์")}</span>
-          <span>{view.run.season}</span>
+      <header className="comet-hero flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-4 text-foreground sm:px-5">
+        <div>
+          <p className="text-xs text-muted-foreground">{view.run.season}</p>
+          <h1 className="text-2xl font-semibold tracking-tight">{tx("Summary", "ภาพรวม GW นี้")}</h1>
         </div>
-        <div className="mt-5 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
-          <div className="max-w-xl">
-            <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{tx("Summary", "ภาพรวม GW นี้")}</h1>
-            <p className="mt-2 text-base leading-relaxed text-muted-foreground">
-              {tx(
-                "Your gameweek, at a glance. The players, team news and fixtures worth a closer look.",
-                "มัดรวมทุกเรื่องที่ต้องรู้ก่อนจัดทีมสัปดาห์นี้ ตัวไหนน่าจับตา ใครติดธงเจ็บ ทีมไหนโปรแกรมหวาน ดูจบในหน้าเดียว",
-              )}
-            </p>
-          </div>
-          <div className="shrink-0 border-l-2 border-primary pl-4">
-            <p className="text-xs font-medium text-muted-foreground">{tx("Forecast focus", "โฟกัสวีคถัดไป")}</p>
-            <p className="mt-1 text-3xl font-semibold tabular-nums">{view.nextGw === null ? tx("Not covered", "ยังไม่ครอบคลุม") : `GW${view.nextGw}`}</p>
-            <p className="mt-1 text-xs text-muted-foreground">{tx(`${view.players.length} players · ${view.teams.length} clubs`, `นักเตะ ${view.players.length} คน · ${view.teams.length} สโมสร`)}</p>
-          </div>
-        </div>
-        <div className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-4 text-xs text-muted-foreground">
-          <p className="flex items-center gap-2"><CalendarDays className="size-4" aria-hidden="true" />{view.firstKickoff
-            ? tx(
-                `First kickoff ${new Date(view.firstKickoff).toISOString().replace("T", " ").slice(0, 16)} UTC`,
-                `คู่แรกเตะ ${new Date(view.firstKickoff).toISOString().replace("T", " ").slice(0, 16)} UTC`,
-              )
-            : tx("Kickoff information unavailable", "ยังไม่ระบุเวลาเตะคู่แรก")}</p>
-          <p>{tx(
-            `Forecast as of ${first?.as_of?.replace("T", " ").slice(0, 16) ?? "unknown date"} UTC`,
-            `โมเดลคำนวณล่าสุด ${first?.as_of?.replace("T", " ").slice(0, 16) ?? "ไม่ทราบเวลา"} UTC`,
-          )}</p>
-          {view.nextGw !== null && <p>{tx(`${view.fixtureCount} fixtures`, `เตะรวม ${view.fixtureCount} คู่`)}</p>}
+        <div className="space-y-1 text-sm">
+          <p className="font-semibold">{view.nextGw === null ? tx("Next GW not covered", "ยังไม่มีตัวเลข GW ถัดไปในรอบนี้") : <>GW{view.nextGw} · {view.fixtureCount} {tx("fixtures", "คู่")}</>}</p>
+          <p className="flex items-center gap-2 text-xs text-muted-foreground"><CalendarDays className="size-4" aria-hidden="true" />{view.firstKickoff ? <>
+            {tx("First kickoff", "คู่แรกเตะ")} <time dateTime={view.firstKickoff}>{formatDisplayDateTime(view.firstKickoff, lang, { includeWeekday: true })}</time>
+          </> : tx("Kickoff information unavailable", "ยังไม่ระบุเวลาเตะคู่แรก")}</p>
         </div>
       </header>
-
-      <nav aria-label={tx("Explore this gameweek", "ทางลัดเช็กข้อมูลก่อนจัดทีม")} className="grid gap-3 sm:grid-cols-3">
-        {[
-          {
-            href: "#players",
-            title: tx("Find your next pick", "ส่องตัวทำแต้มเข้าทีม"),
-            text: tx("Compare points, price and availability", "เทียบ xP ราคา ฟอร์ม และเช็กความฟิตรายคน"),
-            Icon: UsersRound,
-            tone: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
-          },
-          {
-            href: "#score-prediction",
-            title: tx("Score Prediction", "คาดการณ์สกอร์รายคู่"),
-            text: tx("Match outlooks and a ready-to-share briefing", "ดูแนวโน้ม xG & %CS ทุกคู่ พร้อมข้อความสรุปไว้ก๊อปแชร์"),
-            Icon: Target,
-            tone: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-          },
-          {
-            href: "#news",
-            title: tx("Read the latest news", "เช็กข่าวทีม & ตัวเจ็บ"),
-            text: tx("Team updates, injuries and manager comments", "อัปเดตอาการเจ็บ โทษแบน และบทสัมภาษณ์กุนซือ"),
-            Icon: Newspaper,
-            tone: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
-          },
-        ].map(({ href, title, text, Icon, tone }) => <a key={href} href={href} className="group flex min-h-24 items-center gap-3 rounded-2xl border bg-card p-4 transition-colors hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-offset-4">
-          <span className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${tone}`}><Icon className="size-5" aria-hidden="true" /></span>
-          <span className="min-w-0 flex-1"><span className="block text-sm font-semibold">{title}</span><span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{text}</span></span>
-          <ArrowUpRight className="size-4 shrink-0 text-muted-foreground group-hover:text-foreground" aria-hidden="true" />
-        </a>)}
-      </nav>
-
       <SummaryGwBriefing teams={view.teams} players={view.players} schedule={state.schedule} run={view.run} gw={view.nextGw} />
 
-      <div className="grid gap-3">
-        <Card title={tx("Availability watch", "เช็กตัวติดธงเจ็บ / ต้องลุ้นฟิต")}>
-          <div className="mb-4 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-950 dark:bg-amber-950/40 dark:text-amber-100">
-            <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-            <p>
-              {tx(
-                `Check before picking. Latest FPL reports for up to eight flagged players${view.nextGw === null ? "" : `, ordered by GW${view.nextGw} xP`}. A flag does not change their predicted points.`,
-                `เช็กก่อนกดเข้าทีม! รวม 8 ตัวท็อปที่ติดธงจากรายงาน FPL ล่าสุด${view.nextGw === null ? "" : ` (เรียงตาม xP ของ GW${view.nextGw})`} หมายเหตุ: ธงแจ้งเตือนตรงนี้แยกจากตัวเลข xP ของโมเดลนะครับ`,
-              )}
-            </p>
-          </div>
+      <div className="grid min-w-0 items-start gap-4 xl:grid-cols-12">
+        <div className="min-w-0 xl:col-span-7"><SummaryRestTable players={view.topNext} gw={view.nextGw} /></div>
+        <div className="min-w-0 xl:col-span-5">
+          <Card title={tx("Availability & latest team news", "เช็กตัวเจ็บและข่าวทีมล่าสุด")}>
+            <h3 className="text-sm font-medium">{tx("Availability watch", "ตัวติดธง")}</h3>
+            <p className="mt-1 mb-3 text-xs text-muted-foreground">{tx("Latest FPL flags, ordered by next-GW xP. Flags and published xP are shown separately.", "ธงล่าสุดจาก FPL เรียงตาม xP ของ GW ถัดไป ธงกับ xP แสดงแยกกัน")}</p>
           {view.flagged.length ? (
-            <ul className="grid gap-x-6 gap-y-3 text-sm md:grid-cols-2 xl:grid-cols-4">
+            <ul className="grid gap-x-4 gap-y-2 text-sm sm:grid-cols-2">
               {view.flagged.map(({ player, next }) => (
                 <li key={player.code} className="space-y-1">
                   <div className="flex items-center justify-between gap-2">
@@ -351,40 +290,31 @@ export function SummaryPage() {
                       {fmt(next)}
                     </span>
                   </div>
-                  <AvailabilityBadge player={player} details />
+                  <AvailabilityBadge player={player} />
                 </li>
               ))}
             </ul>
           ) : (
             <p className="text-xs text-muted-foreground">{tx("No flagged players in the published current FPL reports.", "ตอนนี้ยังไม่มีตัวหลักติดธงเจ็บในรายงาน FPL ล่าสุด")}</p>
           )}
-          {view.players.some((player) => currentAvailability(player) == null) && (
-            <p className="mt-2 text-xs text-muted-foreground">
-              {tx(
-                "Current availability is unknown for players without a published FPL report; forecast status is retained separately.",
-                "นักเตะที่ยังไม่มีอัปเดตสถานะล่าสุดจาก FPL จะแสดงตามข้อมูลรอบที่รันโมเดลไว้แยกต่างหากครับ",
-              )}
-            </p>
-          )}
+          {view.players.some((player) => currentAvailability(player) == null) && <details className="mt-2 text-xs text-muted-foreground">
+            <summary className="cursor-pointer">{tx("Availability coverage", "ที่มาของสถานะความฟิต")}</summary>
+            <p className="mt-1">{tx("Current availability is unknown for players without a published FPL report; forecast status is retained separately.", "นักเตะที่ยังไม่มีรายงานล่าสุดจาก FPL จะขึ้นว่ายังไม่ทราบสถานะ ส่วนสถานะตอนคำนวณเก็บแยกไว้")}</p>
+          </details>}
           <a href="#players" className="mt-3 inline-flex min-h-11 items-center text-xs font-medium underline underline-offset-4">{tx("Check all players and statuses", "ดูนักเตะและสถานะความฟิตทั้งหมด")} <ArrowUpRight className="ml-1 size-3.5" aria-hidden="true" /></a>
-        </Card>
-
+            <div className="border-t pt-3"><NewsFeed compact /></div>
+          </Card>
+        </div>
       </div>
-
-      <SummaryRestTable players={view.topNext} gw={view.nextGw} />
 
       <div className="grid gap-3 lg:grid-cols-2">
-        <Card title={tx("A kinder run of fixtures", "ทีมโปรแกรมหวานน่าลงทุน")}>
-          <p className="mb-4 text-xs text-muted-foreground">{tx(`Easiest published schedules · GW${view.gwFrom}–${view.gwTo}. Higher ease is better.`, `3 ทีมที่โปรแกรมช่วง GW${view.gwFrom}–${view.gwTo} เบาที่สุด (เลขยิ่งสูง = เจองานยิ่งเบา)`)}</p>
-          <TeamWatchList teams={view.easiest} opponentIndexOf={view.opponentIndexOf} gwFrom={view.gwFrom} gwTo={view.gwTo} />
+        <Card title={tx("Top attacking runs", "🔥 3 ทีมเกมรุกน่าลงทุน")}>
+          <TeamWatchList teams={view.attacking} metric="goals" opponentIndexOf={view.opponentIndexOf} gwFrom={view.gwFrom} gwTo={view.swingTo} />
         </Card>
-        <Card title={tx("A tougher run ahead", "ทีมโปรแกรมโหดต้องระวัง")}>
-          <p className="mb-4 text-xs text-muted-foreground">{tx(`Hardest published schedules · GW${view.gwFrom}–${view.gwTo}. Compare the opponents before making a move.`, `3 ทีมที่เจองานหินสุดในช่วง GW${view.gwFrom}–${view.gwTo} เช็กคู่แข่งดีๆ ก่อนกดซื้อเข้าทีม`)}</p>
-          <TeamWatchList teams={view.hardest} opponentIndexOf={view.opponentIndexOf} gwFrom={view.gwFrom} gwTo={view.gwTo} />
+        <Card title={tx("Top clean-sheet runs", "🛡️ 3 ทีมเต็งคลีนชีตสูงสุด")}>
+          <TeamWatchList teams={view.cleanSheets} metric="cleanSheets" opponentIndexOf={view.opponentIndexOf} gwFrom={view.gwFrom} gwTo={view.swingTo} />
         </Card>
       </div>
-
-      <NewsFeed compact />
       {!hosted && <details className="rounded-2xl border bg-card p-4 sm:p-5">
         <summary className="cursor-pointer text-sm font-semibold focus-visible:outline-2">Your local plans</summary>
         <p className="my-3 text-xs leading-relaxed text-muted-foreground">Saved planning scenarios, with their own forecast dates. These do not update when news changes.</p>
@@ -475,7 +405,7 @@ export function SummaryPage() {
       <details className="rounded-2xl border bg-card p-4 sm:p-5">
         <summary className="cursor-pointer text-sm font-semibold focus-visible:outline-2">{tx("Data & forecast details", "รายละเอียดรอบคำนวณ & วิธีอ่านตัวเลข")}</summary>
         <div className="mt-4 space-y-3 text-xs leading-relaxed text-muted-foreground">
-          <p>{view.run.season} · GW{view.gwFrom}-{view.gwTo} · {tx("forecast as of", "คำนวณเมื่อ")} {first?.as_of?.replace("T", " ").slice(0, 16) ?? "unknown date"} UTC</p>
+          <p>{view.run.season} · GW{view.gwFrom}-{view.gwTo} · {tx("forecast as of", "คำนวณเมื่อ")} {formatDisplayDateTime(first?.as_of, lang)}</p>
           <VintageSelect options={vintageOptions(state.runs, state.plans)} value={runId ?? state.defaultRunId} onChange={setRunId} />
           <p className="break-all">{tx("Forecast reference:", "รหัสรอบโมเดล:")} {view.run.run_id}</p>
           <p>{tx("xP means expected FPL points, not guaranteed points. Rankings use the selected forecast; the latest FPL availability and observed match information are shown separately.", "xP คือแต้มคาดการณ์เฉลี่ยจากโมเดล (ไม่ได้การันตีแต้มจริงนะ!) การจัดอันดับยึดจากรอบโมเดลที่เลือก ส่วนธงอาการเจ็บและสถิติแมตช์กลางสัปดาห์ดึงมาโชว์เทียบแยกให้เห็นชัดๆ ครับ")}</p>
@@ -483,15 +413,12 @@ export function SummaryPage() {
           <p>{tx("Deadlines are not sourced in this export. The kickoff above is not an FPL deadline.", "เวลาเตะคู่แรกด้านบนคือเวลาเขี่ยบอลจริง ไม่ใช่เวลาปิดเดดไลน์จัดทีม FPL นะครับ อย่าลืมส่งทีมก่อนเดดไลน์ล่ะ!")}</p>
         </div>
       </details>
-      <details className="rounded-2xl border bg-card p-4 sm:p-5">
-        <summary className="cursor-pointer text-sm font-semibold focus-visible:outline-2">{tx("More about this overview", "สรุปตัวเลขเพิ่มเติมของหน้านี้")}</summary>
-        <div className="mt-4">
       <InsightSummaryPanel
         items={localInsightItems}
         caveats={[
           tx(
-            "xP totals sum already-published values; probabilities are never combined in the browser.",
-            "ผลรวม xP คำนวณจากตัวเลขที่โมเดลรันเสร็จแล้วตรงๆ ไม่มีการปั้นความน่าจะเป็นใหม่ในเบราว์เซอร์",
+            "Expected clean sheets are a count summed from published match probabilities. Average %CS is per fixture.",
+            "Exp. CS คือจำนวนคลีนชีตที่คาดจากผลรวม %CS รายแมตช์ ส่วน %CS เฉลี่ยคิดต่อนัด",
           ),
           tx(
             "Summary ranks describe one immutable forecast vintage.",
@@ -511,28 +438,28 @@ export function SummaryPage() {
             : "AI explanation is unavailable because the visible vintage differs from summary.json.",
         }}
       />
-        </div>
-      </details>
     </div>
   );
 }
 
 function TeamWatchList({
   teams,
+  metric,
   opponentIndexOf,
   gwFrom,
   gwTo,
 }: {
-  teams: { team: TeamRecord; avgEase: number }[];
+  teams: { team: TeamRecord; total: number; count: number }[];
+  metric: "goals" | "cleanSheets";
   opponentIndexOf: (code: number) => number | null;
   gwFrom: number;
   gwTo: number;
 }) {
   const { tx } = useLanguage();
-  if (teams.length === 0) return <p className="text-sm text-muted-foreground">{tx("Fixture comparison unavailable for this forecast.", "ยังไม่มีข้อมูลเทียบความยากโปรแกรมในรอบโมเดลนี้")}</p>;
-  return (
-    <ul className="space-y-3">
-      {teams.map(({ team, avgEase }) => {
+  return <>
+    <p className="mb-3 text-xs text-muted-foreground">GW{gwFrom}–{gwTo} · {tx("Clubs with projections for every published fixture in the range", "เฉพาะทีมที่มีตัวเลขครบทุกนัดในช่วงนี้")}</p>
+    {teams.length === 0 ? <p className="text-sm text-muted-foreground">{tx("No complete projections in this range.", "ยังไม่มีทีมที่มีตัวเลขครบในช่วงนี้")}</p> : <ul className="space-y-3">
+      {teams.map(({ team, total, count }) => {
         const form = team.form?.windows.last_5 ?? null;
         return (
           <li key={team.team_code}>
@@ -546,11 +473,15 @@ function TeamWatchList({
                   </Badge>
                 )}
               </span>
-              <span className="tabular-nums text-sm" title={tx("Average overall ease over the horizon", "ค่าความง่ายของโปรแกรมเฉลี่ยในช่วงนี้")}>
-                {fmt(avgEase)}
+              <span className="shrink-0 text-right text-xs tabular-nums">
+                <span className="text-sm font-semibold">{fmt(total, 2)}</span>{" "}
+                {metric === "goals" ? tx("Proj. Goals", "ประตูคาดการณ์") : <>{tx("Exp. CS", "คลีนชีตคาดการณ์")} · {Math.round(total / count * 100)}% {tx("avg", "เฉลี่ย")}</>}
               </span>
             </div>
-            <p className="mb-1 text-xs tabular-nums text-muted-foreground">
+            <p className="mb-1 text-xs tabular-nums text-muted-foreground" title={form?.observations ? tx(
+              `Measured across ${form.observations.team_xg_matches} matches for xG and ${form.observations.team_xgc_matches} for xGC`,
+              `มีข้อมูล xG ${form.observations.team_xg_matches} นัด และ xGC ${form.observations.team_xgc_matches} นัด`,
+            ) : undefined}>
               {form
                 ? `W${fmt(form.wins, 0)} D${fmt(form.draws, 0)} L${fmt(form.losses, 0)} · xG ${fmt(
                     form.team_xg_per_match,
@@ -563,6 +494,7 @@ function TeamWatchList({
                 </>
               )}
             </p>
+            <p className="mb-1 text-xs text-muted-foreground">{count} {tx("projected fixtures", "นัดที่มีตัวเลข")}</p>
             <FixtureTicker
               fixtures={[...team.fixtures].sort(
                 (a, b) => a.gw - b.gw || (a.kickoff_time ?? "").localeCompare(b.kickoff_time ?? ""),
@@ -575,6 +507,9 @@ function TeamWatchList({
           </li>
         );
       })}
-    </ul>
-  );
+    </ul>}
+    <a href="#fixtures?tab=projections" className="mt-3 inline-flex min-h-11 items-center gap-1 text-xs font-medium underline underline-offset-4">
+      {tx("Open Goals & %CS", "เปิดโพยประตู & %CS")} <ArrowUpRight className="size-3.5" aria-hidden="true" />
+    </a>
+  </>;
 }

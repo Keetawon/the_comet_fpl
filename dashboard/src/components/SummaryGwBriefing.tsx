@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { MessageSquareText } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
+import { ChevronDown, MessageSquareText } from "lucide-react";
 import { loadPlayerActuals, loadPlayerProvisionalActuals } from "@/data/load";
 import { loadNewsFeed, type PublicNewsFeed } from "@/data/newsFeed";
 import { loadRestSummary, type RestSummary } from "@/data/restSummary";
@@ -21,25 +21,21 @@ type Reports = { status: "loading" } | { status: "ready"; news: PublicNewsFeed |
 
 /** Load public context and points history only when requested. No SDP bundle or AI request. */
 export function SummaryGwBriefing(props: Props) {
-  const { lang: appLang, tx } = useLanguage();
+  const { lang, tx } = useLanguage();
   const [opened, setOpened] = useState(false);
-  const [overrideLang, setOverrideLang] = useState<BriefingLanguage | null>(null);
-  const language: BriefingLanguage = overrideLang ?? appLang;
-  return <div className="min-w-0 space-y-3">
-    <section aria-labelledby="summary-briefing-heading" className="comet-glass rounded-2xl border p-4 sm:p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h2 id="summary-briefing-heading" className="flex items-center gap-2 text-base font-semibold"><MessageSquareText className="size-4" aria-hidden="true" />{tx("Next GW briefing", "สร้างโพยสรุปประจำสัปดาห์")}{props.gw === null ? "" : ` · GW${props.gw}`}</h2>
-          <p className="mt-2 max-w-2xl text-sm leading-relaxed text-muted-foreground">{tx("One compact message ready to copy to LINE or Facebook: each match’s xG and %CS outlook, reviewed team news, and player rest days with midweek minutes (including every double-gameweek leg).", "กดปุ่มเดียวได้ข้อความสรุปครบทุกคู่ ทั้งแนวโน้ม xG & %CS ข่าวความพร้อมแต่ละทีม และจำนวนวันพักหลังเกมกลางสัปดาห์ ก๊อปไปแปะในกรุ๊ป LINE หรือโพสต์ลงเพจ Facebook ได้ทันที")}</p></div>
-        <Button className="min-h-11" disabled={props.gw === null} onClick={() => setOpened(!opened)}>{opened ? tx("Hide briefing", "ซ่อนโพยสรุป") : tx("Create GW briefing", "สร้างข้อความสรุป GW")}</Button>
-      </div>
-      {props.gw === null && <p className="mt-2 text-sm text-muted-foreground">{tx("The next GW is not covered by this forecast.", "รอบโมเดลนี้ยังไม่ครอบคลุม GW ถัดไป")}</p>}
-      {opened && <div className="mt-4 flex flex-wrap items-center gap-2" role="group" aria-label={tx("Briefing language", "ภาษาของข้อความสรุป")}>
-        {(["en", "th"] as const).map(value => <Button key={value} variant={language === value ? "secondary" : "ghost"} aria-pressed={language === value} onClick={() => setOverrideLang(value)}>{value === "en" ? "English" : "ไทย"}</Button>)}
-        <span className="text-xs text-muted-foreground">{tx("Top 5 per team by current-season points per appearance; matching rest days are grouped.", "คัดตัวหลัก 5 คนแรกของแต่ละทีมตามแต้มเฉลี่ยต่อเกมในซีซันนี้ และจัดกลุ่มคนที่มีวันพักเท่ากันให้อ่านง่าย")}</span>
-      </div>}
-    </section>
-    {opened && props.gw !== null && <LoadedBriefing key={`${props.run.run_id}/${props.run.season}/${props.gw}`} {...props} gw={props.gw} language={language} />}
-  </div>;
+  const contentId = useId();
+  return <section className="comet-glass min-w-0 rounded-2xl border px-3 sm:px-4">
+    <Button variant="ghost" className="min-h-11 w-full justify-between gap-2 whitespace-normal px-0 text-left" aria-expanded={opened} aria-controls={contentId} disabled={props.gw === null} onClick={() => setOpened(value => !value)}>
+      <span className="flex items-center gap-2">
+        <MessageSquareText className="size-4 shrink-0" aria-hidden="true" />
+        <span>{opened ? tx("Hide GW briefing", "ซ่อนโพยสรุป GW") : tx("Copy GW briefing (LINE / Facebook)", "สร้างโพยข้อความสรุป GW ไปแชร์ (LINE / FB)")}</span>
+      </span>
+      <ChevronDown className={`size-4 shrink-0 text-muted-foreground transition-transform ${opened ? "rotate-180" : ""}`} aria-hidden="true" />
+    </Button>
+    <div id={contentId} hidden={!opened} className="space-y-3 pb-3">
+      {opened && props.gw !== null && <LoadedBriefing key={props.run.run_id + "/" + props.run.season + "/" + props.gw} {...props} gw={props.gw} language={lang} />}
+    </div>
+  </section>;
 }
 
 function LoadedBriefing({ language, ...props }: Props & { gw: number; language: BriefingLanguage }) {
@@ -71,13 +67,16 @@ function LoadedBriefing({ language, ...props }: Props & { gw: number; language: 
   }, []);
   const briefing = useMemo(() => reports.status === "ready" ? buildSummaryBriefing({ teams, players, schedule, run, gw, ...reports, language, now }) : null,
     [teams, players, schedule, run, gw, reports, language, now]);
-  if (reports.status === "loading") return <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">Preparing all fixtures, team news and rest reports…</p>;
+  const th = language === "th";
+  if (reports.status === "loading") return <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">{th ? "กำลังเตรียมข้อมูลโปรแกรม ข่าวความพร้อม และวันพักนักเตะ…" : "Preparing all fixtures, team news and rest reports…"}</p>;
   return <>
     <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-      <p>{briefing?.fixtures ?? 0} fixtures · {briefing?.forecasts ?? 0} matching forecasts. {reports.news === null ? "News unavailable. " : ""}{reports.rest === null ? "Rest report unavailable. " : ""}{reports.actuals === null ? "Key-player ranking unavailable." : ""}</p>
-      <Button variant="ghost" onClick={() => { setReports({ status: "loading" }); setRevision(value => value + 1); }}>Refresh reports</Button>
+      <p>{th
+        ? `${briefing?.fixtures ?? 0} คู่ · มีตัวเลขคาดการณ์ ${briefing?.forecasts ?? 0} คู่${reports.news === null ? " · ยังไม่มีข่าวทีม" : ""}${reports.rest === null ? " · ยังไม่มีข้อมูลวันพัก" : ""}${reports.actuals === null ? " · ยังไม่มีอันดับตัวหลัก" : ""}`
+        : <>{briefing?.fixtures ?? 0} fixtures · {briefing?.forecasts ?? 0} matching forecasts. {reports.news === null ? "News unavailable. " : ""}{reports.rest === null ? "Rest report unavailable. " : ""}{reports.actuals === null ? "Key-player ranking unavailable." : ""}</>}</p>
+      <Button variant="ghost" onClick={() => { setReports({ status: "loading" }); setRevision(value => value + 1); }}>{th ? "โหลดข้อมูลใหม่" : "Refresh reports"}</Button>
     </div>
-    {briefing?.text ? <ShareBriefing key={`${language}/${briefing.text}`} text={briefing.text} language={language} title={language === "th" ? `สรุป GW${props.gw} พร้อมแชร์` : `GW${props.gw} · ready to share`} />
-      : <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">{briefing?.warnings.join(" ") ?? "The briefing is unavailable."}</p>}
+    {briefing?.text ? <ShareBriefing key={`${language}/${briefing.text}`} text={briefing.text} language={language} title={th ? `สรุป GW${props.gw} พร้อมแชร์` : `GW${props.gw} · ready to share`} />
+      : <p role="status" className="rounded-xl border p-4 text-sm text-muted-foreground">{briefing?.warnings.join(" ") ?? (th ? "ยังไม่สามารถสร้างข้อความสรุปได้" : "The briefing is unavailable.")}</p>}
   </>;
 }

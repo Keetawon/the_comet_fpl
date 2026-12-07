@@ -15,9 +15,9 @@ export interface GwBriefing { text: string; coverage: string; warnings: string[]
 const instant = (value: string | null) => value !== null && /(?:Z|[+-]\d{2}:\d{2})$/.test(value) ? Date.parse(value) : NaN;
 const stamp = (value: string | null) => Number.isFinite(instant(value)) ? new Date(value!).toISOString().slice(0, 16).replace("T", " ") + " UTC" : null;
 const number = (value: number | null) => value !== null && Number.isFinite(value) && value >= 0 ? value.toFixed(2) : "—";
-const roundedGoal = (value: number | null) => value !== null && Number.isFinite(value) && value >= 0 ? String(Math.round(value)) : "—";
+const percent = (value: number | null) => value !== null && Number.isFinite(value) && value >= 0 && value <= 1 ? `${(value * 100).toFixed(1)}%` : "—";
 
-/** Source-bound prose. Rounded means are display precision, never exact-score picks. */
+/** Source-bound prose. Published expected goals and team clean-sheet probabilities only. */
 export function buildGwBriefing({ matches, gw, language, stats, exportCreatedAt, expectedFixtureIds }: GwBriefingInput): GwBriefing {
   const say = (en: string, th: string) => language === "th" ? th : en;
   const warnings: string[] = [];
@@ -134,10 +134,14 @@ export function buildGwBriefing({ matches, gw, language, stats, exportCreatedAt,
   );
   for (const [index, match] of selected.entries()) {
     const home = match.home.team, away = match.away.team;
-    lines.push("", `${index + 1}. ${home.team_name} (${roundedGoal(match.home.forecast.lambda_for)}) - (${roundedGoal(match.away.forecast.lambda_for)}) ${away.team_name}`);
+    lines.push(
+      "",
+      `${index + 1}. ${home.team_name} vs ${away.team_name}`,
+      `📊 xG: ${home.short_name} ${number(match.home.forecast.lambda_for)} – ${number(match.away.forecast.lambda_for)} ${away.short_name} · 🛡️ %CS: ${home.short_name} ${percent(match.home.forecast.probability_clean_sheet)} – ${percent(match.away.forecast.probability_clean_sheet)} ${away.short_name}`,
+    );
     if (usableStats) lines.push(`${teamContext(home.team_code, home.short_name)} ${teamContext(away.team_code, away.short_name)}`);
   }
-  lines.push("", say("Goal averages are rounded to the nearest integer (0.5 rounds up), not predicted scores or win probabilities. Decimal estimates remain on the match cards. Observed xG/xGA describe chances created/conceded; SOT is shots on target. — means unavailable.", "ตัวเลขด้านบนปัดค่าเฉลี่ยประตูเป็นจำนวนเต็มที่ใกล้ที่สุด (0.5 ปัดขึ้น) ไม่ใช่สกอร์ทายหรือโอกาสชนะ ค่าทศนิยมยังดูได้บนการ์ดแต่ละคู่ สถิติ xG/xGA แสดงคุณภาพโอกาสที่สร้าง/เสีย ส่วน SOT คือยิงตรงกรอบ เครื่องหมาย — คือไม่มีข้อมูล"));
+  lines.push("", say("xG shows model expected goals and %CS shows team clean-sheet probabilities (not exact-score picks or win probabilities). Observed xG/xGA describe chances created/conceded; SOT is shots on target. — means unavailable.", "xG คือค่าเฉลี่ยประตูคาดการณ์จากโมเดล และ %CS คือโอกาสเก็บคลีนชีตของทีม (ไม่ใช่สกอร์ทายหรือโอกาสชนะ) สถิติ xG/xGA แสดงคุณภาพโอกาสที่สร้าง/เสีย ส่วน SOT คือยิงตรงกรอบ เครื่องหมาย — คือไม่มีข้อมูล"));
   const uniqueWarnings = [...new Set(warnings)];
   if (uniqueWarnings.length) lines.push("", say("Data notes:", "หมายเหตุข้อมูล:"), ...uniqueWarnings.map(warning => `• ${warning}`));
   return { text: lines.join("\n"), coverage, warnings: uniqueWarnings };

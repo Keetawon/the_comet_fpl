@@ -2,10 +2,12 @@ import { compareNewsReports, safeNewsSourceUrl } from "@/data/newsFeed";
 import type { PublicNewsFeed } from "@/data/newsFeed";
 import type { PlayerRest, RestSummary } from "@/data/restSummary";
 import type { FixtureScheduleOverlay, PlayerObservedActualsRecord, PlayerRecord, TeamRecord } from "@/data/types";
+import { currentAvailability } from "./availability";
 import { buildMatchPreviews, previewNews, previewRest, type MatchPreview } from "./matchPreview";
 import { averageObservedPointsPerAppearance } from "./playerActuals";
+import { formatDisplayDateTime, type AppLanguage } from "./i18n";
 
-export type BriefingLanguage = "en" | "th";
+export type BriefingLanguage = AppLanguage;
 export interface SummaryBriefingInput {
   teams: readonly TeamRecord[];
   players: readonly PlayerRecord[];
@@ -20,10 +22,27 @@ export interface SummaryBriefingInput {
 }
 export interface SummaryBriefing { text: string; fixtures: number; forecasts: number; warnings: string[] }
 
-const stamp = (value: string | null | undefined) => value && Number.isFinite(Date.parse(value))
-  ? `${new Date(value).toISOString().slice(0, 16).replace("T", " ")} UTC` : "—";
-const rounded = (value: number | null) => value === null ? "—" : String(Math.round(value));
-const decimal = (value: number | null) => value === null ? "—" : value.toFixed(2);
+const EMPTY_STATUS_LINE = /^(?:✅\s*(?:Not specified\.?|ไม่ระบุ)|⚠️\s*(?:None reported\.?|ไม่มีรายชื่อรอเช็กฟิตเพิ่มเติม))$/u;
+
+/** Trim pure filler placeholder lines while keeping every reviewed status line verbatim. */
+export function compactReviewedNews(text: string): string {
+  const kept = text
+    .split("\n")
+    .map(line => line.trimEnd())
+    .filter(line => line.trim() !== "" && !EMPTY_STATUS_LINE.test(line.trim()));
+  return kept.length ? kept.join("\n") : text;
+}
+
+const DIVIDER = "━━━━━━━━━━━━━━━━━━";
+const RULED_OUT_STATUSES = new Set(["i", "s", "u", "n"]);
+const isRuledOutByOfficialFpl = (player: PlayerRecord): boolean => {
+  const current = currentAvailability(player);
+  const status = current ? current.status : player.availability_status;
+  const chance = current ? current.chance_of_playing_next_round : player.chance_of_playing;
+  return (status !== null && RULED_OUT_STATUSES.has(status)) || chance === 0;
+};
+const decimal = (value: number | null) => value !== null && Number.isFinite(value) && value >= 0 ? value.toFixed(2) : "—";
+const percent = (value: number | null) => value !== null && Number.isFinite(value) && value >= 0 && value <= 1 ? `${(value * 100).toFixed(1)}%` : "—";
 const sameKickoff = (a: string | null, b: string | null) => a === b || a !== null && b !== null && Date.parse(a) === Date.parse(b);
 const SCOUT_POST = /^https:\/\/(?:www\.)?(?:x\.com|twitter\.com)\/FFScout\/status\/\d+$/i;
 const NEWS_WINDOW = 7 * 86400_000;
@@ -84,12 +103,18 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
   ]));
   const includesProvisional = [...averages.values()].some(value => value.includesProvisional);
 
+  const windowDays = freshRest ? Math.round(freshRest.window_hours / 24) : null;
   const restLabel = (row: PlayerRest | null): string => {
-    if (!row) return say("rest unavailable for this fixture", "ยังไม่มีวันพักที่ตรงกับคู่นี้");
-    const gap = row.rest_days === null || row.rest_hours === null ? say("rest unknown", "ไม่ทราบวันพัก")
-      : say(`${row.rest_days}d (${row.rest_hours.toFixed(1)}h) gap`, `ห่าง ${row.rest_days} วัน (${row.rest_hours.toFixed(1)} ชม.)`);
+    if (!row) return say("rest unavailable for this fixture", "ยังไม่มีวันพักของคู่นี้");
+    const noWitnessedWindowApp = row.rest_days === null && row.rest_hours === null &&
+      row.last_appearance === null && row.unknown_reasons.includes("no_witnessed_appearance_in_window");
+    const gap = row.rest_days === null || row.rest_hours === null
+      ? noWitnessedWindowApp && windowDays !== null
+        ? say(`no witnessed app in last ${windowDays}d`, `ไม่พบนัดลงเล่นใน ${windowDays} วันล่าสุด`)
+        : say("rest unknown", "ไม่ทราบวันพัก")
+      : say(`${row.rest_days}d (${row.rest_hours.toFixed(1)}h) gap`, `พัก ${row.rest_days} วัน (${row.rest_hours.toFixed(1)} ชม.)`);
     return `${gap}${row.last_appearance?.observed_team_code != null && row.last_appearance.observed_team_code !== row.team_code
-      ? say("; last appearance for a previous club", "; นัดล่าสุดเป็นการเล่นให้สโมสรเดิม") : ""}`;
+      ? say("; last appearance for a previous club", "; นัดล่าสุดเล่นให้สโมสรเดิม") : ""}`;
   };
   const newsLines = (match: MatchPreview, teamCode: number): string[] => {
     const [story] = previewNews(news, match, roster, now).stories.filter(story => story.team_code === teamCode &&
@@ -98,26 +123,34 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
       ["injury", "suspension", "squad", "press_conference"].includes(story.category) && story.published_at !== null &&
       Date.parse(story.published_at) >= now - NEWS_WINDOW && Date.parse(story.published_at) <= now &&
       (match.kickoff_time === null || Date.parse(story.published_at) < Date.parse(match.kickoff_time))).sort(compareNewsReports);
-    if (!story) return [say("• No verified update from selected public reports for this team in the last 7 days. Fitness unconfirmed.", "• ไม่มีอัปเดตจากรายงานสาธารณะที่เลือกและยืนยันทีมได้ใน 7 วันล่าสุด ยังสรุปความฟิตไม่ได้")];
+    if (!story) return [say("• No verified update from selected public reports in the last 7 days (fitness unconfirmed).", "• ยังไม่มีอัปเดตจากรายงานสาธารณะที่เลือกใน 7 วันล่าสุด (ยังไม่ยืนยันความฟิต)")];
+    const body = language === "th" && story.summary.th
+      ? compactReviewedNews(story.summary.th)
+      : `${language === "th" ? "[รอคำแปลไทย] " : ""}${compactReviewedNews(story.summary.en)}`;
     return [
-      // Preserve reviewed uncertainty/status lines. The browser neither classifies nor rewrites news.
-      language === "th" && story.summary.th ? story.summary.th : `${language === "th" ? "[รอคำแปลไทย] " : ""}${story.summary.en}`,
-      `${story.source_kind === "web" ? story.source_name : "@FFScout"} · ${stamp(story.published_at)}`,
+      body,
+      `(${story.source_kind === "web" ? story.source_name : "@FFScout"} · ${formatDisplayDateTime(story.published_at, language)})`,
     ];
   };
-  const lines = [say(`GW${gw} MATCHWEEK BRIEFING | THE COMET FPL`, `สรุปก่อนเกม GW${gw} | THE COMET FPL`),
-    `${run.season} · ${matches.length} ${say("fixtures", "คู่")}`,
-    say(`Forecast: ${stamp(asOf)}`, `คาดการณ์: ${stamp(asOf)}`),
-    say(`News edition: ${stamp(news?.generated_at)} | Rest report: ${stamp(freshRest?.as_of)}`, `ชุดข่าว: ${stamp(news?.generated_at)} | ข้อมูลพัก: ${stamp(freshRest?.as_of)}`),
-    say("Scores below are rounded goal averages, not exact-score picks.", "ตัวเลขสกอร์คือค่าเฉลี่ยประตูปัดเศษ ไม่ใช่คำทายสกอร์ที่แน่นอน"),
-    say(`Key players: up to 5 per team by ${run.season} points per appearance before GW${gw}; fewer if history is unavailable.${includesProvisional ? " Includes provisional points." : ""}`,
-      `นักเตะหลัก: สูงสุดทีมละ 5 คน ตามแต้มเฉลี่ยต่อนัดที่ลงเล่นในฤดูกาล ${run.season} ก่อน GW${gw} อาจน้อยกว่า 5 หากไม่มีประวัติ${includesProvisional ? " รวมแต้มที่ยังไม่ยืนยันผลสุดท้าย" : ""}`),
-    say("Player (midweek minutes): 🟠 more than 45 · 🟡 1–45 · no symbol = zero or unknown minutes. (—) = midweek minutes unknown or did not play.",
-      "นักเตะ (นาทีกลางสัปดาห์): 🟠 มากกว่า 45 · 🟡 1–45 · ไม่มีสัญลักษณ์ = 0 นาทีหรือไม่ทราบนาที (—) = ไม่ทราบนาทีกลางสัปดาห์ หรือไม่ได้ลงเล่น")];
+  const lines = [
+    say(
+      `☄️ GW${gw} BRIEFING | THE COMET FPL (${matches.length} fixtures · ${run.season})`,
+      `☄️ สรุปก่อนเกม GW${gw} | THE COMET FPL (${matches.length} คู่ · ${run.season})`,
+    ),
+    say(
+      `Forecast: ${formatDisplayDateTime(asOf, "en")} · News: ${formatDisplayDateTime(news?.generated_at, "en")} · Rest: ${formatDisplayDateTime(freshRest?.as_of, "en")}`,
+      `คาดการณ์: ${formatDisplayDateTime(asOf, "th")} · ข่าว: ${formatDisplayDateTime(news?.generated_at, "th")} · พัก: ${formatDisplayDateTime(freshRest?.as_of, "th")}`,
+    ),
+  ];
   if (run.run_id.startsWith("DEMO-")) lines.unshift(say("DEMO — synthetic forecasts, not current predictions.", "DEMO — ข้อมูลคาดการณ์สมมติ ไม่ใช่ผลปัจจุบัน"));
   for (const [index, match] of matches.entries()) {
-    lines.push("", `${index + 1}) ${match.home.team.team_name} (${rounded(match.home.forecast.lambda_for)}) - (${rounded(match.away.forecast.lambda_for)}) ${match.away.team.team_name}`,
-      `${stamp(match.kickoff_time)} · ${say("Expected goals", "ค่าเฉลี่ยประตู")} ${decimal(match.home.forecast.lambda_for)} – ${decimal(match.away.forecast.lambda_for)}`);
+    const hShort = match.home.team.short_name, aShort = match.away.team.short_name;
+    lines.push(
+      DIVIDER,
+      `${index + 1}) ${match.home.team.team_name} vs ${match.away.team.team_name}`,
+      `📊 xG: ${hShort} ${decimal(match.home.forecast.lambda_for)} – ${decimal(match.away.forecast.lambda_for)} ${aShort} · 🛡️ %CS: ${hShort} ${percent(match.home.forecast.probability_clean_sheet)} – ${percent(match.away.forecast.probability_clean_sheet)} ${aShort}`,
+      `🕒 ${formatDisplayDateTime(match.kickoff_time, language, { includeWeekday: true })}`,
+    );
     const doubleLegs = [match.home, match.away].flatMap(side => {
       const fixtures = clubFixtures.get(side.team.team_code)!;
       return fixtures.length > 1 ? [`${side.team.short_name} ${fixtures.indexOf(match.fixture) + 1}/${fixtures.length}`] : [];
@@ -126,10 +159,11 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
     if (match.kickoff_time !== null && Date.parse(match.kickoff_time) <= now) lines.push(say("Kickoff has passed; this remains the saved pre-match forecast.", "ผ่านเวลาเตะแล้ว ตัวเลขนี้ยังเป็นคาดการณ์ก่อนเกมที่บันทึกไว้"));
     const report = previewRest(freshRest, match, roster, now);
     for (const [sideIndex, side] of [match.home, match.away].entries()) {
-      lines.push("", `${side.team.short_name} ${say(`${sideIndex ? "away" : "home"} team news / press conference`, `${sideIndex ? "ทีมเยือน" : "เจ้าบ้าน"}: ข่าวทีม / แถลงข่าว`)}`,
-        ...newsLines(match, side.team.team_code));
-      lines.push("", `${side.team.short_name} ${say(`${sideIndex ? "away" : "home"} rest & midweek minutes`, `${sideIndex ? "ทีมเยือน" : "เจ้าบ้าน"}: วันพักและนาทีกลางสัปดาห์`)}`);
-      const rows = report.rows.filter(row => row.player.team_code === side.team.team_code && averages.get(row.player.code)?.pointsPerAppearance != null)
+      const sideBadge = sideIndex ? "✈️" : "🏠";
+      const sideLabel = sideIndex ? say("Away", "ทีมเยือน") : say("Home", "เจ้าบ้าน");
+      lines.push("", `${sideBadge} ${side.team.short_name} (${sideLabel})`, ...newsLines(match, side.team.team_code));
+      const rows = report.rows.filter(row => row.player.team_code === side.team.team_code &&
+        !isRuledOutByOfficialFpl(row.player) && averages.get(row.player.code)?.pointsPerAppearance != null)
         .sort((a, b) => averages.get(b.player.code)!.pointsPerAppearance! - averages.get(a.player.code)!.pointsPerAppearance! || a.player.code - b.player.code)
         .slice(0, 5);
       const groups = new Map<string, string[]>();
@@ -140,16 +174,21 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
           ? minutes > 45 ? "🟠 " : "🟡 " : "";
         names.push(`${marker}${row.player.web_name} (${minutes == null ? "—" : minutes.toFixed(0)})`); groups.set(label, names);
       }
-      if (!rows.length) lines.push(say("• Key-player ranking unavailable: no usable current-season points per appearance.", "• ยังจัดอันดับนักเตะหลักไม่ได้: ไม่มีแต้มเฉลี่ยต่อนัดที่ใช้ได้ในฤดูกาลนี้"));
-      for (const [label, names] of groups) lines.push(`• ${label}: ${names.join(", ")}`);
+      if (!rows.length) lines.push(say("⏱️ Key-player ranking unavailable: no usable current-season points per appearance.", "⏱️ ยังจัดอันดับนักเตะหลักไม่ได้: ไม่มีแต้มเฉลี่ยต่อนัดในฤดูกาลนี้"));
+      for (const [label, names] of groups) lines.push(`⏱️ ${label}: ${names.join(", ")}`);
       if (clubFixtures.get(side.team.team_code)!.indexOf(match.fixture) > 0 && rows.some(row => row.rest === null)) lines.push(
         say("Later DGW leg: rest will be updated after the earlier appearance is known; no assumed minutes or recovery.", "นัดหลังใน DGW: รอข้อมูลการลงเล่นนัดก่อนเพื่ออัปเดตวันพัก ไม่สมมตินาทีหรือการฟื้นตัว"));
     }
   }
   const midweekDays = freshRest === null ? "—" : freshRest.midweek_definition === "Tuesday_through_Thursday_UTC" ? say("Tue–Thu", "อ.–พฤ.") : say("Mon–Thu", "จ.–พฤ.");
-  lines.push("", say(`Rest = UK calendar days and hours between witnessed kickoffs. Midweek = ${midweekDays} UTC within the report's ${freshRest?.window_hours ?? "—"}h window; nominal club minutes, not FPL minutes. Coverage may be incomplete; unknown does not mean rested. National-team minutes are not captured.`,
-    `วันพักนับตามวันที่อังกฤษและชั่วโมงระหว่างเวลาเตะที่มีหลักฐาน กลางสัปดาห์คือ ${midweekDays} UTC ในช่วง ${freshRest?.window_hours ?? "—"} ชม. ของรายงาน นาทีสโมสรเป็นเวลาตามนาฬิกาเกม ไม่ใช่นาที FPL ข้อมูลอาจไม่ครบ ไม่ทราบไม่ได้แปลว่าได้พัก และยังไม่มีนาทีทีมชาติ`),
-    say("News comes from selected public reports, not confirmed lineups or proof every conference is complete. Reports may be newer than the saved forecast.", "ข่าวมาจากรายงานสาธารณะที่เลือก ไม่ใช่การยืนยันตัวจริงหรือยืนยันว่าแถลงครบทุกทีม ข่าวอาจใหม่กว่าชุดคาดการณ์"),
-    ...warnings, "https://www.thecometfpl.com/#summary");
+  lines.push(
+    DIVIDER,
+    say(
+      `📌 Notes: xG = model expected goals; %CS = team clean-sheet probability. Key players: up to 5 per team by ${run.season} points per appearance before GW${gw}${includesProvisional ? " (includes provisional points)" : ""}, excluding FPL injured/suspended/unavailable. Midweek (${midweekDays} UTC, ${freshRest?.window_hours ?? "—"}h): 🟠 >45 · 🟡 1–45 · 0 = 0 min · (—) = midweek minutes unknown or did not play. Rest counts witnessed club kickoffs only; national-team minutes are not captured. News comes from selected public reports, not confirmed lineups.`,
+      `📌 หมายเหตุ: xG = ค่าเฉลี่ยประตูคาดการณ์จากโมเดล · %CS = โอกาสเก็บคลีนชีตของทีม · นักเตะหลักคัดสูงสุดทีมละ 5 คนตามแต้มเฉลี่ยต่อนัดฤดูกาล ${run.season} ก่อน GW${gw}${includesProvisional ? " (รวมแต้มชั่วคราว)" : ""} (ไม่รวมตัวเจ็บ/แบน/ย้ายทีมตามสถานะ FPL) · กลางสัปดาห์คือ ${midweekDays} UTC (${freshRest?.window_hours ?? "—"} ชม.): 🟠 >45 · 🟡 1–45 · 0 = 0 นาที · (—) = ไม่ทราบนาทีกลางสัปดาห์ หรือไม่ได้ลงเล่น · วันพักนับเฉพาะนัดสโมสรที่มีหลักฐาน ไม่รวมทีมชาติ · ข่าวมาจากรายงานสาธารณะที่เลือก ไม่ใช่การยืนยันตัวจริง`,
+    ),
+    ...warnings,
+    "🌐 https://www.thecometfpl.com/#summary",
+  );
   return { text: lines.join("\n"), fixtures: matches.length, forecasts, warnings };
 }

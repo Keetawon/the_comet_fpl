@@ -5,7 +5,7 @@
 // describe the same metric. Expanding a row defaults to the latest five ended
 // gameweeks across the forecast season boundary, with explicit single-season scopes available.
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { nextFixtureGameweek } from "@/lib/competitiveCalendar";
 import { useFootballDate } from "@/lib/useFootballDate";
 import { flexRender } from "@tanstack/react-table";
@@ -39,6 +39,8 @@ import { DifficultyLegend } from "@/components/DifficultyLegend";
 import { DecisionTableFullscreen } from "@/components/DecisionTableFullscreen";
 import { CompetitiveFixtureCalendar } from "@/components/CompetitiveFixtureCalendar";
 import { TeamProjectionsMatrix } from "@/components/TeamProjectionsMatrix";
+import { GwMatchupsView } from "@/pages/GwAnalysisPage";
+import { fixtureRoute, type FixtureTab } from "@/lib/fixtureRoute";
 import { FilterBar, type FilterState } from "@/components/FilterBar";
 import { FilterPanel } from "@/components/FilterPanel";
 import { FixtureChip } from "@/components/FixtureTicker";
@@ -91,7 +93,7 @@ import {
   type OpponentStrength,
 } from "@/lib/opponentStrength";
 import { defaultVintageRunId, vintageOptions } from "@/lib/vintage";
-import { useLanguage } from "@/lib/i18n";
+import { formatDisplayDateTime, useLanguage } from "@/lib/i18n";
 import {
   compactInsightScope,
   formWindowScope,
@@ -288,6 +290,7 @@ function TeamGwCell({
   modelGwFrom: number;
   modelGwTo: number;
 }) {
+  const { lang, tx } = useLanguage();
   const inGw = fixtures.filter((f) => f.gw === gw);
   const scheduleInGw = scheduleOnly.filter((f) => f.gw === gw);
   if (!inGw.length && !scheduleInGw.length) {
@@ -343,13 +346,13 @@ function TeamGwCell({
         const venue =
           fixture.was_home == null ? "" : fixture.was_home ? "(H)" : "(A)";
         const kickoff = fixture.kickoff_time
-          ? fixture.kickoff_time.replace("T", " ").slice(0, 16)
-          : "kickoff TBC";
+          ? formatDisplayDateTime(fixture.kickoff_time, lang)
+          : tx("kickoff TBC", "รอยืนยันเวลาเตะ");
         const label =
           `GW${fixture.gw} vs ${fixture.opponent_short_name} ${venue}: current official ` +
           `schedule only; selected metric is ${metric.description}, derived from ` +
           `GW${modelGwFrom}-GW${modelGwTo} team lambdas when proxy-based; ` +
-          `no later fixture-specific model or venue adjustment; ${kickoff} UTC`;
+          `no later fixture-specific model or venue adjustment; ${kickoff}`;
         return (
           <span
             key={fixture.fixture}
@@ -378,9 +381,42 @@ function TeamGwCell({
   );
 }
 
+function subscribeToHash(listener: () => void) {
+  window.addEventListener("hashchange", listener);
+  return () => window.removeEventListener("hashchange", listener);
+}
+
+const getHash = () => window.location.hash;
+
 export function FixtureMatrixPage() {
   const { tx } = useLanguage();
-  const [layout, setLayout] = useState<"gameweeks" | "projections" | "calendar">("calendar");
+  const { tab, gw } = fixtureRoute(useSyncExternalStore(subscribeToHash, getHash));
+  const navigate = (nextTab: FixtureTab, nextGw: number | null = gw) => {
+    const params = new URLSearchParams({ tab: nextTab });
+    if (nextGw !== null) params.set("gw", String(nextGw));
+    window.location.hash = `fixtures?${params}`;
+  };
+
+  return <div className="flex min-w-0 flex-col gap-3 p-4 lg:p-6">
+    <div className="comet-glass flex flex-wrap items-center justify-between gap-3 rounded-2xl border p-3 sm:px-5 sm:py-4">
+      <h1 className="text-lg font-semibold">{tx("Fixture matrix", "เช็กโปรแกรม & โพยประตู/%CS")}</h1>
+      <ToggleGroup className="max-w-full flex-wrap" type="single" value={tab} onValueChange={(value) => {
+        if (value) navigate(value as FixtureTab);
+      }} variant="outline" aria-label={tx("Fixture table view", "เลือกรูปแบบตารางโปรแกรม")}>
+        <ToggleGroupItem className="min-h-10 bg-background/80" value="projections">{tx("Goals & %CS", "🎯 โพยประตู & %CS")}</ToggleGroupItem>
+        <ToggleGroupItem className="min-h-10 bg-background/80" value="matchups">{tx("GW Matchups", "⚽ เทียบรายคู่ GW นี้")}</ToggleGroupItem>
+        <ToggleGroupItem className="min-h-10 bg-background/80" value="calendar">{tx("All competitions", "📅 ปฏิทินทุกถ้วย")}</ToggleGroupItem>
+        <ToggleGroupItem className="min-h-10 bg-background/60 text-muted-foreground data-[state=on]:bg-background data-[state=on]:text-foreground" value="matrix">{tx("Difficulty matrix", "ตารางดัชนีความยาก")}</ToggleGroupItem>
+      </ToggleGroup>
+    </div>
+    {tab === "matchups"
+      ? <GwMatchupsView requestedGw={gw} onGwChange={(nextGw) => navigate("matchups", nextGw)} />
+      : <FixtureTables layout={tab} />}
+  </div>;
+}
+
+function FixtureTables({ layout }: { layout: Exclude<FixtureTab, "matchups"> }) {
+  const { lang, tx } = useLanguage();
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [runId, setRunId] = useState<string | null>(null);
   const [colorSource, setColorSource] = useState<ColorSource>("opponent");
@@ -908,9 +944,8 @@ export function FixtureMatrixPage() {
       : undefined;
 
   return (
-    <div className="flex flex-col gap-3 p-4 lg:p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-lg font-semibold">{tx("Fixture matrix", "เช็กโปรแกรม & โพยประตู/%CS")}</h1>
+    <div className="flex min-w-0 flex-col gap-3">
+      <div className="rounded-xl border bg-card px-3 py-2.5">
         <div className="flex flex-wrap items-center gap-3">
           <VintageSelect
             options={vintageOptions(state.runs, state.plans)}
@@ -921,17 +956,12 @@ export function FixtureMatrixPage() {
             {rows.length === runTeams.length
               ? tx(`${runTeams.length} clubs`, `ครบทั้ง ${runTeams.length} ทีม`)
               : tx(`${rows.length} of ${runTeams.length} clubs`, `แสดง ${rows.length} จาก ${runTeams.length} ทีม`)} · {tx("as of", "คำนวณเมื่อ")}{" "}
-            {activeRun?.as_of?.replace("T", " ").slice(0, 16)} UTC
+            {formatDisplayDateTime(activeRun?.as_of, lang)}
             {activeRun?.form ? tx(` · form anchored ${activeRun.form.season} GW${activeRun.form.as_at_gw}`, ` · ฟอร์มถึง ${activeRun.form.season} GW${activeRun.form.as_at_gw}`) : ""}
           </p>
         </div>
       </div>
 
-      <ToggleGroup type="single" value={layout} onValueChange={(v) => { if (v) setLayout(v as typeof layout); }} variant="outline" aria-label={tx("Fixture table view", "เลือกรูปแบบตารางโปรแกรม")}>
-        <ToggleGroupItem value="gameweeks">{tx("Gameweek matrix", "ตารางความยากราย GW")}</ToggleGroupItem>
-        <ToggleGroupItem value="projections">{tx("Goals & %CS", "โพยประตู & %CS")}</ToggleGroupItem>
-        <ToggleGroupItem value="calendar">{tx("All competitions", "ปฏิทินทุกรายการ")}</ToggleGroupItem>
-      </ToggleGroup>
       {layout === "calendar" ? (
         <CompetitiveFixtureCalendar key={activeRunId} teams={runTeams} schedule={state.schedule} fromGw={runBounds.from} toGw={runBounds.from + 9} />
       ) : nextGw === null ? (
@@ -982,32 +1012,6 @@ export function FixtureMatrixPage() {
           easeIndexFormulaVersion={state.easeVersion}
           view={filters?.view ?? "overall"}
         />
-        {(sdpPrimaryCount > 0 || sdpFallbackCount > 0 || coldStartTeams.length > 0) && (
-          <p className="my-1 inline-flex rounded-full border px-2 py-0.5 text-xs" aria-label="Forecast environment coverage">
-            {[
-              sdpPrimaryCount + sdpFallbackCount > 0 && "SDP V2 · " + sdpPrimaryCount +
-                " primary · " + sdpFallbackCount + " fallback fixtures",
-              coldStartTeams.length > 0 && "1.0× cold-start · " + coldStartTeams.join(", "),
-            ].filter(Boolean).join(" | ")}
-          </p>
-        )}
-        <p className="mt-1 text-xs text-muted-foreground">
-          {tx(
-            "Sorted by the selected source average, highest first (click any column to re-sort). Opponent strength, club ease, and official FDR each own the table average, every card headline, and the card's colour tier. Every measured double-gameweek leg counts. Under the Attack and Defense views, Opponent strength colours on the opponent's defence or attack strength (same scale: 100 = average, lower = easier).",
-            "เรียงตามค่าเฉลี่ยของเกณฑ์ที่เลือกไว้ (กดหัวคอลัมน์เพื่อสลับเรียงใหม่ได้) สเกลความแกร่งคู่แข่งใช้ค่า 100 = ค่าเฉลี่ยลีก ยิ่งเลขต่ำแปลว่าคู่แข่งยิ่งนิ่ม (สีเขียวเข้ม) และถ้ามีเกมเบิ้ล DGW จะนับรวมทุกนัดให้ครบครับ",
-          )}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {tx(
-            `Beyond GW${runBounds.to}, current official fixtures use current schedule FDR or a fixed selected-vintage display proxy for opponent strength or club ease. Those measured cards enter the displayed GW-range average but remain display context, not later fixture forecasts.`,
-            `สำหรับนัดที่ไกลกว่า GW${runBounds.to} ออกไป ระบบจะใช้ค่า FDR ปัจจุบัน หรือค่าประมาณการความแกร่งทีมจากช่วง GW${runBounds.from}–GW${runBounds.to} มาช่วยลงสีให้วางแผนยาวๆ ได้สะดวกขึ้น`,
-          )}
-        </p>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {tx("Current schedule overlay exported", "อัปเดตตารางแข่งล่าสุดเมื่อ")}{" "}
-          {state.schedule.export_created_at.replace("T", " ").slice(0, 16)} UTC
-          {tx("; it is separate from the selected forecast vintage and may include later schedule amendments.", " · ตารางแข่งจริงอาจมีการเลื่อนหรือประกาศเพิ่มหลังวันที่รันโมเดล")}
-        </p>
       </div>
 
 
@@ -1295,14 +1299,45 @@ export function FixtureMatrixPage() {
       </div>
         )}
       </DecisionTableFullscreen>
-      <p className="text-xs text-muted-foreground">
-        Availability and chance-of-playing are reported overlays valid for the next gameweek;
-        they are not shown here and never fold into these distributions. The 10- and 15-GW
-        extensions add current official fixtures. Their current FDR and fixed selected-vintage
-        opponent-strength or club-ease proxies drive the matching tab's card headline, average,
-        and colour tier, but remain display context rather than later fixture-specific forecasts;
-        hover a card for its exact source.
-      </p>
+      <details className="rounded-lg border bg-card p-3 text-muted-foreground">
+        <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2">{tx("Model coverage & technical notes", "รายละเอียดโมเดลและที่มาของตัวเลข")}</summary>
+        <div className="mt-2 space-y-2">
+          {(sdpPrimaryCount > 0 || sdpFallbackCount > 0 || coldStartTeams.length > 0) && (
+            <p className="my-1 inline-flex rounded-full border px-2 py-0.5 text-xs" aria-label="Forecast environment coverage">
+              {[
+                sdpPrimaryCount + sdpFallbackCount > 0 && "SDP V2 · " + sdpPrimaryCount +
+                  " primary · " + sdpFallbackCount + " fallback fixtures",
+                coldStartTeams.length > 0 && "1.0× cold-start · " + coldStartTeams.join(", "),
+              ].filter(Boolean).join(" | ")}
+            </p>
+          )}
+          <p className="mt-1 text-xs text-muted-foreground">
+            {tx(
+              "Sorted by the selected source average, highest first (click any column to re-sort). Opponent strength, club ease, and official FDR each own the table average, every card headline, and the card's colour tier. Every measured double-gameweek leg counts. Under the Attack and Defense views, Opponent strength colours on the opponent's defence or attack strength (same scale: 100 = average, lower = easier).",
+              "เรียงตามค่าเฉลี่ยของเกณฑ์ที่เลือกไว้ (กดหัวคอลัมน์เพื่อสลับเรียงใหม่ได้) สเกลความแกร่งคู่แข่งใช้ค่า 100 = ค่าเฉลี่ยลีก ยิ่งเลขต่ำแปลว่าคู่แข่งยิ่งนิ่ม (สีเขียวเข้ม) และถ้ามีเกมเบิ้ล DGW จะนับรวมทุกนัดให้ครบครับ",
+            )}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {tx(
+              `Beyond GW${runBounds.to}, current official fixtures use current schedule FDR or a fixed selected-vintage display proxy for opponent strength or club ease. Those measured cards enter the displayed GW-range average but remain display context, not later fixture forecasts.`,
+              `สำหรับนัดที่ไกลกว่า GW${runBounds.to} ออกไป ระบบจะใช้ค่า FDR ปัจจุบัน หรือค่าประมาณการความแกร่งทีมจากช่วง GW${runBounds.from}–GW${runBounds.to} มาช่วยลงสีให้วางแผนยาวๆ ได้สะดวกขึ้น`,
+            )}
+          </p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            {tx("Current schedule overlay exported", "อัปเดตตารางแข่งล่าสุดเมื่อ")}{" "}
+            {formatDisplayDateTime(state.schedule.export_created_at, lang)}
+            {tx("; it is separate from the selected forecast vintage and may include later schedule amendments.", " · ตารางแข่งจริงอาจมีการเลื่อนหรือประกาศเพิ่มหลังวันที่รันโมเดล")}
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Availability and chance-of-playing are reported overlays valid for the next gameweek;
+            they are not shown here and never fold into these distributions. The 10- and 15-GW
+            extensions add current official fixtures. Their current FDR and fixed selected-vintage
+            opponent-strength or club-ease proxies drive the matching tab's card headline, average,
+            and colour tier, but remain display context rather than later fixture-specific forecasts;
+            hover a card for its exact source.
+          </p>
+        </div>
+      </details>
       <InsightSummaryPanel
         items={insightFacts}
         caveats={insightCaveats}

@@ -53,7 +53,7 @@ import {
   insightFact,
   publishedInsightProvenance,
 } from "@/lib/insights";
-import { useLanguage } from "@/lib/i18n";
+import { formatDisplayDateTime, useLanguage } from "@/lib/i18n";
 import {
   SCHEDULE_EASE_PROXY_FORMULA,
   buildOpponentStrength,
@@ -143,6 +143,7 @@ function ProjectionMetricCell({
   modelGwTo: number;
   compactFullscreen?: boolean;
 }) {
+  const { lang, tx } = useLanguage();
   const inGw = legs.filter((f) => f.gw === gw);
   const minWidthClass = compactFullscreen ? "min-w-[78px]" : "min-w-[88px]";
 
@@ -178,8 +179,8 @@ function ProjectionMetricCell({
             : fmtPct(leg.probability_clean_sheet);
         const envLabels = legEnvironmentLabels(leg);
         const kickoff = leg.kickoff_time
-          ? leg.kickoff_time.replace("T", " ").slice(0, 16) + " UTC"
-          : "Kickoff TBC";
+          ? formatDisplayDateTime(leg.kickoff_time, lang)
+          : tx("Kickoff TBC", "รอยืนยันเวลาเตะ");
         const sourceTag = leg.isScheduleProxy
           ? `display proxy (${SCHEDULE_EASE_PROXY_FORMULA}) from GW${modelGwFrom}–GW${modelGwTo} team lambdas`
           : "published forecast";
@@ -913,21 +914,6 @@ export function TeamProjectionsMatrix({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {(sdpPrimaryCount > 0 || sdpFallbackCount > 0 || coldStartTeams.length > 0) && (
-              <span
-                className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
-                aria-label="Forecast environment coverage"
-              >
-                {[
-                  sdpPrimaryCount + sdpFallbackCount > 0 &&
-                    `SDP V2 · ${sdpPrimaryCount} primary · ${sdpFallbackCount} fallback`,
-                  coldStartTeams.length > 0 &&
-                    `1.0× cold-start · ${coldStartTeams.join(", ")}`,
-                ]
-                  .filter(Boolean)
-                  .join(" | ")}
-              </span>
-            )}
             <Button
               variant="ghost"
               size="sm"
@@ -946,14 +932,6 @@ export function TeamProjectionsMatrix({
             </Button>
           </div>
         </div>
-        {hasProxyGws && (
-          <p className="text-xs text-muted-foreground">
-            {tx(
-              `GW${runBounds.to + 1}–GW${gwTo} use the selected-vintage display proxy (${SCHEDULE_EASE_PROXY_FORMULA}) derived from GW${runBounds.from}–GW${runBounds.to} club attack/defence lambdas so long-range fixture swings colour consistently. Hover any card for exact provenance.`,
-              `สำหรับนัดไกลตั้งแต่ GW${runBounds.to + 1}–GW${gwTo} ระบบคำนวณค่าประมาณการจากความคมเกมรุก/ความเหนียวเกมรับของแต่ละทีมในช่วง GW${runBounds.from}–GW${runBounds.to} มาลงสีให้เห็นจังหวะเปลี่ยนโปรแกรมล่วงหน้าชัดๆ`,
-            )}
-          </p>
-        )}
       </div>
 
       {/* ========================================================================
@@ -1531,6 +1509,36 @@ export function TeamProjectionsMatrix({
         )}
       </DecisionTableFullscreen>
 
+      {(hasProxyGws || sdpPrimaryCount > 0 || sdpFallbackCount > 0 || coldStartTeams.length > 0) && (
+        <details className="rounded-lg border bg-card p-3 text-muted-foreground">
+          <summary className="cursor-pointer text-sm font-medium focus-visible:outline-2">{tx("Model coverage & technical notes", "รายละเอียดโมเดลและที่มาของตัวเลข")}</summary>
+          <div className="mt-2 space-y-2">
+            {(sdpPrimaryCount > 0 || sdpFallbackCount > 0 || coldStartTeams.length > 0) && (
+              <span
+                className="rounded-full border px-2 py-0.5 text-xs text-muted-foreground"
+                aria-label="Forecast environment coverage"
+              >
+                {[
+                  sdpPrimaryCount + sdpFallbackCount > 0 &&
+                    `SDP V2 · ${sdpPrimaryCount} primary · ${sdpFallbackCount} fallback`,
+                  coldStartTeams.length > 0 &&
+                    `1.0× cold-start · ${coldStartTeams.join(", ")}`,
+                ]
+                  .filter(Boolean)
+                  .join(" | ")}
+              </span>
+            )}
+            {hasProxyGws && (
+              <p className="text-xs text-muted-foreground">
+                {tx(
+                  `GW${runBounds.to + 1}–GW${gwTo} use the selected-vintage display proxy (${SCHEDULE_EASE_PROXY_FORMULA}) derived from GW${runBounds.from}–GW${runBounds.to} club attack/defence lambdas so long-range fixture swings colour consistently. Hover any card for exact provenance.`,
+                  `สำหรับนัดไกลตั้งแต่ GW${runBounds.to + 1}–GW${gwTo} ระบบคำนวณค่าประมาณการจากความคมเกมรุก/ความเหนียวเกมรับของแต่ละทีมในช่วง GW${runBounds.from}–GW${runBounds.to} มาลงสีให้เห็นจังหวะเปลี่ยนโปรแกรมล่วงหน้าชัดๆ`,
+                )}
+              </p>
+            )}
+          </div>
+        </details>
+      )}
       <InsightSummaryPanel
         items={insightFacts}
         caveats={insightCaveats}

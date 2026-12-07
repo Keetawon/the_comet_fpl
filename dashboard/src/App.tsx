@@ -12,6 +12,7 @@ import { LanguageToggle } from "@/components/LanguageToggle";
 import { ThemeToggle, initTheme } from "@/components/ThemeToggle";
 import { initLanguage, useLanguage } from "@/lib/i18n";
 import { isPageAvailable } from "@/lib/pageAccess";
+import { canonicalFixtureHash } from "@/lib/fixtureRoute";
 
 const SummaryPage = lazy(() => import("@/pages/SummaryPage").then(m => ({ default: m.SummaryPage })));
 const PlayerForecastVsActualPage = lazy(() => import("@/pages/PlayerForecastVsActualPage").then(m => ({ default: m.PlayerForecastVsActualPage })));
@@ -32,7 +33,6 @@ function sidebarPreference(): boolean {
 const PAGES: Record<string, React.ComponentType> = {
   summary: SummaryPage,
   news: lazy(() => import("@/pages/NewsPage").then(m => ({ default: m.NewsPage }))),
-  "score-prediction": lazy(() => import("@/pages/GwAnalysisPage").then(m => ({ default: m.GwAnalysisPage }))),
   fixtures: lazy(() => import("@/pages/FixtureMatrixPage").then(m => ({ default: m.FixtureMatrixPage }))),
   "team-analytics": lazy(() => import("@/pages/TeamAnalyticsPage").then(m => ({ default: m.TeamAnalyticsPage }))),
   "team-stat-sdp": lazy(() => import("@/pages/SdpStatsPage").then(m => ({ default: m.TeamSdpStatsPage }))),
@@ -60,10 +60,10 @@ const LOCAL_ONLY_INSIGHTS: Record<string, { en: string; th: string }> = {
 };
 
 function routeFromHash(): string {
-  const fragment = window.location.hash.slice(1);
+  const fragment = canonicalFixtureHash(window.location.hash).slice(1);
   const route = fragment.split("?", 1)[0] || DEFAULT_ROUTE;
   // The retired SDP player view duplicated FPL statistics. Preserve old bookmarks.
-  const resolved = route === "players-stat-sdp" ? "players" : route === "gw-analysis" ? "score-prediction" : route;
+  const resolved = route === "players-stat-sdp" ? "players" : route;
   return Object.hasOwn(PAGES, resolved) && isPageAvailable(resolved) ? resolved : DEFAULT_ROUTE;
 }
 
@@ -73,8 +73,9 @@ function useHashRoute(): [string, (id: string) => void] {
     const onHashChange = () => {
       const hash = window.location.hash;
       // Canonicalize old shared links without adding a browser-history entry.
-      if (hash.split("?", 1)[0] === "#gw-analysis") {
-        window.history.replaceState(window.history.state, "", hash.replace("#gw-analysis", "#score-prediction"));
+      const canonical = canonicalFixtureHash(hash);
+      if (canonical !== hash) {
+        window.history.replaceState(window.history.state, "", canonical);
       }
       setRoute(routeFromHash());
     };
@@ -143,7 +144,7 @@ export default function App() {
           <div className="flex min-w-0 flex-1 items-center gap-2 md:hidden">
             <CometMark className="size-8 shrink-0" />
             <div className="min-w-0"><div className="truncate text-sm font-bold">The Comet FPL</div>
-              <div className="text-[11px] text-muted-foreground">{tx("Your gameweek, clearer.", "จัดทีมง่ายขึ้น ดูตัวเลขชัดขึ้น")}</div></div>
+              <div className="text-[11px] text-muted-foreground">{tx("Your gameweek, clearer.", "จัดทีมง่าย ตัวเลขชัดขึ้น")}</div></div>
           </div>
           <PageBreadcrumb active={active} />
           <LanguageToggle />

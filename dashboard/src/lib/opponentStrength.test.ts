@@ -1,5 +1,6 @@
 // Opponent-strength derivation: index values from the sample lambdas, bucket direction
-// (high = strong opponent = the red end), and NULL propagation.
+// (high = strong opponent = the red end), NULL propagation, and the view-aware component
+// selection used by the Attack / Defense analytical views.
 
 import { describe, expect, it } from "vitest";
 import sample from "@/data/sampleFixtureMatrix.json";
@@ -8,7 +9,10 @@ import {
   buildOpponentStrength,
   OPPONENT_STRENGTH_FORMULA,
   opponentStrengthBucket,
+  opponentStrengthForView,
+  opponentStrengthLabel,
   scheduleEaseProxy,
+  type OpponentStrength,
 } from "@/lib/opponentStrength";
 
 const teams = sample.teams as TeamRecord[];
@@ -63,6 +67,60 @@ describe("opponentStrengthBucket", () => {
   it("returns null for unmeasured strength, never a fabricated bucket", () => {
     expect(opponentStrengthBucket(null)).toBeNull();
     expect(opponentStrengthBucket(undefined)).toBeNull();
+  });
+});
+
+describe("opponentStrengthForView", () => {
+  // An asymmetric opponent: strong attack, weak defence, composite at the league average.
+  const asymmetric: OpponentStrength = {
+    index: 101.98,
+    attackStrength: 130,
+    defenceStrength: 80,
+    avgFor: 1.95,
+    avgAgainst: 1.875,
+    leagueAverage: 1.5,
+  };
+
+  it("maps each analytical view onto the opponent component that view evaluates", () => {
+    expect(opponentStrengthForView(asymmetric, "overall")).toBe(101.98);
+    // Attack asks "can we score against them?" -> the opponent's DEFENCE strength.
+    expect(opponentStrengthForView(asymmetric, "attack")).toBe(80);
+    // Defense asks "can we keep them out?" -> the opponent's ATTACK strength.
+    expect(opponentStrengthForView(asymmetric, "defense")).toBe(130);
+  });
+
+  it("keeps every view on the same reversed scale, so the shared bucket thresholds apply", () => {
+    // The composite hides the asymmetry; only the view can tell green from red.
+    expect(opponentStrengthBucket(opponentStrengthForView(asymmetric, "overall"))).toBe("average");
+    expect(opponentStrengthBucket(opponentStrengthForView(asymmetric, "attack"))).toBe("much-easier");
+    expect(opponentStrengthBucket(opponentStrengthForView(asymmetric, "defense"))).toBe("much-harder");
+  });
+
+  it("selects from the components derived above without touching the composite formula", () => {
+    const beta = buildOpponentStrength(teams).get(102)!;
+    expect(opponentStrengthForView(beta, "overall")).toBe(beta.index);
+    expect(opponentStrengthForView(beta, "attack")).toBe(beta.defenceStrength);
+    expect(opponentStrengthForView(beta, "defense")).toBe(beta.attackStrength);
+    // The composite is the geometric mean of the two components the views select between.
+    expect(beta.index).toBeCloseTo(Math.sqrt(beta.attackStrength! * beta.defenceStrength!), 8);
+  });
+
+  it("returns null for a missing record or an unmeasured component, never a stand-in", () => {
+    expect(opponentStrengthForView(null, "attack")).toBeNull();
+    expect(opponentStrengthForView(undefined, "defense")).toBeNull();
+    expect(opponentStrengthForView(undefined, "overall")).toBeNull();
+    // A null component must not fall back to the composite or the other component.
+    expect(opponentStrengthForView({ ...asymmetric, defenceStrength: null }, "attack")).toBeNull();
+    expect(opponentStrengthForView({ ...asymmetric, attackStrength: null }, "defense")).toBeNull();
+    expect(opponentStrengthForView({ ...asymmetric, index: null }, "overall")).toBeNull();
+  });
+});
+
+describe("opponentStrengthLabel", () => {
+  it("names the component each view colours on", () => {
+    expect(opponentStrengthLabel("overall")).toBe("Opponent strength");
+    expect(opponentStrengthLabel("attack")).toBe("Opponent defence strength");
+    expect(opponentStrengthLabel("defense")).toBe("Opponent attack strength");
   });
 });
 

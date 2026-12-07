@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useLanguage } from "@/lib/i18n";
+import { formatDisplayDateTime, useLanguage } from "@/lib/i18n";
 import { useFootballDate } from "@/lib/useFootballDate";
 import { Download } from "lucide-react";
 import { loadCompetitiveSchedule, type CompetitiveSchedule } from "@/data/competitiveSchedule";
@@ -31,7 +31,7 @@ const venue = (home: boolean | null) => home === null ? "venue TBC" : home ? "H"
 export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
   teams: TeamRecord[]; schedule: FixtureScheduleOverlay; fromGw: number; toGw: number;
 }) {
-  const { tx } = useLanguage();
+  const { lang, tx } = useLanguage();
   const [data, setData] = useState<CompetitiveSchedule | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -87,7 +87,11 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
   const strengthDirection = strengthView === "attack" ? " (lower = weaker opponent defence)"
     : strengthView === "defense" ? " (lower = weaker opponent attack)" : "";
   const strengthContext = `${strengthLabel.toLowerCase()}${strengthDirection}`;
-  const description = (f: CalendarFixture) => `${f.opponent} (${venue(f.home)}) · ${f.gw === null ? f.competition : `GW${f.gw}`} · ${f.kickoff ? stamp(f.kickoff) : "Date TBC"}`;
+  const displayKickoff = (value: string) => lang === "th" ? formatDisplayDateTime(value, lang) : stamp(value) + " UK";
+  const description = (f: CalendarFixture, formatKickoff = stamp) => {
+    const competition = f.gw === null ? f.competition : `GW${f.gw}`;
+    return `${f.opponent} (${venue(f.home)}) · ${competition} · ${f.kickoff ? formatKickoff(f.kickoff) : "Date TBC"}`;
+  };
   const gapText = (f: CalendarFixture) => gaps.has(f.key) ? `${gaps.get(f.key)!.days}d listed gap` : "Gap unavailable";
   const breakControlId = (start: string) => `calendar-break-${season}-${start}`;
   const toggleBreak = (start: string) => {
@@ -102,7 +106,7 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
       if (view === "daily") return [international, ...cellFixtures(t.team_code, c.key).map((f) => `${description(f)} UK | ${gapText(f)} (clear calendar days between listed club fixtures, not player rest)`)].filter(Boolean).join(" | ") || "No listed club fixture; rest unconfirmed";
       if (international) return international;
       const slot = slotLabel(t.team_code, c);
-      const fixtures = cellFixtures(t.team_code, c.key).map(description).join(" | ");
+      const fixtures = cellFixtures(t.team_code, c.key).map((fixture) => description(fixture)).join(" | ");
       return slot === "BGW" || slot === "UNAVAILABLE" ? slot : slot === "DGW" ? `DGW | ${fixtures}` : fixtures;
     })])];
     const url = URL.createObjectURL(new Blob(["\uFEFF" + lines.map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" }));
@@ -118,7 +122,7 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
   return <section className="space-y-3" aria-label="All-competition fixture calendar">
     <div className="rounded-lg border bg-card p-3 space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div><h2 className="font-semibold">{tx("Club calendar · all competitions", "ปฏิทินโปรแกรมแข่งครบทุกถ้วย")}</h2><p className="text-xs text-muted-foreground">{season} · {view === "daily" ? tx("Every calendar day, including days without listed club games. Times are UK local.", "กางดูรายวันเทียบวันพักชัดเจน (อ้างอิงเวลาท้องถิ่นอังกฤษ UK)") : tx("Weekends by GW, cup fixtures between them.", "ดูง่ายๆ เรียงตาม GW พรีเมียร์ลีก คั่นด้วยบอลถ้วยยุโรปและบอลถ้วยในประเทศ")} {tx("Hover or tap a match for details.", "เอาเมาส์ชี้หรือแตะที่แมตช์เพื่อดูเวลาเตะได้ครับ")}</p></div>
+        <div><h2 className="font-semibold">{tx("Club calendar · all competitions", "ปฏิทินโปรแกรมแข่งครบทุกถ้วย")}</h2><p className="text-xs text-muted-foreground">{season} · {view === "daily" ? tx("Every calendar day, including days without listed club games. Times are UK local.", "คอลัมน์และระยะห่างนับตามวันที่ UK ส่วนเวลาเตะในการ์ดเป็นเวลาไทย") : tx("Weekends by GW, cup fixtures between them.", "ดูง่ายๆ เรียงตาม GW พรีเมียร์ลีก คั่นด้วยบอลถ้วยยุโรปและบอลถ้วยในประเทศ")} {tx("Hover or tap a match for details.", "เอาเมาส์ชี้หรือแตะที่แมตช์เพื่อดูเวลาเตะได้ครับ")}</p></div>
         <Button variant="outline" size="sm" onClick={exportCsv} disabled={invalidRange || !columns.length}><Download className="size-3.5" /> CSV</Button>
       </div>
       <div className="flex flex-wrap gap-3 items-end text-sm">
@@ -158,12 +162,12 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
     {range === null && nextGw === null && <p className="text-sm text-muted-foreground">No upcoming dated Premier League fixtures in the published schedule. Choose dates to browse the retained calendar.</p>}
     {loading && <p role="status" className="text-sm text-muted-foreground">Loading retained cup and European schedules…</p>}
     {(error || (data && data.season !== season)) && <p role="alert" className="rounded border border-amber-400 bg-amber-50 p-3 text-sm text-amber-950">{error ?? `No competitive schedule for ${season}`}. Only official PL fixtures are shown; cup workload is unknown.</p>}
-    {data?.season === season && <div className="space-y-1.5">
-      <div className="flex flex-wrap gap-1.5 text-xs">{data.competitions.map((c) => <span key={c.competition_id} className="rounded border bg-muted/40 px-2 py-1">{c.name}: {c.status === "NOT_PUBLISHED" ? "not yet listed" : c.status === "AVAILABLE" ? `${c.matches.length} listed matches` : c.status.toLowerCase()}</span>)}</div>
-      <p className="text-xs text-muted-foreground">Counts above cover the retained season catalogues. Retained schedules may change; future draws and competitions outside these six sources are not covered. {teams.filter((t) => !data.verified_team_codes.includes(t.team_code)).length > 0 && "Some clubs lack verified SDP identity; their cup schedule is unavailable."}</p>
+    {data?.season === season && <div className="rounded-lg border bg-card p-3 space-y-1.5">
+      <div className="flex flex-wrap gap-1.5 text-xs">{data.competitions.map((c) => <span key={c.competition_id} className="rounded border bg-muted/40 px-2 py-1">{c.name}: {c.status === "NOT_PUBLISHED" ? tx("not yet listed", "ยังไม่ประกาศตาราง") : c.status === "AVAILABLE" ? tx(`${c.matches.length} listed matches`, `มีตารางแล้ว ${c.matches.length} นัด`) : c.status.toLowerCase()}</span>)}</div>
+      <p className="text-xs text-muted-foreground">{tx("Counts above cover the retained season catalogues. Retained schedules may change; future draws and competitions outside these six sources are not covered.", "จำนวนนัดด้านบนนับจากตารางบอลถ้วยที่ประกาศอย่างเป็นทางการแล้ว (รอบถัดไปที่ยังไม่จับสลากจะยังไม่แสดง)")} {teams.filter((t) => !data.verified_team_codes.includes(t.team_code)).length > 0 && tx("Some clubs lack verified SDP identity; their cup schedule is unavailable.", "บางทีมยังไม่มีข้อมูลรหัส SDP สำหรับตารางบอลถ้วย")}</p>
     </div>}
-    {invalidRange ? <p role="alert">{dailyTooWide ? "Daily view supports up to 366 days. Shorten the date range or use Weekly." : "Choose both dates, with the end date on or after the start date."}</p> : <>
-      <p className="text-xs text-muted-foreground">{clubs.length} clubs · {view === "daily" ? `${dailyColumns.length} days · ${columns.length} columns` : `${columns.length} periods`} · {new Set(displayed.map((r) => r.key.slice(0, r.key.lastIndexOf(":")))).size} listed fixtures. {view === "daily" ? "Only games on the selected dates are shown; DGW legs keep their official GW. Empty days are not BGWs. Use Weekly for the complete GW/BGW view." : "Weekend columns include all official GW legs, including weekday games. DGW = multiple PL fixtures; BGW = no PL fixture in the published schedule."} Missing schedules stay unavailable.</p>
+    {invalidRange ? <p role="alert" className="rounded-lg border bg-card p-3 text-sm">{dailyTooWide ? tx("Daily view supports up to 366 days. Shorten the date range or use Weekly.", "มุมมองรายวันดูได้สูงสุด 366 วัน ลองบีบช่วงวันที่หรือสลับเป็นรายสัปดาห์นะครับ") : tx("Choose both dates, with the end date on or after the start date.", "กรุณาเลือกวันเริ่มต้นและวันสิ้นสุดให้ถูกต้อง")}</p> : <>
+      <p className="rounded-lg border bg-card px-3 py-2 text-xs text-muted-foreground">{tx(`${clubs.length} clubs · ${view === "daily" ? `${dailyColumns.length} days · ${columns.length} columns` : `${columns.length} periods`} · ${new Set(displayed.map((r) => r.key.slice(0, r.key.lastIndexOf(":")))).size} listed fixtures. ${view === "daily" ? "Only games on the selected dates are shown; DGW legs keep their official GW. Empty days are not BGWs. Use Weekly for the complete GW/BGW view." : "Weekend columns include all official GW legs, including weekday games. DGW = multiple PL fixtures; BGW = no PL fixture in the published schedule."} Missing schedules stay unavailable.`, `แสดง ${clubs.length} สโมสร · ${view === "daily" ? `${dailyColumns.length} วัน (${columns.length} คอลัมน์)` : `${columns.length} ช่วงการแข่งขัน`} · รวม ${new Set(displayed.map((r) => r.key.slice(0, r.key.lastIndexOf(":")))).size} แมตช์ที่มีตารางเตะแล้ว (${view === "daily" ? "แสดงตามวันแข่งจริง ช่องว่างคือวันที่ไม่มีคิวเตะ ไม่ใช่ BGW" : "DGW = เตะพรีเมียร์ลีก 2 นัดใน GW เดียว, BGW = ไม่มีโปรแกรมพรีเมียร์ลีกใน GW นั้น"})`)}</p>
       <DecisionTableFullscreen
         label={tx("Club calendar table", "ปฏิทินโปรแกรมแข่งครบทุกถ้วย")}
         captureContext={tx(
@@ -197,11 +201,11 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
                   const opponent = strength.get(f.opponentCode ?? -1);
                   const value = colour === "fdr" ? f.fdr : opponentStrengthForView(opponent, strengthView);
                   const bucket = colour === "fdr" ? fdrBucket(value ?? null) : opponentStrengthBucket(value);
-                  return <Tooltip key={f.key}><TooltipTrigger asChild><button type="button" className={`block w-full rounded-sm px-1 leading-tight ${view === "daily" ? "py-0.5" : "py-1"} ${f.gw === null ? cupColour(f.competition) : bucket ? BUCKET_CLASSES[bucket] : NULL_BUCKET_CLASS}`} aria-label={`${t.team_name}: ${description(f)}`}><span className="block font-semibold">{f.opponent} <span className="font-normal">({venue(f.home)})</span></span>{c.collapsedDays && f.kickoff && <span className="block text-[9px]">{new Date(f.kickoff).toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" })}</span>}<span className="block text-[10px]">{f.gw === null ? f.competition : `GW${f.gw}`}{view === "daily" && f.kickoff ? ` · ${kickoffTime(f.kickoff)}` : ""}</span>{view === "daily" && <><span className="block text-[9px]">{gapText(f)}</span>{f.gw !== null && leagueSlot(schedule, season, f.teamCode, f.gw) === "DGW" && <span className="block text-[9px] font-semibold">DGW</span>}</>}</button></TooltipTrigger>
+                  return <Tooltip key={f.key}><TooltipTrigger asChild><button type="button" className={`block w-full rounded-sm px-1 leading-tight ${view === "daily" ? "py-0.5" : "py-1"} ${f.gw === null ? cupColour(f.competition) : bucket ? BUCKET_CLASSES[bucket] : NULL_BUCKET_CLASS}`} aria-label={t.team_name + ": " + description(f, lang === "th" ? displayKickoff : stamp)}><span className="block font-semibold">{f.opponent} <span className="font-normal">({venue(f.home)})</span></span>{c.collapsedDays && f.kickoff && <span className="block text-[9px]">{new Date(f.kickoff).toLocaleDateString("en-GB", { timeZone: "Europe/London", day: "numeric", month: "short" })}</span>}<span className="block text-[10px]">{f.gw === null ? f.competition : `GW${f.gw}`}{view === "daily" && f.kickoff ? ` · ${lang === "th" ? displayKickoff(f.kickoff) : kickoffTime(f.kickoff)}` : ""}</span>{view === "daily" && <><span className="block text-[9px]">{gapText(f)}</span>{f.gw !== null && leagueSlot(schedule, season, f.teamCode, f.gw) === "DGW" && <span className="block text-[9px] font-semibold">DGW</span>}</>}</button></TooltipTrigger>
                     <TooltipContent side="top" className="block max-w-72 space-y-1 p-3 text-xs">
                       <p className="font-semibold">{t.team_name} · {f.opponentName} ({venue(f.home)})</p>
                       <p>{f.competitionName}{f.gw !== null ? ` · GW${f.gw}` : ""}</p>
-                      <p>{f.kickoff ? `${stamp(f.kickoff)} UK` : "Date/time TBC"} · {f.status}</p>
+                      <p>{f.kickoff ? displayKickoff(f.kickoff) : "Date/time TBC"} · {f.status}</p>
                       {view === "daily" && <p>{gapText(f)}{gaps.has(f.key) ? ` since ${stamp(gaps.get(f.key)!.previousKickoff)} UK. Counts clear dates between listed club games; not confirmed player rest.` : ": no previous dated game, or an undated club fixture remains."}</p>}
                       {f.gw !== null && <>
                         <p>{colour === "fdr" ? "Official FDR" : strengthLabel}: {value == null ? "Unavailable" : value.toFixed(1)}</p>
@@ -219,8 +223,8 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
         </div>}
       </DecisionTableFullscreen>
     </>}
-    {visible.undated.length > 0 && <details className="rounded border p-3 text-sm"><summary>Date/time to be confirmed · {visible.undated.length} club entries (not assigned to a day)</summary><ul className="mt-2 text-xs space-y-1">{visible.undated.map((f) => <li key={f.key}>{teams.find((t) => t.team_code === f.teamCode)?.team_name}: {description(f)}</li>)}</ul></details>}
-    <details className="rounded border p-3 text-xs text-muted-foreground"><summary className="cursor-pointer">Sources & schedule coverage</summary><p className="mt-2">FPL schedule exported {stamp(schedule.export_created_at)} UK. This calendar is separate from immutable prediction vintages and does not change xP, optimizer inputs or player minutes.</p>
+    {visible.undated.length > 0 && <details className="rounded-lg border bg-card p-3 text-sm"><summary>{tx(`Date/time to be confirmed · ${visible.undated.length} club entries (not assigned to a day)`, `รอยืนยันวันและเวลาเตะ · ${visible.undated.length} รายการ`)}</summary><ul className="mt-2 text-xs space-y-1">{visible.undated.map((f) => <li key={f.key}>{teams.find((t) => t.team_code === f.teamCode)?.team_name}: {description(f)}</li>)}</ul></details>}
+    <details className="rounded-lg border bg-card p-3 text-xs text-muted-foreground"><summary className="cursor-pointer font-medium text-foreground">{tx("Sources & schedule coverage", "แหล่งข้อมูลและความครอบคลุมของตารางแข่ง")}</summary><p className="mt-2">FPL schedule exported {stamp(schedule.export_created_at)} UK. This calendar is separate from immutable prediction vintages and does not change xP, optimizer inputs or player minutes.</p>
       <p className="mt-2">International breaks: {season === "2026-27" ? <><a href={INTERNATIONAL_BREAK_SOURCE.url} target="_blank" rel="noreferrer" className="underline">{INTERNATIONAL_BREAK_SOURCE.name}</a>, published {INTERNATIONAL_BREAK_SOURCE.publishedOn}; verified {stamp(INTERNATIONAL_BREAK_SOURCE.verifiedAt)} UK. Yellow covers each published window: one column in Weekly, expandable dates in Daily. Dates are not inferred from missing fixtures; no individual national-team participation is captured here.</> : "No verified international calendar retained for this season."}</p>
       {data?.season === season && <><p>SDP calendar exported {stamp(data.as_of)} UK. Source timestamps below are the retained payload version times; unchanged captures do not advance them. Coverage is the provider’s listed schedule, not proof that all future rounds are known.</p>{data.competitions.map((c) => <div className="mt-2" key={c.competition_id}><strong>{c.name}</strong> · {c.status}{c.issues.length ? ` · ${c.issues.join(", ")}` : ""}<ul>{c.sources.map((s) => <li key={s.payload_id}>{stamp(s.known_at)} UK · SHA256 <code className="break-all">{s.sha256}</code></li>)}</ul></div>)}</>}
     </details>

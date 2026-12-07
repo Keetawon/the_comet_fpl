@@ -240,4 +240,67 @@ describe("buildPlayerAnalytics", () => {
     expect(result.omittedCount).toBe(2);
     expect(result.facts.at(-1)?.statement).toContain("2 are omitted");
   });
+
+  it("computes 30+ minute per-match xG, xA, and xGI within the selected window while omitting cameo-only players", () => {
+    const fixture = (gw: number, minutes: number, xg: number, xa: number) => ({
+      gw,
+      fixture: gw * 10,
+      kickoff_time: `2026-04-0${gw}T14:00:00+00:00`,
+      team_code: 101,
+      team_short_name: "T1",
+      opponent_team_code: 102,
+      opponent_short_name: "T2",
+      was_home: true,
+      minutes,
+      starts: minutes >= 60 ? 1 : 0,
+      goals_scored: 0,
+      assists: 0,
+      clean_sheets: 0,
+      goals_conceded: 0,
+      saves: 0,
+      bonus: 0,
+      bps: 10,
+      defensive_contribution: 1,
+      expected_goals: xg,
+      expected_assists: xa,
+      expected_goals_conceded: 1,
+      points_under_rules_2026_27: 2,
+      outcome_status: "finalized" as const,
+      total_points_as_recorded: null,
+    });
+    const actualsByKey = new Map([
+      [
+        "2025-26\u00001",
+        [
+          fixture(1, 90, 0.8, 0.2),
+          fixture(2, 30, 0.4, 0.4),
+          fixture(3, 15, 2.0, 2.0), // excluded (<30m)
+        ],
+      ],
+      [
+        "2025-26\u00002",
+        [fixture(1, 20, 0.5, 0.5)], // no >=30m match -> omitted
+      ],
+    ]);
+
+    const xgResult = buildPlayerAnalytics(
+      [player(1, "Starter"), player(2, "Cameo")],
+      indexPlayerHorizons(horizonRecords),
+      { ...baseConfig, view: "past_future", formWindow: "last_3", pastMetric: "xg_per_match_30" },
+      actualsByKey,
+    );
+    expect(xgResult.plotted).toHaveLength(1);
+    expect(xgResult.plotted[0]?.webName).toBe("Starter");
+    expect(xgResult.plotted[0]?.x).toBeCloseTo(0.6);
+    expect(xgResult.omitted.map((row) => row.webName)).toEqual(["Cameo"]);
+    expect(formatPlayerAnalyticsValue(xgResult.config, "x", 0.6)).toBe("0.60");
+
+    const xgiResult = buildPlayerAnalytics(
+      [player(1, "Starter"), player(2, "Cameo")],
+      indexPlayerHorizons(horizonRecords),
+      { ...baseConfig, view: "past_future", formWindow: "last_3", pastMetric: "xgi_per_match_30" },
+      actualsByKey,
+    );
+    expect(xgiResult.plotted[0]?.x).toBeCloseTo(0.9);
+  });
 });

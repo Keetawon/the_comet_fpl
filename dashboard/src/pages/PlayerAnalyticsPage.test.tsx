@@ -1,7 +1,14 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { loadNextGw, loadPlayerHorizons, loadPlayers, loadSummary } from "@/data/load";
+import {
+  loadNextGw,
+  loadPlayerActuals,
+  loadPlayerHorizons,
+  loadPlayerProvisionalActuals,
+  loadPlayers,
+  loadSummary,
+} from "@/data/load";
 import nextGwSample from "@/data/sampleNextGw.json";
 import horizonsSample from "@/data/samplePlayerHorizons.json";
 import playersSample from "@/data/samplePlayers.json";
@@ -12,6 +19,8 @@ import { PlayerAnalyticsPage } from "./PlayerAnalyticsPage";
 
 vi.mock("@/data/load", () => ({
   loadPlayers: vi.fn(),
+  loadPlayerActuals: vi.fn(),
+  loadPlayerProvisionalActuals: vi.fn(),
   loadPlayerHorizons: vi.fn(),
   loadNextGw: vi.fn(),
   loadSummary: vi.fn(),
@@ -52,6 +61,17 @@ beforeEach(() => {
   vi.mocked(loadPlayers).mockResolvedValue({
     players: playersSample.players as unknown as PlayerRecord[],
     manifest: null,
+  });
+  vi.mocked(loadPlayerActuals).mockResolvedValue({
+    schema: "fpl.dashboard-player-actuals",
+    json_schema_version: 9,
+    players: [],
+  });
+  vi.mocked(loadPlayerProvisionalActuals).mockResolvedValue({
+    schema: "fpl.dashboard-player-provisional-actuals",
+    json_schema_version: 1,
+    captured_at: null,
+    players: [],
   });
   vi.mocked(loadPlayerHorizons).mockResolvedValue(horizons);
   vi.mocked(loadNextGw).mockResolvedValue({ plans });
@@ -260,6 +280,69 @@ describe("PlayerAnalyticsPage", () => {
     expect(screen.getByRole("button", { name: "Explain with AI" })).toBeDisabled();
     expect(screen.getByText(/selector is not part of the typed public insight contract/))
       .toBeInTheDocument();
+  });
+
+  it("plots >=30-minute per-match xGI in past-vs-future while excluding <30-minute cameos", async () => {
+    const user = userEvent.setup();
+    const fixture = (gw: number, minutes: number, xg: number, xa: number) => ({
+      gw,
+      fixture: gw * 10,
+      kickoff_time: `2026-04-0${gw}T14:00:00+00:00`,
+      team_code: 101,
+      team_short_name: "ALP",
+      opponent_team_code: 102,
+      opponent_short_name: "BET",
+      was_home: true,
+      minutes,
+      starts: minutes >= 60 ? 1 : 0,
+      goals_scored: 0,
+      assists: 0,
+      clean_sheets: 0,
+      goals_conceded: 0,
+      saves: 0,
+      bonus: 0,
+      bps: 15,
+      defensive_contribution: 1,
+      expected_goals: xg,
+      expected_assists: xa,
+      expected_goals_conceded: 1,
+      points_under_rules_2026_27: 2,
+    });
+    vi.mocked(loadPlayerActuals).mockResolvedValueOnce({
+      schema: "fpl.dashboard-player-actuals",
+      json_schema_version: 9,
+      players: [
+        {
+          season: "2025-26",
+          code: 1,
+          actuals: [
+            fixture(1, 90, 0.6, 0.2),
+            fixture(2, 15, 2.0, 2.0), // excluded (<30m)
+          ],
+        },
+        {
+          season: "2025-26",
+          code: 2,
+          actuals: [fixture(1, 20, 0.5, 0.5)], // cameo only -> omitted
+        },
+      ],
+    });
+
+    render(<PlayerAnalyticsPage />);
+    await screen.findByRole("heading", { name: "Player analytics" });
+
+    await user.click(screen.getByRole("radio", { name: "Past vs future" }));
+    await user.click(screen.getByRole("combobox", { name: "Past form metric" }));
+    await user.click(screen.getByRole("option", { name: "Observed xGI / match (≥30m)" }));
+
+    const table = screen.getByRole("table", { name: /Past vs future/ });
+    expect(
+      within(table).getByRole("columnheader", { name: /Observed xGI \/ match \(≥30m\)/ }),
+    ).toBeInTheDocument();
+    expect(within(within(table).getByText("Alpha").closest("tr")!).getByText("0.80"))
+      .toBeInTheDocument();
+    expect(screen.getByText(/1 plotted · 1 not plotted of 2 filtered players/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Explain with AI" })).toBeDisabled();
   });
 
   it("reuses player filters and explains a fully empty filtered scope", async () => {

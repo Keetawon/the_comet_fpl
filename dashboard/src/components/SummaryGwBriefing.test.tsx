@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { LanguageToggle } from "@/components/LanguageToggle";
+import { setLanguage } from "@/lib/i18n";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadPlayerActuals, loadPlayerProvisionalActuals } from "@/data/load";
 import { loadNewsFeed, type NewsStory, type PublicNewsFeed } from "@/data/newsFeed";
@@ -40,6 +42,7 @@ function input(): SummaryBriefingInput & { teams: TeamRecord[]; players: PlayerR
   return { run, gw: 7, teams, players, actuals: players.map(player => history(player.code)), schedule: { schema_version: 2, semantics: "current_at_export_not_forecast_vintage", export_created_at: asOf, database_sha256: "a".repeat(64), teams: structuredClone(teams) }, news, rest, now, language: "en" };
 }
 beforeEach(() => {
+  setLanguage("en", false);
   vi.spyOn(Date, "now").mockReturnValue(now);
   vi.mocked(loadNewsFeed).mockResolvedValue(input().news!); vi.mocked(loadRestSummary).mockResolvedValue(input().rest!);
   vi.mocked(loadPlayerActuals).mockResolvedValue({ schema: "fpl.dashboard-player-actuals", json_schema_version: 9, players: input().actuals });
@@ -51,14 +54,14 @@ describe("combined public GW message", () => {
   it("orders the score, home news, home rest, away news and away rest without changing inputs", () => {
     const data = input(), before = structuredClone(data), result = buildSummaryBriefing(data);
     expect(result).toMatchObject({ fixtures: 1, forecasts: 1, warnings: [] });
-    expect(result.text).toContain("1) Alpha (2) - (1) Beta");
-    expect(result.text).toContain("Expected goals 1.80 – 0.80");
-    const sections = ["1) Alpha (2) - (1) Beta", "ALP home team news", "ALP home rest", "BET away team news", "BET away rest"].map(s => result.text.indexOf(s));
+    expect(result.text).toContain("1) Alpha vs Beta\n📊 xG: ALP 1.80 – 0.80 BET · 🛡️ %CS: ALP 40.0% – 40.0% BET");
+    expect(result.text).not.toContain("(2) - (1)");
+    const sections = ["1) Alpha vs Beta", "📊 xG: ALP 1.80 – 0.80 BET", "🏠 ALP (Home)", "Home player has returned", "⏱️ 3d (68.0h) gap", "✈️ BET (Away)", "Away fitness remains uncertain"].map(s => result.text.indexOf(s));
     expect(sections.every(index => index >= 0)).toBe(true);
     expect(sections).toEqual([...sections].sort((a, b) => a - b));
     expect(result.text).toContain("3d (68.0h) gap: 🟠 Home player (90)");
     expect(result.text).toContain(data.news!.stories[0].summary.en);
-    expect(result.text).toContain("@FFScout · 2026-10-16 09:00 UTC");
+    expect(result.text).toContain("(@FFScout · 2026-10-16 09:00 UTC)");
     expect(result.text).not.toContain("https://x.com/");
     expect(result.text).toContain("https://www.thecometfpl.com/#summary");
     expect(data).toEqual(before);
@@ -70,7 +73,7 @@ describe("combined public GW message", () => {
     const result = buildSummaryBriefing(data);
     expect(result.fixtures).toBe(2);
     expect(result.text).toContain("DGW · ALP 1/2 · BET 1/2");
-    const later = result.text.split("2) Alpha")[1];
+    const later = result.text.split("2) Alpha")[1].split("📌")[0];
     expect(later).toContain("DGW · ALP 2/2 · BET 2/2");
     expect(later).toContain("rest unavailable for this fixture: Home player (—)");
     expect(later).not.toMatch(/[🟠🟡]/u);
@@ -116,7 +119,7 @@ describe("combined public GW message", () => {
     expect(text).not.toContain("Home player (90)");
     expect(text).not.toContain("Candidate-7");
     expect(text).not.toContain("Candidate-8");
-    expect(text).toContain("Includes provisional points.");
+    expect(text).toContain("includes provisional points");
   });
   it("breaks equal-average ties by stable player code and keeps the same cohort across DGW legs", () => {
     const data = input();
@@ -134,7 +137,8 @@ describe("combined public GW message", () => {
     const data = input();
     for (const actuals of [null, [], data.actuals.map(row => ({ ...row, season: "2025-26" }))]) {
       const text = buildSummaryBriefing({ ...data, actuals }).text;
-      expect(text).toContain("Alpha (2) - (1) Beta");
+      expect(text).toContain("1) Alpha vs Beta");
+      expect(text).toContain("📊 xG: ALP 1.80 – 0.80 BET · 🛡️ %CS: ALP 40.0% – 40.0% BET");
       expect(text).toContain("Key-player ranking unavailable");
       expect(text).not.toContain("Home player (90)");
     }
@@ -156,7 +160,8 @@ describe("combined public GW message", () => {
     const data = input(); data.teams[0].fixtures = [];
     let result = buildSummaryBriefing(data);
     expect(result).toMatchObject({ fixtures: 1, forecasts: 0 });
-    expect(result.text).toContain("Alpha (—) - (—) Beta");
+    expect(result.text).toContain("1) Alpha vs Beta");
+    expect(result.text).toContain("📊 xG: ALP — – — BET · 🛡️ %CS: ALP — – — BET");
     const moved = input(); moved.schedule.teams.forEach(team => { team.fixtures[0].kickoff_time = "2026-10-18T14:00:00Z"; });
     result = buildSummaryBriefing(moved);
     expect(result.forecasts).toBe(0);
@@ -207,8 +212,8 @@ describe("combined public GW message", () => {
     data.actuals.push(history(3), history(4));
     data.rest!.players.push({ ...data.rest!.players[0], code: 3 });
     const text = buildSummaryBriefing(data).text;
-    expect(text).toContain("• 3d (68.0h) gap: 🟠 Home player (90), 🟠 Teammate (90)");
-    expect(text).toContain("• rest unavailable for this fixture: Unmeasured (—)");
+    expect(text).toContain("⏱️ 3d (68.0h) gap: 🟠 Home player (90), 🟠 Teammate (90)");
+    expect(text).toContain("⏱️ rest unavailable for this fixture: Unmeasured (—)");
   });
   it("withholds rest after kickoff and uses reviewed Thai text without reclassifying fitness", () => {
     const data = input(); data.language = "th";
@@ -225,32 +230,75 @@ describe("combined public GW message", () => {
     expect(parseRestSummary(data.rest)).toBe(data.rest);
     const text = buildSummaryBriefing(data).text;
     expect(text).toContain("gap: Home player (—)");
-    expect(text).toContain("Midweek = Tue–Thu UTC");
+    expect(text).toContain("Midweek (Tue–Thu UTC");
     expect(buildSummaryBriefing({ ...data, language: "th" }).text).toContain("กลางสัปดาห์คือ อ.–พฤ. UTC");
     data.rest!.midweek_definition = "Monday_through_Thursday_UTC";
     expect(parseRestSummary(data.rest)).toBe(data.rest);
-    expect(buildSummaryBriefing(data).text).toContain("Midweek = Mon–Thu UTC");
+    expect(buildSummaryBriefing(data).text).toContain("Midweek (Mon–Thu UTC");
     expect(() => parseRestSummary({ ...data.rest, midweek_definition: "all_week" })).toThrow(/rest summary/);
+  });
+  it("formats Thai timestamps in Bangkok time and strips empty placeholder news lines", () => {
+    const data = input();
+    data.language = "th";
+    data.news!.stories[0].summary.th = "❌ Saka พัก 2 สัปดาห์\n⚠️ ไม่มีรายชื่อรอเช็กฟิตเพิ่มเติม\n✅ ไม่ระบุ";
+    const text = buildSummaryBriefing(data).text;
+    expect(text).toContain("🕒 ส. 17 ต.ค. 21:00 น.");
+    expect(text).toContain("❌ Saka พัก 2 สัปดาห์");
+    expect(text).not.toContain("✅ ไม่ระบุ");
+    expect(text).not.toContain("⚠️ ไม่มีรายชื่อรอเช็กฟิตเพิ่มเติม");
+  });
+  it("excludes FPL injured, suspended and unavailable players from key-player rest while keeping doubtful players", () => {
+    const data = input();
+    data.players.push(
+      { ...data.players[0], code: 30, web_name: "Injured star", availability_status: "i", chance_of_playing: 0 },
+      { ...data.players[0], code: 31, web_name: "Suspended star", availability_status: "s", chance_of_playing: 0 },
+      { ...data.players[0], code: 32, web_name: "Loaned star", availability_status: "a", chance_of_playing: 100,
+        current_availability: { season: run.season, code: 32, status: "u", chance_of_playing_next_round: 0, news: "On loan", news_added: null, next_gw: 7, captured_at: asOf, capture_id: "c1", source: "FPL", source_sha256: "a".repeat(64), semantics: "current_reported_not_forecast" } },
+      { ...data.players[0], code: 33, web_name: "Doubtful star", availability_status: "d", chance_of_playing: 75 },
+    );
+    data.actuals.push(history(30, [10]), history(31, [9]), history(32, [8]), history(33, [7]));
+    data.rest!.players.push(
+      { ...data.rest!.players[0], code: 30, rest_days: null, rest_hours: null, last_appearance: null, midweek_appearances: 0, midweek_nominal_minutes: null, unknown_reasons: ["no_witnessed_appearance_in_window"] },
+      { ...data.rest!.players[0], code: 33 },
+    );
+    const text = buildSummaryBriefing(data).text;
+    expect(text).not.toContain("Injured star");
+    expect(text).not.toContain("Suspended star");
+    expect(text).not.toContain("Loaned star");
+    expect(text).toContain("Doubtful star");
+    expect(text).toContain("Home player");
+  });
+  it("labels no witnessed appearance in the rest window clearly instead of rest unknown", () => {
+    const data = input();
+    Object.assign(data.rest!.players[0], {
+      verdict: "unknown", rest_days: null, rest_hours: null, last_appearance: null,
+      midweek_appearances: 0, midweek_nominal_minutes: null, unknown_reasons: ["no_witnessed_appearance_in_window", "schedule_coverage_unproven"],
+    });
+    expect(buildSummaryBriefing({ ...data, language: "en" }).text).toContain("⏱️ no witnessed app in last 7d: Home player (—)");
+    expect(buildSummaryBriefing({ ...data, language: "th" }).text).toContain("⏱️ ไม่พบนัดลงเล่นใน 7 วันล่าสุด: Home player (—)");
+    data.rest!.players[0].unknown_reasons = ["schedule_coverage_unproven"];
+    expect(buildSummaryBriefing({ ...data, language: "th" }).text).toContain("⏱️ ไม่ทราบวันพัก: Home player (—)");
   });
 });
 
 it("loads context on demand, copies the complete message and switches languages", async () => {
   const data = input(), writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
-  render(<SummaryGwBriefing {...data} teams={[...data.teams]} players={[...data.players]} />);
+  render(<><LanguageToggle /><SummaryGwBriefing {...data} teams={[...data.teams]} players={[...data.players]} /></>);
   expect(loadNewsFeed).not.toHaveBeenCalled();
   expect(loadRestSummary).not.toHaveBeenCalled();
   expect(loadPlayerActuals).not.toHaveBeenCalled();
   expect(loadPlayerProvisionalActuals).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Create GW briefing" }));
-  const area = await screen.findByRole("textbox", { name: "Analysis message" });
+  fireEvent.click(screen.getByRole("button", { name: "Copy GW briefing (LINE / Facebook)" }));
+  const area = await screen.findByLabelText("Analysis message");
+  expect(area).not.toBeVisible();
   expect(area).toHaveValue(buildSummaryBriefing(data).text);
   expect((area as HTMLTextAreaElement).value).not.toContain("https://x.com/");
   fireEvent.click(screen.getByRole("button", { name: "Copy text" }));
   await screen.findByRole("button", { name: "Copied" });
   expect(writeText).toHaveBeenCalledWith(buildSummaryBriefing(data).text);
-  fireEvent.click(screen.getByRole("button", { name: "ไทย" }));
-  expect(screen.getByRole("textbox")).toHaveValue(buildSummaryBriefing({ ...data, language: "th" }).text);
+  fireEvent.click(screen.getByRole("button", { name: "TH" }));
+  expect(screen.getByLabelText("ข้อความสรุป GW")).toHaveValue(buildSummaryBriefing({ ...data, language: "th" }).text);
   expect((area as HTMLTextAreaElement).value).not.toContain("https://x.com/");
   expect((area as HTMLTextAreaElement).value).toContain("https://www.thecometfpl.com/#summary");
 });
@@ -263,14 +311,14 @@ it.each(["finalized failed", "provisional failed", "future capture", "conflictin
     players: [{ ...data.actuals[0], actuals: [{ ...data.actuals[0].actuals[0], team_code: 11 }] }],
   });
   render(<SummaryGwBriefing {...data} />);
-  fireEvent.click(screen.getByRole("button", { name: "Create GW briefing" }));
-  expect(await screen.findByRole("textbox")).toHaveValue(buildSummaryBriefing({ ...data, actuals: null }).text);
+  fireEvent.click(screen.getByRole("button", { name: "Copy GW briefing (LINE / Facebook)" }));
+  expect(await screen.findByLabelText("Analysis message")).toHaveValue(buildSummaryBriefing({ ...data, actuals: null }).text);
 });
 it("still offers score text when both context sources fail", async () => {
   vi.mocked(loadNewsFeed).mockRejectedValue(new Error("Offline")); vi.mocked(loadRestSummary).mockRejectedValue(new Error("Missing"));
   const data = input(); render(<SummaryGwBriefing {...data} teams={[...data.teams]} players={[...data.players]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Create GW briefing" }));
-  const area = await screen.findByRole("textbox");
+  fireEvent.click(screen.getByRole("button", { name: "Copy GW briefing (LINE / Facebook)" }));
+  const area = await screen.findByLabelText("Analysis message");
   expect(area).toHaveValue(buildSummaryBriefing({ ...data, news: null, rest: null }).text);
 });
 

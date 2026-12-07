@@ -8,7 +8,6 @@ import {
   LineChart,
   ListPlus,
   Newspaper,
-  FileText,
   Scale,
   ScatterChart,
   Users,
@@ -41,7 +40,6 @@ export interface PageDef {
 const PAGES: readonly PageDef[] = [
   { id: "summary", label: "Summary", labelTh: "ภาพรวม GW นี้", icon: LayoutDashboard },
   { id: "news", label: "News", labelTh: "ข่าวทีม & ตัวเจ็บ", icon: Newspaper },
-  { id: "score-prediction", label: "Score Prediction", labelTh: "คาดการณ์สกอร์รายคู่", icon: FileText },
   { id: "fixtures", label: "Fixture matrix", labelTh: "เช็กโปรแกรม & โพยประตู/%CS", icon: CalendarDays },
   { id: "team-analytics", label: "Team analytics", labelTh: "วิเคราะห์ทีมเชิงลึก", icon: Goal },
   { id: "team-stat-sdp", label: "Team stat from SDP", labelTh: "เจาะสถิติทีมเชิงลึก (SDP)", icon: Goal },
@@ -87,7 +85,7 @@ export function Sidebar({ active, onNavigate, collapsed = false, onToggleCollaps
         <CometMark className="size-8 shrink-0" />
         {!collapsed && <div className="min-w-0 flex-1">
           <div className="text-sm font-bold leading-tight">The Comet FPL</div>
-          <div className="mt-1 text-xs text-muted-foreground">{tx("Your gameweek, clearer.", "จัดทีมง่ายขึ้น ดูตัวเลขชัดขึ้น")}</div>
+          <div className="mt-1 text-xs text-muted-foreground">{tx("Your gameweek, clearer.", "จัดทีมง่าย ตัวเลขชัดขึ้น")}</div>
         </div>}
         {onToggleCollapse && <button type="button" onClick={onToggleCollapse}
           aria-label={collapsed ? tx("Expand sidebar", "ขยายแถบเมนู") : tx("Collapse sidebar", "ย่อแถบเมนู")}

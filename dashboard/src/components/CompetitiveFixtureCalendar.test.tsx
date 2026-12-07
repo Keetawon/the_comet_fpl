@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { loadCompetitiveSchedule } from "@/data/competitiveSchedule";
 import type { TeamRecord } from "@/data/types";
 import { cups, schedule } from "@/data/competitiveSchedule.fixture";
+import { BUCKET_CLASSES } from "@/lib/difficulty";
 import { CompetitiveFixtureCalendar } from "./CompetitiveFixtureCalendar";
 
 vi.mock("@/data/competitiveSchedule", () => ({loadCompetitiveSchedule: vi.fn()}));
@@ -147,6 +148,69 @@ describe("club calendar interactions", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("end date");
     await user.click(screen.getByRole("button", {name: "Reset calendar"}));
     expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(2);
+  });
+  it("colours PL fixtures by the selected opponent strength component and resets to Overall", async () => {
+    const user = userEvent.setup();
+    const arsenalFixture = {
+      ...schedule.teams[0].fixtures[0],
+      lambda_for: 0.7, lambda_against: 0.75, probability_clean_sheet: null,
+      attack_ease_index: null, defence_ease_index: null, overall_ease_index: null,
+      ease_index_formula_version: "fixture-ease-v1", stage_a_league_average_team: false,
+      official_fdr: 5,
+    };
+    const forecastTeams: TeamRecord[] = [
+      { ...teams[0], fixtures: [arsenalFixture] },
+      {
+        ...teams[0], team_code: 36, team_name: "Brighton", short_name: "BHA",
+        fixtures: [{
+          ...arsenalFixture, fixture: 39,
+          opponent_team_code: 7, opponent_short_name: "AVL",
+          lambda_for: 1.3, lambda_against: 1.25,
+        }],
+      },
+    ];
+    const current = structuredClone(schedule);
+    current.teams[0].fixtures[0].official_fdr = 2;
+    render(<CompetitiveFixtureCalendar teams={forecastTeams} schedule={current} fromGw={5} toGw={5} />);
+
+    const pl = screen.getByRole("button", { name: /Arsenal: BHA/ });
+    const cup = await screen.findByRole("button", { name: /Arsenal: CUP/ });
+    const cupClasses = cup.className;
+    expect(cup).toHaveClass("bg-blue-100");
+    expect(screen.getByRole("radio", { name: "Overall" })).toBeChecked();
+    expect(pl).toHaveClass(BUCKET_CLASSES.average);
+    await user.hover(pl);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Opponent strength: 102.0");
+
+    await user.click(screen.getByRole("radio", { name: "Attack" }));
+    expect(pl).toHaveClass(BUCKET_CLASSES["much-easier"]);
+    expect(cup.className).toBe(cupClasses);
+    expect(screen.getByText(/PL colours use opponent defence strength.*lower = weaker opponent defence/)).toBeVisible();
+    await user.hover(pl);
+    let tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent("Opponent defence strength: 80.0");
+    expect(tooltip).toHaveTextContent("Opponent strength 102 · Atk 130 / Def 80");
+
+    await user.click(screen.getByRole("radio", { name: "Defense" }));
+    expect(pl).toHaveClass(BUCKET_CLASSES["much-harder"]);
+    expect(cup.className).toBe(cupClasses);
+    expect(screen.getByText(/PL colours use opponent attack strength.*lower = weaker opponent attack/)).toBeVisible();
+    await user.hover(pl);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Opponent attack strength: 130.0");
+
+    await user.click(screen.getByRole("radio", { name: "Official FDR" }));
+    expect(screen.queryByLabelText("Calendar opponent strength view")).not.toBeInTheDocument();
+    expect(pl).toHaveClass(BUCKET_CLASSES.easier);
+    expect(cup.className).toBe(cupClasses);
+    await user.hover(pl);
+    tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent("Official FDR: 2.0");
+    expect(tooltip).not.toHaveTextContent("Opponent strength");
+
+    await user.click(screen.getByRole("button", { name: "Reset calendar" }));
+    expect(screen.getByRole("radio", { name: "Opponent strength" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Overall" })).toBeChecked();
+    expect(pl).toHaveClass(BUCKET_CLASSES.average);
   });
   it("a missing sidecar leaves PL visible and discloses unknown cup coverage", async () => {
     vi.mocked(loadCompetitiveSchedule).mockRejectedValue(new Error("HTTP 404"));

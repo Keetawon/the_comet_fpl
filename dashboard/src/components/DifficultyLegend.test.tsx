@@ -3,9 +3,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { DifficultyLegend } from "./DifficultyLegend";
-import type { ColorSource } from "@/lib/difficulty";
+import type { ColorSource, ViewMode } from "@/lib/difficulty";
 
-function Legend() {
+function Legend({ view }: { view?: ViewMode }) {
   const [source, setSource] = useState<ColorSource>("opponent");
   return (
     <DifficultyLegend
@@ -13,6 +13,7 @@ function Legend() {
       onColorSourceChange={setSource}
       easeIndexFormulaVersion="fixture-ease-v1"
       defenceScaleNote="Players defence colours use club defence ease."
+      view={view}
     />
   );
 }
@@ -65,5 +66,35 @@ describe("DifficultyLegend explanations", () => {
     await user.click(screen.getByRole("radio", { name: "Official FDR" }));
     expect(screen.getByRole("radio", { name: "Official FDR" })).toBeChecked();
     expect(screen.getByText("FDR 5 hardest")).toHaveClass("bg-red-600");
+  });
+
+  it("names the opponent component each view colours on without adding a control", async () => {
+    const user = userEvent.setup();
+    const { rerender } = render(<Legend />);
+    expect(screen.getByText("Green = weak opponent · Red = strong opponent")).toBeInTheDocument();
+
+    rerender(<Legend view="attack" />);
+    expect(screen.getByText("Green = weak opponent defence · Red = strong opponent defence")).toBeInTheDocument();
+    expect(screen.queryByText(/Green = weak opponent ·/)).not.toBeInTheDocument();
+
+    rerender(<Legend view="defense" />);
+    expect(screen.getByText("Green = weak opponent attack · Red = strong opponent attack")).toBeInTheDocument();
+
+    // the scale and the single three-way toggle are unchanged; no view control is added
+    expect(screen.getAllByRole("radio")).toHaveLength(3);
+    expect(screen.getByText("<= 85 weak opponent")).toHaveClass("bg-green-600");
+    expect(screen.getByText("> 120 strongest")).toHaveClass("bg-red-600");
+
+    // the info tooltip carries the view rule
+    await user.hover(screen.getByRole("radio", { name: "Opponent strength" }));
+    const tooltip = await screen.findByRole("tooltip");
+    expect(tooltip).toHaveTextContent("100 = average club");
+    expect(tooltip).toHaveTextContent(
+      "Under the Attack view it colours by the opponent's defence strength and under the Defense view by the opponent's attack strength",
+    );
+
+    // Club ease keeps its own direction line whatever the view
+    await user.click(screen.getByRole("radio", { name: "Club ease" }));
+    expect(screen.getByText("Green = easier · Red = harder")).toBeInTheDocument();
   });
 });

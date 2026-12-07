@@ -12,7 +12,7 @@
 // indices or the official FDR.
 
 import type { TeamFixture, TeamRecord } from "@/data/types";
-import type { DifficultyBucket } from "@/lib/difficulty";
+import type { DifficultyBucket, ViewMode } from "@/lib/difficulty";
 
 export const OPPONENT_STRENGTH_FORMULA = "opponent-strength-v1";
 export const SCHEDULE_EASE_PROXY_FORMULA = "fixture-ease-proxy-v1";
@@ -140,4 +140,35 @@ export function opponentStrengthBucket(value: number | null | undefined): Diffic
   if (value <= 105) return "average";
   if (value <= 120) return "harder";
   return "much-harder";
+}
+
+/**
+ * The component of the opponent's strength that the analytical view is evaluating.
+ *
+ *   overall -> the composite index (unchanged);
+ *   attack  -> the OPPONENT'S DEFENCE strength, i.e. what the row club must score against
+ *              (lower = weaker opponent defence = easier to score against = green);
+ *   defense -> the OPPONENT'S ATTACK strength, i.e. what the row club must keep out for a
+ *              clean sheet (lower = weaker opponent attack = easier clean sheet = green).
+ *
+ * All three share one scale and direction (~100 = league average, higher = stronger
+ * opponent = harder = red), which is exactly why `opponentStrengthBucket` applies to each
+ * of them unchanged. This only selects among components derived above at display time; it
+ * never alters a published ease index, lambda, or the official FDR.
+ */
+export function opponentStrengthForView(
+  strength: OpponentStrength | null | undefined,
+  view: ViewMode,
+): number | null {
+  if (strength == null) return null;
+  if (view === "attack") return strength.defenceStrength;
+  if (view === "defense") return strength.attackStrength;
+  return strength.index;
+}
+
+/** Display name of the component `opponentStrengthForView` selects for a view. */
+export function opponentStrengthLabel(view: ViewMode): string {
+  if (view === "attack") return "Opponent defence strength";
+  if (view === "defense") return "Opponent attack strength";
+  return "Opponent strength";
 }

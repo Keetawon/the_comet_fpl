@@ -3,8 +3,19 @@
 
 import type { PlayerHorizonIndex } from "@/lib/playerHorizons";
 import { playerHorizon } from "@/lib/playerHorizons";
-import { expectedGoalInvolvementsPer90 } from "@/lib/playerActuals";
-import type { PlayerHorizon, PlayerRecord, WindowLabel } from "@/data/types";
+import {
+  averageExpectedAssistsPer30PlusMatch,
+  averageExpectedGoalInvolvementsPer30PlusMatch,
+  averageExpectedGoalsPer30PlusMatch,
+  expectedGoalInvolvementsPer90,
+  playerActualsForFormWindow,
+} from "@/lib/playerActuals";
+import type {
+  PlayerHorizon,
+  PlayerObservedFixture,
+  PlayerRecord,
+  WindowLabel,
+} from "@/data/types";
 import { classifyPareto, type ParetoDirection } from "@/lib/pareto";
 
 export type PlayerAnalyticsView =
@@ -14,7 +25,25 @@ export type PlayerAnalyticsView =
   | "past_future";
 
 export type HaulThreshold = 6 | 10 | 15;
-export type PastMetric = "points" | "xg_per_90" | "xa_per_90" | "xgi_per_90";
+export type PastMetric =
+  | "points"
+  | "xg_per_match_30"
+  | "xa_per_match_30"
+  | "xgi_per_match_30"
+  | "xg_per_90"
+  | "xa_per_90"
+  | "xgi_per_90";
+
+export function isDerivedPastMetric(
+  metric: PastMetric,
+): metric is "xg_per_match_30" | "xa_per_match_30" | "xgi_per_match_30" | "xgi_per_90" {
+  return (
+    metric === "xg_per_match_30" ||
+    metric === "xa_per_match_30" ||
+    metric === "xgi_per_match_30" ||
+    metric === "xgi_per_90"
+  );
+}
 
 export interface PlayerAnalyticsConfig {
   runId: string;
@@ -74,6 +103,9 @@ export const PLAYER_ANALYTICS_VIEW_LABEL: Record<PlayerAnalyticsView, string> = 
 
 export const PAST_METRIC_LABEL: Record<PastMetric, string> = {
   points: "Observed points under 2026/27 rules",
+  xg_per_match_30: "Observed xG / match (≥30m)",
+  xa_per_match_30: "Observed xA / match (≥30m)",
+  xgi_per_match_30: "Observed xGI / match (≥30m)",
   xg_per_90: "Observed xG/90",
   xa_per_90: "Observed xA/90",
   xgi_per_90: "Observed xGI/90",
@@ -101,7 +133,25 @@ function observedValue(
   player: PlayerRecord,
   window: WindowLabel,
   metric: PastMetric,
+  observedActualsByKey?: ReadonlyMap<string, readonly PlayerObservedFixture[]>,
 ): number | null {
+  if (
+    metric === "xg_per_match_30" ||
+    metric === "xa_per_match_30" ||
+    metric === "xgi_per_match_30"
+  ) {
+    const actualSeason = player.form?.season ?? player.season;
+    const actuals = observedActualsByKey?.get(`${actualSeason}\u0000${player.code}`);
+    if (!actuals || actuals.length === 0) return null;
+    const windowActuals = playerActualsForFormWindow(actuals, window);
+    if (metric === "xg_per_match_30") {
+      return finiteOrNull(averageExpectedGoalsPer30PlusMatch(windowActuals));
+    }
+    if (metric === "xa_per_match_30") {
+      return finiteOrNull(averageExpectedAssistsPer30PlusMatch(windowActuals));
+    }
+    return finiteOrNull(averageExpectedGoalInvolvementsPer30PlusMatch(windowActuals));
+  }
   const form = player.form?.windows[window];
   if (form == null) return null;
   if (metric === "points") return finiteOrNull(form.points_under_rules_2026_27);
@@ -142,6 +192,7 @@ function candidate(
   player: PlayerRecord,
   horizonIndex: PlayerHorizonIndex,
   config: PlayerAnalyticsConfig,
+  observedActualsByKey?: ReadonlyMap<string, readonly PlayerObservedFixture[]>,
 ): PlayerAnalyticsCandidate {
   const horizon = playerHorizon(
     horizonIndex,
@@ -162,7 +213,7 @@ function candidate(
     x = finiteOrNull(player.selected_by_percent);
     y = finiteOrNull(horizon?.xp);
   } else {
-    x = observedValue(player, config.formWindow, config.pastMetric);
+    x = observedValue(player, config.formWindow, config.pastMetric, observedActualsByKey);
     y = finiteOrNull(horizon?.xp);
   }
   return {
@@ -245,11 +296,14 @@ export function buildPlayerAnalytics(
   players: readonly PlayerRecord[],
   horizonIndex: PlayerHorizonIndex,
   config: PlayerAnalyticsConfig,
+  observedActualsByKey?: ReadonlyMap<string, readonly PlayerObservedFixture[]>,
 ): PlayerAnalyticsResult {
   const exactPlayers = players.filter(
     (player) => player.run_id === config.runId && player.season === config.season,
   );
-  const candidates = exactPlayers.map((player) => candidate(player, horizonIndex, config));
+  const candidates = exactPlayers.map((player) =>
+    candidate(player, horizonIndex, config, observedActualsByKey),
+  );
   let plotted: PlayerAnalyticsRow[];
   let omitted: PlayerAnalyticsCandidate[];
   const selectedAxes = axes(config);
@@ -307,5 +361,13 @@ export function formatPlayerAnalyticsValue(
   if (axis === "x" && config.view === "value") return `£${value.toFixed(1)}m`;
   if (axis === "x" && config.view === "differential") return `${value.toFixed(1)}%`;
   if (axis === "y") return value.toFixed(6);
+  if (
+    config.view === "past_future" &&
+    (config.pastMetric === "xg_per_match_30" ||
+      config.pastMetric === "xa_per_match_30" ||
+      config.pastMetric === "xgi_per_match_30")
+  ) {
+    return value.toFixed(2);
+  }
   return String(value);
 }

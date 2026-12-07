@@ -5,6 +5,31 @@ import { useCallback, useSyncExternalStore } from "react";
 
 export type AppLanguage = "en" | "th";
 
+const bangkokTime = new Intl.DateTimeFormat("th-TH", {
+  timeZone: "Asia/Bangkok",
+  weekday: "narrow",
+  day: "numeric",
+  month: "short",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+export function formatDisplayDateTime(
+  iso: string | null | undefined,
+  lang: AppLanguage,
+  { includeWeekday = false }: { includeWeekday?: boolean } = {},
+): string {
+  // An instant requires an explicit offset so output never depends on the device timezone.
+  if (!iso || !/T.*(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso)) return "—";
+  const date = new Date(iso);
+  if (!Number.isFinite(date.getTime())) return "—";
+  if (lang === "en") return `${date.toISOString().slice(0, 16).replace("T", " ")} UTC`;
+  const parts = Object.fromEntries(bangkokTime.formatToParts(date).map(({ type, value }) => [type, value]));
+  const weekday = includeWeekday ? `${parts.weekday}. ` : "";
+  return `${weekday}${parts.day} ${parts.month} ${parts.hour}:${parts.minute} น.`;
+}
+
 export const LANGUAGE_STORAGE_KEY = "comet:lang";
 
 const listeners = new Set<() => void>();

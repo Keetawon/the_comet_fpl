@@ -1,5 +1,7 @@
 // Player chip semantics: the headline is the fixture xP; the colour follows the view's CLUB
 // metric (or official FDR when that source is selected); NULL in either stays neutral.
+// Under the opponent source the caller passes the view's opponent component and the tooltip
+// names exactly that component.
 
 import { describe, expect, it } from "vitest";
 import type { PlayerFixture } from "@/data/types";
@@ -76,5 +78,56 @@ describe("playerChipMetric", () => {
     expect(playerChipBucket(fixture({ expected_points: null }), "overall", "ease")).toBe(
       "much-easier",
     );
+  });
+});
+
+describe("player chips under the opponent source", () => {
+  // Asymmetric opponent: strong attack (130), weak defence (80), composite ~league average (102).
+  const component = { overall: 102, attack: 80, defense: 130 } as const;
+
+  it("keeps the xP headline while the tooltip names the view's opponent component", () => {
+    const f = fixture({});
+    const overall = playerChipMetric(f, "overall", "opponent", component.overall);
+    expect(overall.value).toBe(7.4);
+    expect(overall.display).toBe("7.4");
+    expect(overall.title).toMatch(/^colour source opponent strength 102; xP 7\.40/);
+    expect(overall.title).toContain("FDR 2");
+    // no trailing generic label that would contradict the named component
+    expect(overall.title).not.toMatch(/opp strength/);
+
+    const attack = playerChipMetric(f, "attack", "opponent", component.attack);
+    expect(attack.display).toBe("7.4");
+    expect(attack.title).toMatch(/^colour source opponent defence strength 80; xP 7\.40/);
+
+    const defense = playerChipMetric(f, "defense", "opponent", component.defense);
+    expect(defense.display).toBe("7.4");
+    expect(defense.title).toMatch(/^colour source opponent attack strength 130; xP 7\.40/);
+  });
+
+  it("colours on the view's component with the same reversed thresholds as the team chips", () => {
+    const f = fixture({});
+    expect(playerChipBucket(f, "overall", "opponent", component.overall)).toBe("average");
+    // a weak opponent defence is a good fixture for the player's attack -> green
+    expect(playerChipBucket(f, "attack", "opponent", component.attack)).toBe("much-easier");
+    // a strong opponent attack is a bad fixture for clean-sheet points -> red
+    expect(playerChipBucket(f, "defense", "opponent", component.defense)).toBe("much-harder");
+  });
+
+  it("names the opponent primitive by its component under the other sources too", () => {
+    const ease = playerChipMetric(fixture({}), "attack", "ease", component.attack).title;
+    expect(ease).toMatch(/, opponent defence strength 80$/);
+    const fdr = playerChipMetric(fixture({ team_official_fdr: 5 }), "defense", "fdr", component.defense);
+    expect(fdr.display).toBe("FDR 5");
+    expect(fdr.title).toContain(", opponent attack strength 130");
+    expect(fdr.title).not.toMatch(/colour source/);
+  });
+
+  it("reports an unmeasured opponent component as unavailable, never as the composite", () => {
+    const omitted = playerChipMetric(fixture({}), "attack", "ease").title;
+    expect(omitted).not.toMatch(/strength/);
+    const unmeasured = playerChipMetric(fixture({}), "attack", "opponent").title;
+    expect(unmeasured).toMatch(/^colour source opponent defence strength –; xP 7\.40/);
+    expect(playerChipBucket(fixture({}), "attack", "opponent")).toBeNull();
+    expect(playerChipBucket(fixture({}), "defense", "opponent", null)).toBeNull();
   });
 });

@@ -14,13 +14,13 @@ it.each([
 ])("shows updates immediately, including outside the old window at %s", time => {
   vi.useFakeTimers(); vi.setSystemTime(new Date(time));
   render(<NewsRoundup feed={feed} language="en" />);
-  expect(screen.getByText(/Read the reviewed roundup/)).toBeTruthy();
+  expect(screen.getByText(/Show full roundup text/)).toBeTruthy();
   expect(screen.queryByText(/Opens five hours/)).toBeNull();
 });
 it("labels stale editions without hiding updates or claiming conference completion", () => {
   vi.useFakeTimers(); vi.setSystemTime(new Date("2026-10-10T05:00:00Z"));
   render(<NewsRoundup feed={{ ...feed, generated_at: "2026-10-08T18:00:00Z" }} language="en" />);
-  expect(screen.getByText(/Read the reviewed roundup/)).toBeTruthy();
+  expect(screen.getByText(/Show full roundup text/)).toBeTruthy();
   expect(screen.getByText(/over 24 hours old/)).toBeTruthy();
   expect(screen.getByText(/does not establish/)).toBeTruthy();
 });
@@ -28,10 +28,10 @@ it("shows updates without a deadline schedule, in both languages", () => {
   const legacy: PublicNewsFeed = { ...feed, schema_version: 1 };
   delete legacy.roundup;
   const { rerender } = render(<NewsRoundup feed={legacy} language="en" />);
-  expect(screen.getByText(/Read the reviewed roundup/)).toBeTruthy();
+  expect(screen.getByText(/Show full roundup text/)).toBeTruthy();
   rerender(<NewsRoundup feed={legacy} language="th" />);
-  expect(screen.getByText("แสดงข่าวทันทีที่ตรวจและเผยแพร่แล้ว")).toBeTruthy();
-  expect(screen.getByText(/อ่านสรุปข่าวที่ตรวจแล้ว/)).toBeTruthy();
+  expect(screen.getByText("10 ต.ค. 01:00 น.")).toBeVisible();
+  expect(screen.getByText("กางอ่านข้อความทั้งหมด")).toBeVisible();
 });
 
 it("copies all sorted summaries with one website link and no repeated source metadata, with manual fallback", async () => {
@@ -48,6 +48,13 @@ it("copies all sorted summaries with one website link and no repeated source met
   const writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
   const { rerender } = render(<NewsRoundup feed={edition} language="en" />);
+  const disclosure = screen.getByText("Show full roundup text");
+  expect(disclosure.closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(screen.getByRole("button", { name: "Copy all teams" }));
+  await screen.findByText("All-team roundup copied.");
+  expect(disclosure.closest("details")).not.toHaveAttribute("open");
+  fireEvent.click(disclosure);
+  expect(disclosure.closest("details")).toHaveAttribute("open");
   const box = screen.getByRole("textbox", { name: "All-team roundup text" }) as HTMLTextAreaElement;
   const text = box.value;
   expect(box).toHaveAttribute("readonly");
@@ -59,12 +66,13 @@ it("copies all sorted summaries with one website link and no repeated source met
   expect(text).not.toContain("Reported:");
   expect(text.match(/https:\/\//g)).toHaveLength(1);
   expect(text).toContain("THE COMET FPL\nhttps://www.thecometfpl.com/#news?lang=en");
-  fireEvent.click(screen.getByRole("button", { name: "Copy all teams" }));
-  await screen.findByText("All-team roundup copied.");
   expect(writeText).toHaveBeenCalledWith(text);
+  fireEvent.click(disclosure);
   writeText.mockRejectedValueOnce(new Error("Clipboard denied"));
   fireEvent.click(screen.getByRole("button", { name: "Copy all teams" }));
   await screen.findByText("All text selected. Use your device’s copy command.");
+  expect(disclosure.closest("details")).toHaveAttribute("open");
+  expect(box).toHaveFocus();
   expect(box.selectionStart).toBe(0); expect(box.selectionEnd).toBe(text.length);
   rerender(<NewsRoundup feed={edition} language="th" />);
   const translated = screen.getByRole("textbox", { name: "ข้อความสรุปข่าวทุกทีม" }) as HTMLTextAreaElement;
@@ -99,6 +107,7 @@ it("includes only the newest primary report for a club even if its fallback is n
   const unscoped = { ...primary, id: "4".repeat(64), team_code: null, team_name: null,
     summary: { en: "Unscoped update.", th: null } };
   render(<NewsRoundup feed={{ ...feed, stories: [fallback, older, primary, unscoped] }} language="en" />);
+  fireEvent.click(screen.getByText("Show full roundup text"));
   const body = (screen.getByRole("textbox", { name: "All-team roundup text" }) as HTMLTextAreaElement).value;
   expect(body).toContain("BOURNEMOUTH\nManager update.");
   expect(body.match(/BOURNEMOUTH/g)).toHaveLength(1);
