@@ -53,6 +53,7 @@ import {
   insightFact,
   publishedInsightProvenance,
 } from "@/lib/insights";
+import { useLanguage } from "@/lib/i18n";
 import {
   SCHEDULE_EASE_PROXY_FORMULA,
   buildOpponentStrength,
@@ -494,6 +495,7 @@ export function TeamProjectionsMatrix({
   manifest,
   activeRunMeta,
 }: TeamProjectionsMatrixProps) {
+  const { tx } = useLanguage();
   const [horizon, setHorizon] = useState<ProjectionHorizon>(5);
   const [venue, setVenue] = useState<ProjectionVenue>("all");
 
@@ -738,7 +740,10 @@ export function TeamProjectionsMatrix({
     insightFact(
       "coverage.projection_rows",
       "coverage",
-      `${modelledPairs.length} modelled team-fixture projections and ${proxyLegCount} later-schedule display-proxy legs are visible across GW${gwFrom}–GW${gwTo}.`,
+      tx(
+        `${modelledPairs.length} modelled team-fixture projections and ${proxyLegCount} later-schedule display-proxy legs are visible across GW${gwFrom}–GW${gwTo}.`,
+        `มีตัวเลขจากโมเดลโดยตรง ${modelledPairs.length} นัด${proxyLegCount > 0 ? ` และค่าประมาณการโปรแกรมระยะยาวอีก ${proxyLegCount} นัด` : ""} ในช่วง GW${gwFrom}–GW${gwTo}`,
+      ),
       ["fixture_matrix.json"],
     ),
     ...(topGoalsClub && topGoalsClub.summary.totalGoals != null
@@ -746,7 +751,10 @@ export function TeamProjectionsMatrix({
           insightFact(
             "rank.highest_total_goals",
             "rank",
-            `${topGoalsClub.team.team_name} leads projected goals across GW${gwFrom}–GW${gwTo} at ${topGoalsClub.summary.totalGoals.toFixed(2)} (${fmt(topGoalsClub.summary.avgGoals, 2)}/match).`,
+            tx(
+              `${topGoalsClub.team.team_name} leads projected goals across GW${gwFrom}–GW${gwTo} at ${topGoalsClub.summary.totalGoals.toFixed(2)} (${fmt(topGoalsClub.summary.avgGoals, 2)}/match).`,
+              `${topGoalsClub.team.team_name} นำโด่งเรื่องคาดการณ์ประตูรวมช่วง GW${gwFrom}–GW${gwTo} ที่ ${topGoalsClub.summary.totalGoals.toFixed(2)} ประตู (เฉลี่ย ${fmt(topGoalsClub.summary.avgGoals, 2)} ลูก/นัด)`,
+            ),
             ["fixture_matrix.json"],
           ),
         ]
@@ -756,7 +764,10 @@ export function TeamProjectionsMatrix({
           insightFact(
             "rank.highest_expected_cs",
             "rank",
-            `${topCsClub.team.team_name} leads expected clean sheets across GW${gwFrom}–GW${gwTo} at ${topCsClub.summary.totalCleanSheets.toFixed(2)} (${Math.round(topCsClub.summary.avgCleanSheetPct ?? 0)}% avg).`,
+            tx(
+              `${topCsClub.team.team_name} leads expected clean sheets across GW${gwFrom}–GW${gwTo} at ${topCsClub.summary.totalCleanSheets.toFixed(2)} (${Math.round(topCsClub.summary.avgCleanSheetPct ?? 0)}% avg).`,
+              `${topCsClub.team.team_name} เต็งหนึ่งเรื่องโอกาสคลีนชีตรวมช่วง GW${gwFrom}–GW${gwTo} ที่ ${topCsClub.summary.totalCleanSheets.toFixed(2)} นัด (เฉลี่ย ${Math.round(topCsClub.summary.avgCleanSheetPct ?? 0)}% ต่อนัด)`,
+            ),
             ["fixture_matrix.json"],
           ),
         ]
@@ -766,7 +777,10 @@ export function TeamProjectionsMatrix({
           insightFact(
             "rank.highest_single_fixture_goals",
             "rank",
-            `${singleBestGoalFixture.team.team_name} vs ${singleBestGoalFixture.fixture.opponent_short_name} (GW${singleBestGoalFixture.fixture.gw}) has the highest directly published single-fixture projected goals at ${singleBestGoalFixture.fixture.lambda_for.toFixed(2)}.`,
+            tx(
+              `${singleBestGoalFixture.team.team_name} vs ${singleBestGoalFixture.fixture.opponent_short_name} (GW${singleBestGoalFixture.fixture.gw}) has the highest directly published single-fixture projected goals at ${singleBestGoalFixture.fixture.lambda_for.toFixed(2)}.`,
+              `คู่ที่โมเดลมองว่ามีลุ้นยิงกระจายสุดในนัดเดียวคือ ${singleBestGoalFixture.team.team_name} เจอ ${singleBestGoalFixture.fixture.opponent_short_name} (GW${singleBestGoalFixture.fixture.gw}) ที่ ${singleBestGoalFixture.fixture.lambda_for.toFixed(2)} ประตู`,
+            ),
             ["fixture_matrix.json"],
           ),
         ]
@@ -774,9 +788,18 @@ export function TeamProjectionsMatrix({
   ];
 
   const insightCaveats = [
-    `Within GW${runBounds.from}–GW${runBounds.to}, projected goals (λ for) and clean-sheet probabilities (%CS) come directly from the selected immutable forecast vintage.`,
-    `Beyond GW${runBounds.to}, official schedule cards use the selected-vintage display proxy (${SCHEDULE_EASE_PROXY_FORMULA}) composed from GW${runBounds.from}–GW${runBounds.to} club attack and defence lambdas.`,
-    "2-club rotation totals pick the higher clean-sheet club in each gameweek as a planning aid and do not alter underlying probabilities.",
+    tx(
+      `Within GW${runBounds.from}–GW${runBounds.to}, projected goals (λ for) and clean-sheet probabilities (%CS) come directly from the selected immutable forecast vintage.`,
+      `ช่วง GW${runBounds.from}–GW${runBounds.to} ดึงตัวเลขคาดการณ์ประตูและ %CS จากโมเดลโดยตรง`,
+    ),
+    tx(
+      `Beyond GW${runBounds.to}, official schedule cards use the selected-vintage display proxy (${SCHEDULE_EASE_PROXY_FORMULA}) composed from GW${runBounds.from}–GW${runBounds.to} club attack and defence lambdas.`,
+      `นัดที่เกิน GW${runBounds.to} ขึ้นไป ใช้ค่าประมาณการความคมเกมรุก/ความเหนียวเกมรับของทีมมาช่วยลงสีให้เห็นแนวโน้มล่วงหน้า`,
+    ),
+    tx(
+      "2-club rotation totals pick the higher clean-sheet club in each gameweek as a planning aid and do not alter underlying probabilities.",
+      "โหมดจับคู่สลับ 2 ทีม จะเลือกทีมที่ %CS สูงกว่าในแต่ละ GW มาบวกรวมกันเพื่อช่วยวางแผนสลับโกล/กองหลังงบประหยัด",
+    ),
   ];
 
   const multiTeamInsightUnavailableReason =
@@ -796,9 +819,9 @@ export function TeamProjectionsMatrix({
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <MultiSelectFilter
-              label="Team"
+              label={tx("Team", "ทีม")}
               ariaLabel="Team filter"
-              allLabel="All teams"
+              allLabel={tx("All teams", "ทุกทีม")}
               options={teamOptions}
               selected={selectedTeamCodes}
               onChange={(codes) => {
@@ -807,13 +830,13 @@ export function TeamProjectionsMatrix({
                 setCsExpanded(new Set());
               }}
               searchable
-              searchLabel="Search teams"
-              emptyLabel="No teams match that search"
+              searchLabel={tx("Search teams", "พิมพ์ค้นหาทีม")}
+              emptyLabel={tx("No teams match that search", "ไม่เจอทีมที่ค้นหา")}
               className="text-sm text-muted-foreground"
             />
 
             <div className="flex items-center gap-1.5 text-muted-foreground">
-              <span className="text-xs font-medium">Venue</span>
+              <span className="text-xs font-medium">{tx("Venue", "สนาม")}</span>
               <ToggleGroup
                 type="single"
                 size="sm"
@@ -824,14 +847,14 @@ export function TeamProjectionsMatrix({
                 }}
                 aria-label="Projection venue"
               >
-                <ToggleGroupItem value="all">All</ToggleGroupItem>
-                <ToggleGroupItem value="home">Home</ToggleGroupItem>
-                <ToggleGroupItem value="away">Away</ToggleGroupItem>
+                <ToggleGroupItem value="all">{tx("All", "ทั้งหมด")}</ToggleGroupItem>
+                <ToggleGroupItem value="home">{tx("Home", "เหย้า")}</ToggleGroupItem>
+                <ToggleGroupItem value="away">{tx("Away", "เยือน")}</ToggleGroupItem>
               </ToggleGroup>
             </div>
 
             <div className="flex items-center gap-1.5 text-muted-foreground">
-              <span className="text-xs font-medium">Horizon</span>
+              <span className="text-xs font-medium">{tx("Horizon", "ดูล่วงหน้า")}</span>
               <ToggleGroup
                 type="single"
                 size="sm"
@@ -851,7 +874,7 @@ export function TeamProjectionsMatrix({
             </div>
 
             <div className="flex items-center gap-1.5 text-muted-foreground">
-              <span className="text-xs font-medium">Form</span>
+              <span className="text-xs font-medium">{tx("Form", "ฟอร์ม")}</span>
               <Select
                 value={formWindow}
                 onValueChange={(v) => onFormWindowChange(v as WindowLabel)}
@@ -871,7 +894,7 @@ export function TeamProjectionsMatrix({
 
             {actualSeasonOptions.length > 0 && (
               <div className="flex items-center gap-1.5 text-muted-foreground">
-                <span className="text-xs font-medium">Actual scope</span>
+                <span className="text-xs font-medium">{tx("Actual scope", "ผลแข่งย้อนหลัง")}</span>
                 <Select value={actualScope} onValueChange={onActualScopeChange}>
                   <SelectTrigger size="sm" className="w-32" aria-label="Actual scope">
                     <SelectValue />
@@ -919,16 +942,16 @@ export function TeamProjectionsMatrix({
                 onSelectedTeamCodesChange([]);
               }}
             >
-              <RotateCcw className="size-3.5" /> Reset
+              <RotateCcw className="size-3.5" /> {tx("Reset", "รีเซ็ต")}
             </Button>
           </div>
         </div>
         {hasProxyGws && (
           <p className="text-xs text-muted-foreground">
-            GW{runBounds.to + 1}–GW{gwTo} use the selected-vintage display proxy (
-            <code>{SCHEDULE_EASE_PROXY_FORMULA}</code>) derived from GW{runBounds.from}–GW
-            {runBounds.to} club attack/defence lambdas so long-range fixture swings colour
-            consistently. Hover any card for exact provenance.
+            {tx(
+              `GW${runBounds.to + 1}–GW${gwTo} use the selected-vintage display proxy (${SCHEDULE_EASE_PROXY_FORMULA}) derived from GW${runBounds.from}–GW${runBounds.to} club attack/defence lambdas so long-range fixture swings colour consistently. Hover any card for exact provenance.`,
+              `สำหรับนัดไกลตั้งแต่ GW${runBounds.to + 1}–GW${gwTo} ระบบคำนวณค่าประมาณการจากความคมเกมรุก/ความเหนียวเกมรับของแต่ละทีมในช่วง GW${runBounds.from}–GW${runBounds.to} มาลงสีให้เห็นจังหวะเปลี่ยนโปรแกรมล่วงหน้าชัดๆ`,
+            )}
           </p>
         )}
       </div>
@@ -937,8 +960,11 @@ export function TeamProjectionsMatrix({
           TABLE 1: GOAL PROJECTION (Attack — Deep Blue = High, Grey = Low)
          ======================================================================== */}
       <DecisionTableFullscreen
-        label="Goal projection table"
-        captureContext={`${activeRunMeta.season} · Goal Projection · GW${gwFrom}–GW${gwTo} · Forecast as of ${activeRunMeta.as_of ?? "unavailable"}.`}
+        label={tx("Goal projection table", "โพยคาดการณ์ประตูเกมรุก (Goal Projection)")}
+        captureContext={tx(
+          `${activeRunMeta.season} · Goal Projection · GW${gwFrom}–GW${gwTo} · Forecast as of ${activeRunMeta.as_of ?? "unavailable"}.`,
+          `${activeRunMeta.season} · โพยคาดการณ์ประตูรายนัด (ฟ้าเข้ม = ลุ้นยิงกระจาย) · ช่วง GW${gwFrom}–GW${gwTo} · โมเดลคำนวณเมื่อ ${activeRunMeta.as_of ?? "ไม่ระบุเวลา"}`,
+        )}
       >
         {({ isFullscreen }) => (
           <div
@@ -950,9 +976,12 @@ export function TeamProjectionsMatrix({
           >
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-1.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-semibold whitespace-nowrap">Goal Projection</h2>
+                <h2 className="text-sm font-semibold whitespace-nowrap">{tx("Goal Projection", "คาดการณ์ประตู (Goal Projection)")}</h2>
                 <span className="text-muted-foreground whitespace-nowrap">
-                  GW{gwFrom}–GW{gwTo} · High = Deep Blue, Low = Grey
+                  {tx(
+                    `GW${gwFrom}–GW${gwTo} · High = Deep Blue, Low = Grey`,
+                    `GW${gwFrom}–GW${gwTo} · ฟ้าเข้ม = มีลุ้นยิงเยอะ, เทา = งานตึงมือ`,
+                  )}
                 </span>
                 <span
                   className="flex flex-wrap items-center gap-1"
@@ -1179,12 +1208,12 @@ export function TeamProjectionsMatrix({
               />
               <span>{rotationSummary.teamB.team_name}</span>
               <span className="font-normal text-muted-foreground">
-                · Best-of-pair GK/DEF rotation
+                · {tx("Best-of-pair GK/DEF rotation", "จับคู่สลับโกล/กองหลัง (เลือกทีมที่โอกาสดีกว่าในแต่ละวีค)")}
               </span>
             </div>
             <div className="flex items-center gap-3 font-semibold tabular-nums">
               <span>
-                Combined best:{" "}
+                {tx("Combined best:", "รวมเมื่อสลับลง:")}{" "}
                 {rotationSummary.result.totalBestCs != null
                   ? `${rotationSummary.result.totalBestCs.toFixed(2)} Exp. CS`
                   : "–"}{" "}
@@ -1199,7 +1228,7 @@ export function TeamProjectionsMatrix({
                 className="h-6 px-2 text-xs"
                 onClick={() => setPairCodes([])}
               >
-                Clear pair
+                {tx("Clear pair", "ล้างคู่ที่เลือก")}
               </Button>
             </div>
           </div>
@@ -1254,8 +1283,11 @@ export function TeamProjectionsMatrix({
           TABLE 2: CLEAN SHEET (%CS) (Defense — Green = High, Red = Low)
          ======================================================================== */}
       <DecisionTableFullscreen
-        label="Clean sheet % table"
-        captureContext={`${activeRunMeta.season} · Clean Sheet % · GW${gwFrom}–GW${gwTo} · Forecast as of ${activeRunMeta.as_of ?? "unavailable"}.`}
+        label={tx("Clean sheet % table", "โพยโอกาสคลีนชีตเกมรับ (%CS)")}
+        captureContext={tx(
+          `${activeRunMeta.season} · Clean Sheet % · GW${gwFrom}–GW${gwTo} · Forecast as of ${activeRunMeta.as_of ?? "unavailable"}.`,
+          `${activeRunMeta.season} · โพยโอกาสคลีนชีต (%CS) รายนัด (เขียว = ลุ้นคลีนชีตอุ่นใจ) · ช่วง GW${gwFrom}–GW${gwTo} · โมเดลคำนวณเมื่อ ${activeRunMeta.as_of ?? "ไม่ระบุเวลา"}`,
+        )}
       >
         {({ isFullscreen }) => (
           <div
@@ -1267,9 +1299,12 @@ export function TeamProjectionsMatrix({
           >
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-1.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-semibold whitespace-nowrap">Clean Sheet (%CS)</h2>
+                <h2 className="text-sm font-semibold whitespace-nowrap">{tx("Clean Sheet (%CS)", "โอกาสคลีนชีต (%CS)")}</h2>
                 <span className="text-muted-foreground whitespace-nowrap">
-                  GW{gwFrom}–GW{gwTo} · High = Green, Low = Red · Tick 2 clubs for rotation
+                  {tx(
+                    `GW${gwFrom}–GW${gwTo} · High = Green, Low = Red · Tick 2 clubs for rotation`,
+                    `GW${gwFrom}–GW${gwTo} · เขียว = ลุ้นคลีนชีตสูง, แดง = เสี่ยงโดนเจาะ · ติ๊ก 2 ทีมเพื่อลองจับคู่สลับโกล/หลังได้`,
+                  )}
                 </span>
                 <span
                   className="flex flex-wrap items-center gap-1"

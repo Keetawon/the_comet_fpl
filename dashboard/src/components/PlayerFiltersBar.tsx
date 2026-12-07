@@ -15,6 +15,7 @@ import {
 import type { PlayerRecord, WindowLabel } from "@/data/types";
 import { WINDOW_LABELS } from "@/data/types";
 import { AVAILABILITY_LABEL, currentAvailability } from "@/lib/availability";
+import { useLanguage } from "@/lib/i18n";
 import { playerPrice, type PlayerPriceSource } from "@/lib/playerPrice";
 
 export interface PlayerFilters {
@@ -109,10 +110,32 @@ export function PlayerFiltersBar({
   minutesFilterKind = "forecast_last_five",
   multiSelect,
 }: PlayerFiltersBarProps) {
+  const { tx } = useLanguage();
   const set = (patch: Partial<PlayerFilters>) => onChange({ ...filters, ...patch });
   const setMulti = (patch: Partial<PlayerMultiFilters>) => {
     if (multiSelect) multiSelect.onChange({ ...multiSelect.filters, ...patch });
   };
+  const availabilityOptions = useMemo(
+    () =>
+      AVAILABILITY_OPTIONS.map((opt) => ({
+        ...opt,
+        label:
+          opt.value === "a"
+            ? tx(opt.label, "พร้อมลงสนาม")
+            : opt.value === "d"
+              ? tx(opt.label, "ต้องเช็กฟิต")
+              : opt.value === "i"
+                ? tx(opt.label, "บาดเจ็บ")
+                : opt.value === "s"
+                  ? tx(opt.label, "ติดโทษแบน")
+                  : opt.value === "u"
+                    ? tx(opt.label, "ไม่พร้อมลง / ย้ายออก")
+                    : opt.value === "n"
+                      ? tx(opt.label, "ไม่ได้อยู่ในทีม")
+                      : tx(opt.label, "ไม่ระบุสถานะ"),
+      })),
+    [tx],
+  );
   const playerOptions = useMemo(
     () =>
       multiSelect == null
@@ -134,46 +157,46 @@ export function PlayerFiltersBar({
       {multiSelect ? (
         <>
           <MultiSelectFilter
-            label="Player"
+            label={tx("Player", "นักเตะ")}
             ariaLabel="Player name filter"
-            allLabel="All players"
+            allLabel={tx("All players", "ทุกคน")}
             options={playerOptions}
             selected={multiSelect.filters.playerCodes}
             onChange={(playerCodes) => setMulti({ playerCodes })}
             searchable
-            searchLabel="Search player names"
-            emptyLabel="No players match that search"
+            searchLabel={tx("Search player names", "พิมพ์ชื่อนักเตะ")}
+            emptyLabel={tx("No players match that search", "ไม่เจอนักเตะชื่อนี้")}
           />
           <MultiSelectFilter
-            label="Position"
+            label={tx("Position", "ตำแหน่ง")}
             ariaLabel="Position filter"
-            allLabel="All positions"
+            allLabel={tx("All positions", "ทุกตำแหน่ง")}
             options={POSITIONS.map((position) => ({ value: position, label: position }))}
             selected={multiSelect.filters.positions}
             onChange={(positions) => setMulti({ positions })}
           />
           <MultiSelectFilter
-            label="Team"
+            label={tx("Team", "ทีม")}
             ariaLabel="Team filter"
-            allLabel="All teams"
+            allLabel={tx("All teams", "ทุกทีม")}
             options={teams.map(([code, short]) => ({ value: code, label: short }))}
             selected={multiSelect.filters.teamCodes}
             onChange={(teamCodes) => setMulti({ teamCodes })}
             searchable
-            searchLabel="Search teams"
-            emptyLabel="No teams match that search"
+            searchLabel={tx("Search teams", "พิมพ์ชื่อทีม")}
+            emptyLabel={tx("No teams match that search", "ไม่เจอทีมที่ค้นหา")}
           />
         </>
       ) : (
         <>
           <div className="flex items-center gap-2">
-            <span>Position</span>
+            <span>{tx("Position", "ตำแหน่ง")}</span>
             <Select value={filters.position} onValueChange={(value) => set({ position: value })}>
               <SelectTrigger size="sm" className="w-24" aria-label="Position filter">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="all">{tx("All", "ทั้งหมด")}</SelectItem>
                 {POSITIONS.map((p) => (
                   <SelectItem key={p} value={p}>
                     {p}
@@ -183,13 +206,13 @@ export function PlayerFiltersBar({
             </Select>
           </div>
           <div className="flex items-center gap-2">
-            <span>Team</span>
+            <span>{tx("Team", "ทีม")}</span>
             <Select value={filters.teamCode} onValueChange={(value) => set({ teamCode: value })}>
               <SelectTrigger size="sm" className="w-28" aria-label="Team filter">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All</SelectItem>
+                <SelectItem value="all">{tx("All", "ทุกทีม")}</SelectItem>
                 {teams.map(([code, short]) => (
                   <SelectItem key={code} value={String(code)}>
                     {short}
@@ -201,15 +224,15 @@ export function PlayerFiltersBar({
         </>
       )}
       <div className="flex items-center gap-1">
-        <span title={priceSource === "current" ? "Latest captured FPL purchase price" : "Price recorded with the selected forecast"}>
-          {priceSource === "current" ? "Price now £m" : "Forecast price £m"}
+        <span title={priceSource === "current" ? tx("Latest captured FPL purchase price", "ราคาล่าสุดในเกม FPL") : tx("Price recorded with the selected forecast", "ราคาตอนที่รันโมเดลรอบนี้")}>
+          {priceSource === "current" ? tx("Price now £m", "ราคา £m") : tx("Forecast price £m", "ราคาโมเดล £m")}
         </span>
         <Input
           type="number"
           inputMode="decimal"
           min={0}
           step={0.5}
-          placeholder="min"
+          placeholder={tx("min", "ต่ำสุด")}
           aria-label="Minimum price in millions"
           className="h-8 w-20"
           value={filters.minPrice}
@@ -221,7 +244,7 @@ export function PlayerFiltersBar({
           inputMode="decimal"
           min={0}
           step={0.5}
-          placeholder="max"
+          placeholder={tx("max", "สูงสุด")}
           aria-label="Maximum price in millions"
           className="h-8 w-20"
           value={filters.maxPrice}
@@ -232,18 +255,18 @@ export function PlayerFiltersBar({
         <span
           title={
             minutesFilterKind === "selected_actual_per_game"
-              ? "Observed minutes divided by games played in the selected Actual range; zero-minute DNPs are excluded"
+              ? tx("Observed minutes divided by games played in the selected Actual range; zero-minute DNPs are excluded", "นาทีเฉลี่ยต่อนัดที่ลงเล่นจริงในช่วงที่เลือก (ไม่นับนัดที่นั่งสำรองไม่ได้ลง)")
               : undefined
           }
         >
-          {minutesFilterKind === "selected_actual_per_game" ? "Min min/g" : "Min avg min (L5)"}
+          {minutesFilterKind === "selected_actual_per_game" ? tx("Min min/g", "นาที/นัด ขั้นต่ำ") : tx("Min avg min (L5)", "นาทีเฉลี่ย 5 นัดขั้นต่ำ")}
         </span>
         <Input
           type="number"
           inputMode="numeric"
           min={0}
           step={10}
-          placeholder="any"
+          placeholder={tx("any", "ไม่จำกัด")}
           aria-label={
             minutesFilterKind === "selected_actual_per_game"
               ? "Minimum observed minutes per game played in selected Actual range"
@@ -254,12 +277,12 @@ export function PlayerFiltersBar({
           onChange={(e) => set({ minMinutes: e.target.value })}
         />
       </div>
-      <div title="Select one or more latest FPL statuses. Status and reported chance are separate; unreported status stays unknown. This only filters displayed rows.">
+      <div title={tx("Select one or more latest FPL statuses. Status and reported chance are separate; unreported status stays unknown. This only filters displayed rows.", "กรองตามสถานะความพร้อมล่าสุดจาก FPL")}>
         <MultiSelectFilter
-          label="Avail"
+          label={tx("Avail", "ความฟิต")}
           ariaLabel="Availability filter"
-          allLabel="All statuses"
-          options={AVAILABILITY_OPTIONS}
+          allLabel={tx("All statuses", "ทุกสถานะ")}
+          options={availabilityOptions}
           selected={filters.availabilityStatuses}
           onChange={(availabilityStatuses) => set({
             availabilityStatuses,
@@ -269,7 +292,7 @@ export function PlayerFiltersBar({
       </div>
       <label
         className="flex cursor-pointer items-center gap-2"
-        title="Hide only current FPL status u (unavailable), such as players who left the league. Injured, doubtful, suspended and unknown statuses remain visible. Uses the latest published FPL report; does not change xP or squad decisions."
+        title={tx("Hide only current FPL status u (unavailable), such as players who left the league. Injured, doubtful, suspended and unknown statuses remain visible. Uses the latest published FPL report; does not change xP or squad decisions.", "ซ่อนเฉพาะคนที่ย้ายออกจากลีกหรือโดนปล่อยยืม (สถานะ u) ส่วนตัวเจ็บหรือติดโทษแบนยังโชว์ให้เห็นตามปกติ")}
       >
         <input
           type="checkbox"
@@ -282,11 +305,11 @@ export function PlayerFiltersBar({
               : filters.availabilityStatuses,
           })}
         />
-        Hide unavailable
+        {tx("Hide unavailable", "ซ่อนตัวย้ายออก")}
       </label>
       {showFormWindow && (
         <div className="flex items-center gap-2">
-          <span>Past form window</span>
+          <span>{tx("Past form window", "ช่วงฟอร์ม")}</span>
           <Select
             value={filters.formWindow}
             onValueChange={(value) => set({ formWindow: value as WindowLabel })}

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { useLanguage } from "@/lib/i18n";
 import { loadPlanServerToken } from "@/lib/planServerToken";
 import {
   fetchInsightStatus,
@@ -59,6 +60,7 @@ export function InsightSummaryPanel({
   localOnlyReason,
   className,
 }: InsightSummaryPanelProps) {
+  const { tx } = useLanguage();
   const displayItems = items ?? [];
   const displayCaveats = caveats ?? [];
   const request = remote ? requestFor(remote) : null;
@@ -122,10 +124,10 @@ export function InsightSummaryPanel({
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="insight-summary-heading" className="text-sm font-semibold">
-            Insight summary
+            {tx("Insight summary", "สรุปประเด็นน่าสนใจ")}
           </h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Facts from the selected filters.
+            {tx("Facts from the selected filters.", "สรุปตัวเลขเด่นๆ จากฟิลเตอร์ที่คุณเลือกไว้ตอนนี้")}
           </p>
         </div>
         {remote && !isHosted && (
@@ -136,7 +138,7 @@ export function InsightSummaryPanel({
             disabled={disabledReason != null || busy}
             onClick={() => void explain()}
           >
-            {busy ? "Explaining…" : "Explain with AI"}
+            {busy ? tx("Explaining…", "กำลังเรียบเรียง…") : tx("Explain with AI", "ให้ AI ช่วยเล่า")}
           </Button>
         )}
       </div>
@@ -151,12 +153,15 @@ export function InsightSummaryPanel({
         </ul>
       ) : (
         <p className="mt-3 text-sm text-muted-foreground">
-          No published evidence is available in this scope; missing values are not zero.
+          {tx(
+            "No published evidence is available in this scope; missing values are not zero.",
+            "ยังไม่มีข้อมูลในช่วงที่เลือกไว้ (ช่องที่ไม่มีข้อมูลเราจะเว้นไว้ ไม่ได้ตีเป็นศูนย์ครับ)",
+          )}
         </p>
       )}
       {displayCaveats.length > 0 && (
         <details className="mt-3 space-y-1 border-t pt-3 text-xs text-muted-foreground">
-          <summary className="cursor-pointer font-medium">How to read these insights</summary>
+          <summary className="cursor-pointer font-medium">{tx("How to read these insights", "อ่านตัวเลขชุดนี้ยังไงไม่ให้หลงทาง")}</summary>
           {displayCaveats.map((caveat) => <p key={caveat}>{caveat}</p>)}
         </details>
       )}

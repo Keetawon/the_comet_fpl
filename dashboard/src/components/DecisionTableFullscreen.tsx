@@ -8,6 +8,7 @@ import {
 } from "react";
 
 import { Button } from "@/components/ui/button";
+import { useLanguage } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import { captureTable } from "@/lib/tableCapture";
 import { openCapturePreview } from "@/lib/capturePreview";
@@ -67,6 +68,7 @@ export function DecisionTableFullscreen({
   contentClassName,
   captureContext,
 }: DecisionTableFullscreenProps) {
+  const { tx } = useLanguage();
   const [mode, setMode] = useState<FullscreenMode>("inline");
   const rootRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
@@ -241,15 +243,15 @@ export function DecisionTableFullscreen({
           )}
         </Button>
         <Button type="button" variant="ghost" size="sm" className="h-10" disabled={capturing}
-          aria-label={`Capture ${label}`} title="Capture the full table width and height with www.thecometfpl.com watermark (current page)"
+          aria-label={`Capture ${label}`} title={tx("Capture the full table width and height with www.thecometfpl.com watermark (current page)", "แคปรูปตารางแบบเต็มความกว้าง-สูงพร้อมลายน้ำ www.thecometfpl.com")}
           onClick={() => void capture(false)}>
           {capturing ? <LoaderCircle className="size-4 animate-spin" aria-hidden /> : <Camera className="size-4" aria-hidden />}
-          <span className="hidden sm:inline">Capture</span>
+          <span className="hidden sm:inline">{tx("Capture", "แคปรูป")}</span>
         </Button>
         <Button type="button" variant="ghost" size="sm" className="h-10" disabled={capturing}
-          aria-label={`Share ${label}`} title="Preview and share the current table as an image"
+          aria-label={`Share ${label}`} title={tx("Preview and share the current table as an image", "พรีวิวและแชร์ตารางนี้เป็นรูปภาพ")}
           onClick={() => void capture(true)}>
-          <Share2 className="size-4" aria-hidden /><span className="hidden sm:inline">Share</span>
+          <Share2 className="size-4" aria-hidden /><span className="hidden sm:inline">{tx("Share", "แชร์รูป")}</span>
         </Button>
       </div>
       {captureError && <p role="alert" className="px-3 py-2 text-sm text-destructive">{captureError}</p>}

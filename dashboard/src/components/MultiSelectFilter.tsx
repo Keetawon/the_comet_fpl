@@ -3,6 +3,7 @@ import { Check, ChevronDown, Search } from "lucide-react";
 import { Popover } from "radix-ui";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useLanguage } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 
 export interface MultiSelectOption<T extends string | number> {
@@ -41,10 +42,13 @@ export function MultiSelectFilter<T extends string | number>({
   selected,
   onChange,
   searchable = false,
-  searchLabel = `Search ${label.toLocaleLowerCase()}`,
-  emptyLabel = "No matching options",
+  searchLabel,
+  emptyLabel,
   className,
 }: MultiSelectFilterProps<T>) {
+  const { tx } = useLanguage();
+  const resolvedSearchLabel = searchLabel ?? tx(`Search ${label.toLocaleLowerCase()}`, `ค้นหา${label}`);
+  const resolvedEmptyLabel = emptyLabel ?? tx("No matching options", "ไม่พบตัวเลือกที่ค้นหา");
   const id = useId();
   const searchRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -62,7 +66,7 @@ export function MultiSelectFilter<T extends string | number>({
       ? allLabel
       : selectedOptions.length === 1
         ? selectedOptions[0].label
-        : `${selectedOptions.length} selected`;
+        : tx(`${selectedOptions.length} selected`, `เลือกแล้ว ${selectedOptions.length}`);
 
   const toggle = (value: T, checked: boolean) => {
     const next = new Set(selected);
@@ -109,7 +113,7 @@ export function MultiSelectFilter<T extends string | number>({
           >
             <div className="flex items-center justify-between gap-2 px-1 pb-2">
               <p className="text-xs font-medium">
-                {selectedOptions.length === 0 ? allLabel : `${selectedOptions.length} selected`}
+                {selectedOptions.length === 0 ? allLabel : tx(`${selectedOptions.length} selected`, `เลือกแล้ว ${selectedOptions.length}`)}
               </p>
               <Button
                 type="button"
@@ -118,7 +122,7 @@ export function MultiSelectFilter<T extends string | number>({
                 disabled={selectedOptions.length === 0}
                 onClick={() => onChange([])}
               >
-                Clear
+                {tx("Clear", "ล้างค่า")}
               </Button>
             </div>
             {searchable && (
@@ -131,8 +135,8 @@ export function MultiSelectFilter<T extends string | number>({
                   ref={searchRef}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  aria-label={searchLabel}
-                  placeholder={searchLabel}
+                  aria-label={resolvedSearchLabel}
+                  placeholder={resolvedSearchLabel}
                   autoComplete="off"
                   className="pl-8"
                 />
@@ -145,7 +149,7 @@ export function MultiSelectFilter<T extends string | number>({
             >
               {visibleOptions.length === 0 ? (
                 <p role="status" className="px-2 py-4 text-center text-xs text-muted-foreground">
-                  {emptyLabel}
+                  {resolvedEmptyLabel}
                 </p>
               ) : (
                 visibleOptions.map((option) => {

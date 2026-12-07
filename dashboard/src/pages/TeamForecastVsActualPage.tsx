@@ -28,6 +28,7 @@ import {
   orderedAccuracyRuns,
 } from "@/lib/forecastAccuracyRuns";
 import { compactInsightScope, insightFact, publishedInsightProvenance } from "@/lib/insights";
+import { useLanguage } from "@/lib/i18n";
 import { AccuracyKpis, AccuracyScatter, AccuracyScoreKpis, type AccuracyKpi } from "./ForecastAccuracyParts";
 
 type TeamAccuracyView = "attack" | "defence" | "clean_sheet";
@@ -137,6 +138,7 @@ function cleanSheetKpis(score: CleanSheetScoreBlock): AccuracyKpi[] {
 }
 
 export function TeamForecastVsActualPage() {
+  const { tx } = useLanguage();
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [runId, setRunId] = useState("");
   const [gwFilter, setGwFilter] = useState("all");
@@ -259,20 +261,20 @@ export function TeamForecastVsActualPage() {
   return (
     <div className="flex flex-col gap-4 p-4 lg:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div><h1 className="text-lg font-semibold">Team prediction vs actual</h1><p className="mt-1 max-w-3xl text-sm text-muted-foreground">Diagnose recorded team attack, defence, and clean-sheet forecasts against immutable reciprocal fixture outcomes. Historical residuals never become future club-selection signals.</p></div>
+        <div><h1 className="text-lg font-semibold">{tx("Team prediction vs actual", "ตรวจการบ้านโมเดล (ทีม)")}</h1><p className="mt-1 max-w-3xl text-sm text-muted-foreground">{tx("Diagnose recorded team attack, defence, and clean-sheet forecasts against immutable reciprocal fixture outcomes. Historical residuals never become future club-selection signals.", "เช็กความแม่นยำของโมเดลระดับสโมสร เทียบประตูที่ทายว่าจะยิงได้/เสีย และโอกาสคลีนชีต กับผลการแข่งขันจริงหลังจบแมตช์แบบตรงไปตรงมา")}</p></div>
         <div className="flex flex-wrap gap-2">
-          <label className="text-xs text-muted-foreground">Forecast vintage<select aria-label="Team forecast vintage" className="mt-1 block h-9 w-full max-w-[min(32rem,75vw)] rounded-md border bg-background px-2 text-sm text-foreground" value={run.run_id} onChange={(event) => { setRunId(event.target.value); setGwFilter("all"); }}>
+          <label className="text-xs text-muted-foreground">{tx("Forecast vintage", "เลือกรอบที่โมเดลทายไว้")}<select aria-label="Team forecast vintage" className="mt-1 block h-9 w-full max-w-[min(32rem,75vw)] rounded-md border bg-background px-2 text-sm text-foreground" value={run.run_id} onChange={(event) => { setRunId(event.target.value); setGwFilter("all"); }}>
             {runOptions.map((candidate) => <option key={candidate.run_id} value={candidate.run_id}>{accuracyRunLabel(candidate)}</option>)}
           </select></label>
-          <label className="text-xs text-muted-foreground">Finalized scope<select aria-label="Completed team gameweek" className="mt-1 block h-9 w-full max-w-[min(32rem,75vw)] rounded-md border bg-background px-2 text-sm text-foreground" value={gwFilter} onChange={(event) => setGwFilter(event.target.value)}>
-            <option value="all">All scored fixtures</option>{completedGws.map((gw) => <option key={gw} value={gw}>GW{gw}</option>)}
+          <label className="text-xs text-muted-foreground">{tx("Finalized scope", "เลือก GW ที่แข่งจบแล้ว")}<select aria-label="Completed team gameweek" className="mt-1 block h-9 w-full max-w-[min(32rem,75vw)] rounded-md border bg-background px-2 text-sm text-foreground" value={gwFilter} onChange={(event) => setGwFilter(event.target.value)}>
+            <option value="all">{tx("All scored fixtures", "ทุกคู่ที่ตรวจแล้ว")}</option>{completedGws.map((gw) => <option key={gw} value={gw}>GW{gw}</option>)}
           </select></label>
         </div>
       </div>
 
       <div className="flex flex-wrap gap-2 text-sm" aria-label="Monitoring vintage shortcuts">
-        <button className="rounded-md border px-3 py-2" onClick={() => { setRunId(defaultAccuracyRun(runOptions)?.run_id ?? ""); setGwFilter("all"); }}>Latest scored forecast</button>
-        <button className="rounded-md border px-3 py-2" onClick={() => { const latest = runOptions.find((r) => r.component_modes?.["football_environment.primary"] === "sdp_v2") ?? runOptions[0]; if (latest) setRunId(latest.run_id); setGwFilter("all"); }}>Latest published forecast · may be pending</button>
+        <button className="rounded-md border px-3 py-2" onClick={() => { setRunId(defaultAccuracyRun(runOptions)?.run_id ?? ""); setGwFilter("all"); }}>{tx("Latest scored forecast", "รอบล่าสุดที่มีผลตรวจแล้ว")}</button>
+        <button className="rounded-md border px-3 py-2" onClick={() => { const latest = runOptions.find((r) => r.component_modes?.["football_environment.primary"] === "sdp_v2") ?? runOptions[0]; if (latest) setRunId(latest.run_id); setGwFilter("all"); }}>{tx("Latest published forecast · may be pending", "รอบล่าสุดที่เพิ่งทาย (อาจรอเตะ)")}</button>
       </div>
       {isHostedStatic() && (
         <p className="text-xs text-muted-foreground">

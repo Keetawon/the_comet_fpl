@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Moon, Sun } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useLanguage } from "@/lib/i18n";
 
 function applyTheme(dark: boolean) {
   document.documentElement.classList.toggle("dark", dark);
@@ -25,11 +26,14 @@ export function initTheme() {
 }
 
 export function ThemeToggle() {
+  const { tx } = useLanguage();
   // App initializes the document in an effect, after this child's first render. Read
   // the same preference here so a saved dark theme does not make the first click a no-op.
   const [dark, setDark] = useState(preferredDarkTheme);
   useEffect(() => applyTheme(dark), [dark]);
-  const label = dark ? "Switch to light theme" : "Switch to dark theme";
+  const label = dark
+    ? tx("Switch to light theme", "สลับเป็นโหมดสว่าง")
+    : tx("Switch to dark theme", "สลับเป็นโหมดมืด");
   return (
     <Button
       variant="ghost"

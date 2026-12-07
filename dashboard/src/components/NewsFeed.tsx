@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowUpRight, Copy, ExternalLink, Newspaper, Search, Share2 } from "lucide-react";
 import { loadNewsFeed, type NewsCategory, type NewsStory, type PublicNewsFeed } from "@/data/newsFeed";
+import { getLanguage, useLanguage } from "@/lib/i18n";
 import { newsShareLinks, newsStoryUrl, shareNews, type NewsLanguage } from "@/lib/newsShare";
 import { NewsRoundup } from "./NewsRoundup";
 
@@ -118,14 +119,23 @@ export interface NewsPreview {
   sidebar: (language: NewsLanguage, selectedTeam: string) => ReactNode;
 }
 
+function resolveNewsLanguage(fallback: NewsLanguage): NewsLanguage {
+  const param = routeQuery().get("lang");
+  return param === "th" ? "th" : param === "en" ? "en" : fallback;
+}
+
 export function NewsFeed({ compact = false, preview }: { compact?: boolean; preview?: NewsPreview }) {
+  const { lang: appLang } = useLanguage();
   const demoPreview = import.meta.env.DEV && preview?.feed.demo ? preview : undefined;
   const [state, setState] = useState<{ status: "loading" | "unavailable" } | { status: "ready"; data: PublicNewsFeed }>({ status: "loading" });
-  const [language, setLanguage] = useState<NewsLanguage>(() => routeQuery().get("lang") === "th" ? "th" : "en");
+  const [language, setLanguage] = useState<NewsLanguage>(() => resolveNewsLanguage(getLanguage()));
   const [sharedId, setSharedId] = useState<string | null>(() => compact ? null : routeQuery().get("story"));
   const [query, setQuery] = useState("");
   const [team, setTeam] = useState("");
   const [category, setCategory] = useState<NewsCategory | "">("");
+  useEffect(() => {
+    setLanguage(resolveNewsLanguage(appLang));
+  }, [appLang]);
   useEffect(() => {
     if (demoPreview) {
       setState({ status: "ready", data: demoPreview.feed });
@@ -139,7 +149,7 @@ export function NewsFeed({ compact = false, preview }: { compact?: boolean; prev
   }, [demoPreview]);
   useEffect(() => {
     if (compact) return;
-    const changed = () => { setSharedId(routeQuery().get("story")); setLanguage(routeQuery().get("lang") === "th" ? "th" : "en"); };
+    const changed = () => { setSharedId(routeQuery().get("story")); setLanguage(resolveNewsLanguage(getLanguage())); };
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, [compact]);

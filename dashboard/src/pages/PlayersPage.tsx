@@ -68,6 +68,7 @@ import { loadPlanServerToken } from "@/lib/planServerToken";
 import { fetchPublicManagerTeam, publicManagerImportUrl, publicSquadMembers, type PublicManagerSquad } from "@/lib/publicManagerTeam";
 import { rawPlayerGameweekXp } from "@/lib/userDraft";
 import { defaultVintageRunId, vintageOptions } from "@/lib/vintage";
+import { useLanguage } from "@/lib/i18n";
 import {
   compactInsightScope,
   insightFact,
@@ -179,6 +180,7 @@ type PageState =
     };
 
 export function PlayersPage() {
+  const { tx } = useLanguage();
   const hostedStatic = import.meta.env.VITE_HOSTED_STATIC === "true";
   const managerImportEnabled = !hostedStatic || publicManagerImportUrl() !== null;
   const [state, setState] = useState<PageState>({ status: "loading" });
@@ -754,7 +756,7 @@ export function PlayersPage() {
   return (
     <div className="flex flex-col gap-3 p-4 lg:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h1 className="text-lg font-semibold">Players</h1>
+        <h1 className="text-lg font-semibold">{tx("Players", "ส่องสถิตินักเตะ")}</h1>
         <div className="flex flex-wrap items-center gap-3">
           <VintageSelect
             options={vintageOptions(state.manifestRuns, state.plans)}
@@ -762,8 +764,8 @@ export function PlayersPage() {
             onChange={changeVintage}
           />
           <p className="text-xs text-muted-foreground">
-            {runPlayers.length} players · as of{" "}
-            {activeRun?.as_of?.replace("T", " ").slice(0, 16)} UTC · forecast season{" "}
+            {tx(`${runPlayers.length} players`, `นักเตะทั้งหมด ${runPlayers.length} คน`)} · {tx("as of", "คำนวณเมื่อ")}{" "}
+            {activeRun?.as_of?.replace("T", " ").slice(0, 16)} UTC · {tx("forecast season", "ซีซัน")}{" "}
             {activeRun?.season}
           </p>
         </div>
@@ -778,11 +780,10 @@ export function PlayersPage() {
           view={filters?.view ?? "overall"}
         />
         <p className="mt-1 text-xs text-muted-foreground">
-          Observed form columns follow Overall, Attack, or Defense. Chip headline is fixture xP;
-          its colour follows the selected source (under Opponent strength: the opponent's
-          overall strength, their defence strength in Attack, or their attack strength in
-          Defense). GW columns are the pivot -- one per gameweek,
-          two chips in a double gameweek.
+          {tx(
+            "Observed form columns follow Overall, Attack, or Defense. Chip headline is fixture xP; its colour follows the selected source (under Opponent strength: the opponent's overall strength, their defence strength in Attack, or their attack strength in Defense). GW columns are the pivot -- one per gameweek, two chips in a double gameweek.",
+            "สลับแท็บ 'ภาพรวม / เกมรุก / เกมรับ' เพื่อส่องสถิติจริงตามมุมที่อยากเจาะ ตัวเลขบนป้ายโปรแกรมด้านขวาคือแต้มคาดการณ์ (xP) รายนัด ส่วนสีป้ายบอกความยากของคู่แข่งในนัดนั้น (ถ้ามีเกมเบิ้ล DGW จะโชว์ 2 ป้ายซ้อนกันให้เห็นชัดๆ)",
+          )}
         </p>
       </div>
 
@@ -796,11 +797,11 @@ export function PlayersPage() {
                 onChange={setFilters}
                 minGw={selectedRun?.gw_from ?? state.gwFrom}
                 maxGw={selectedRun?.gw_to ?? state.gwTo}
-                gameweekLabel="Forecast GWs"
+                gameweekLabel={tx("Forecast GWs", "ช่วง GW คาดการณ์")}
               />
               <Button type="button" variant="outline" size="sm" onClick={clearFilters}>
                 <RotateCcw className="size-3.5" aria-hidden />
-                Clear filters
+                {tx("Clear filters", "ล้างตัวกรอง")}
               </Button>
             </div>
           )}
@@ -812,11 +813,13 @@ export function PlayersPage() {
             <div className="flex flex-wrap items-end gap-2">
               <div className="mr-auto min-w-56 max-w-md">
                 <h2 id="players-squad-filter-heading" className="text-sm font-medium">
-                  My squad
+                  {tx("My squad", "ส่องเฉพาะ 15 ตัวในทีมของฉัน")}
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">
-                  Filter this table to a verified public FPL squad. Published forecasts and
-                  actual stats are unchanged.
+                  {tx(
+                    "Filter this table to a verified public FPL squad. Published forecasts and actual stats are unchanged.",
+                    "กรอก Manager ID เพื่อกรองดูเฉพาะนักเตะ 15 คนในทีมคุณ เทียบฟอร์มนัดที่ผ่านมาและ xP ล่วงหน้าได้ทันที (ระบบไม่เซฟ ID ทิ้งไว้)",
+                  )}
                 </p>
               </div>
               <form
@@ -856,21 +859,21 @@ export function PlayersPage() {
                   ) : (
                     <UserRoundSearch className="size-3.5" aria-hidden />
                   )}
-                  {managerLoading ? "Fetching squad…" : "Show my squad"}
+                  {managerLoading ? tx("Fetching squad…", "กำลังดึงทีม…") : tx("Show my squad", "ดึงทีมของฉัน")}
                 </Button>
                 {managerSquad && (
                   <Button type="button" variant="outline" size="sm" onClick={clearManagerSquad}>
-                    Show all players
+                    {tx("Show all players", "กลับไปดูทุกคน")}
                   </Button>
                 )}
               </form>
             </div>
             <p id="players-manager-id-hint" className="mt-2 text-[11px] text-muted-foreground">
               {!managerImportEnabled
-                ? "Online Manager ID import is not configured. All published players remain available."
+                ? tx("Online Manager ID import is not configured. All published players remain available.", "โหมดดึงทีมออนไลน์ยังไม่เปิดใช้งาน แต่ยังส่องสถิตินักเตะทุกคนได้ตามปกติครับ")
                 : managerId.trim() && !managerIdValid
-                  ? "Use 1–10 digits and a value greater than zero."
-                  : "Use the number in fantasy.premierleague.com/entry/{id}."}
+                  ? tx("Use 1–10 digits and a value greater than zero.", "ใส่เป็นตัวเลข 1–10 หลัก (มากกว่า 0) นะครับ")
+                  : tx("Use the number in fantasy.premierleague.com/entry/{id}.", "ดูตัวเลข ID ได้จากลิงก์หน้าทีมของคุณ fantasy.premierleague.com/entry/{id}")}
             </p>
             {managerSquad && (
               <p role="status" className="mt-2 text-xs text-emerald-700 dark:text-emerald-300">
@@ -908,7 +911,7 @@ export function PlayersPage() {
             />
             {actualGameweeks.length > 0 && actualRange != null && (
               <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 text-sm text-muted-foreground sm:flex">
-                <span>Actual from</span>
+                <span>{tx("Actual from", "สถิติจริงตั้งแต่")}</span>
                 <Select
                   value={String(actualRange.fromIndex)}
                   onValueChange={(value) =>
@@ -936,7 +939,7 @@ export function PlayersPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <span>Actual to</span>
+                <span>{tx("Actual to", "ถึง")}</span>
                 <Select
                   value={String(actualRange.toIndex)}
                   onValueChange={(value) =>
@@ -968,14 +971,10 @@ export function PlayersPage() {
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            Forecast GWs filter upcoming fixtures and xP only. Actual from/to independently
-            aggregate every exact published season/GW key between the endpoints. Player, position,
-            and team selections use OR within each box and AND across boxes; an empty box means all.
-            Reset defaults to the latest five ended keys across this season and its immediate predecessor. My
-            squad intersects with every other player filter. Min min/g follows these Actual
-            endpoints: it divides observed minutes by games played, excludes zero-minute DNPs, and
-            counts each played DGW leg once. Expanded rows also remain an independent fixed rolling
-            latest-five view and do not follow these Actual endpoints.
+            {tx(
+              "Forecast GWs filter upcoming fixtures and xP only. Actual from/to independently aggregate every exact published season/GW key between the endpoints. Player, position, and team selections use OR within each box and AND across boxes; an empty box means all. Reset defaults to the latest five ended keys across this season and its immediate predecessor. My squad intersects with every other player filter. Min min/g follows these Actual endpoints: it divides observed minutes by games played, excludes zero-minute DNPs, and counts each played DGW leg once. Expanded rows also remain an independent fixed rolling latest-five view and do not follow these Actual endpoints.",
+              "ทริคการใช้งาน: ช่อง 'ช่วง GW คาดการณ์' เอาไว้บีบช่วงนับ xP ล่วงหน้า ส่วนช่อง 'สถิติจริงตั้งแต่–ถึง' เอาไว้เลือกดูฟอร์มย้อนหลังแยกกันได้อย่างอิสระ กดลูกศรหน้าชื่อนักเตะเพื่อกางดูผลงาน 5 นัดล่าสุดรายแมตช์ได้เลย!",
+            )}
           </p>
           {selectedActualsIncludeProvisional && (
             <p
@@ -1001,7 +1000,7 @@ export function PlayersPage() {
 
       {filters && (
         <PlayerStatTable
-          fullscreenLabel="Players table"
+          fullscreenLabel={tx("Players table", "ตารางส่องสถิตินักเตะ & แต้มคาดการณ์ (xP)")}
           pageSize={25}
           priceSource="current"
           rows={rows}

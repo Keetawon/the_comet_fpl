@@ -1,4 +1,5 @@
 // Browser-only presentation export. Never fetch a forecast or submit a plan.
+import { currentText } from "./i18n";
 import { captureMediaUrl } from "./images";
 
 export interface TableCaptureInfo {
@@ -260,7 +261,7 @@ export async function captureSvgToPng(svg: string, width: number, height: number
 }
 
 export async function captureTable(source: HTMLElement, info: TableCaptureInfo, progress: (message: string) => void = () => {}): Promise<TableCapture> {
-  progress("1/3 · Expanding the full table width and height…");
+  progress(currentText("1/3 · Expanding the full table width and height…", "1/3 · กำลังกางตารางให้เห็นครบทุกแถวทุกคอลัมน์…"));
   // Freeze the DOM before any await: changing a filter during export cannot mix views.
   const content = cloneCaptureContent(source);
   const stage = document.createElement("div");
@@ -270,7 +271,7 @@ export async function captureTable(source: HTMLElement, info: TableCaptureInfo, 
   const sheet = document.createElement("div");
   const background = getComputedStyle(document.body).backgroundColor;
   const foreground = getComputedStyle(document.body).color;
-  sheet.style.cssText = `padding:24px;box-sizing:border-box;background:${background};color:${foreground};font:14px Arial,sans-serif;width:max-content;min-width:640px;`;
+  sheet.style.cssText = `padding:24px;box-sizing:border-box;background:${background};color:${foreground};font:14px 'Geist Variable','IBM Plex Sans Thai','Noto Sans Thai',system-ui,-apple-system,'Segoe UI',Arial,sans-serif;width:max-content;min-width:640px;`;
   const heading = document.createElement("header");
   heading.style.cssText = "border-bottom:3px solid #b45309;padding:0 0 16px;margin-bottom:16px;max-width:1100px;";
   const brand = document.createElement("div");
@@ -280,12 +281,18 @@ export async function captureTable(source: HTMLElement, info: TableCaptureInfo, 
   title.textContent = info.title;
   title.style.cssText = "font-size:20px;margin:10px 0 6px;";
   const context = document.createElement("p");
-  context.textContent = info.context ?? "Current table view · selected filters and display order";
+  context.textContent = info.context ?? currentText(
+    "Current table view · selected filters and display order",
+    "มุมมองตารางตามฟิลเตอร์และการเรียงลำดับที่คุณเลือกไว้ตอนนี้",
+  );
   context.style.cssText = "margin:0;line-height:1.5;overflow-wrap:anywhere;";
   heading.append(brand, title, context);
   const footer = document.createElement("footer");
   footer.style.cssText = "border-top:1px solid #b45309;padding-top:12px;margin-top:18px;font-size:12px;line-height:1.6;";
-  footer.textContent = `www.thecometfpl.com · Captured ${info.capturedAt} · Image capture time, not a data refresh. Full table width and height; current page, filters and order preserved.`;
+  footer.textContent = currentText(
+    `www.thecometfpl.com · Captured ${info.capturedAt} · Image capture time, not a data refresh. Full table width and height; current page, filters and order preserved.`,
+    `www.thecometfpl.com · แคปภาพเมื่อ ${info.capturedAt} · แสดงครบเต็มตารางตามหน้า ฟิลเตอร์ และการเรียงลำดับที่เลือกไว้ (เวลาแคปรูป ไม่ใช่เวลารันโมเดลใหม่)`,
+  );
   sheet.append(heading, content, footer);
   stage.append(sheet);
   document.body.append(stage);
@@ -293,7 +300,10 @@ export async function captureTable(source: HTMLElement, info: TableCaptureInfo, 
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => {
-      const error = new Error("Capture took too long. Narrow the table filters and try again; no data was changed.");
+      const error = new Error(currentText(
+        "Capture took too long. Narrow the table filters and try again; no data was changed.",
+        "แคปรูปนานเกินไป ลองบีบฟิลเตอร์ให้ตารางเล็กลงนิดนึงแล้วกดใหม่นะครับ",
+      ));
       controller.abort(error);
       reject(error);
     }, 20000);
@@ -310,9 +320,15 @@ export async function captureTable(source: HTMLElement, info: TableCaptureInfo, 
     const width = Math.ceil(sheet.scrollWidth);
     const height = Math.ceil(sheet.scrollHeight);
     if (width > 16000 || height > 16000 || width * height > 32_000_000) {
-      throw new Error("This view is too large for a readable image. Narrow the filters or date range and capture again.");
+      throw new Error(currentText(
+        "This view is too large for a readable image. Narrow the filters or date range and capture again.",
+        "ตารางมุมนี้ใหญ่เกินขนาดรูปที่จะอ่านชัด ลองกรองจำนวนแถวหรือบีบช่วง GW ลงหน่อยแล้วแคปใหม่นะครับ",
+      ));
     }
-    progress("2/3 · Creating the image with www.thecometfpl.com watermark…");
+    progress(currentText(
+      "2/3 · Creating the image with www.thecometfpl.com watermark…",
+      "2/3 · กำลังวาดรูปตารางพร้อมลายน้ำ www.thecometfpl.com…",
+    ));
     const svg = await toSvg(sheet, {
       width, height,
       // The snapshot already has complete inline computed styles. Do not copy
@@ -324,9 +340,13 @@ export async function captureTable(source: HTMLElement, info: TableCaptureInfo, 
       fetchRequestInit: { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) },
     });
     controller.signal.throwIfAborted();
-    progress("3/3 · Preparing your PNG for download and sharing…");
+    progress(currentText(
+      "3/3 · Preparing your PNG for download and sharing…",
+      "3/3 · กำลังเตรียมไฟล์ PNG ให้พร้อมดาวน์โหลดและแชร์…",
+    ));
     const blob = await captureSvgToPng(svg, width, height, controller.signal);
-    return { blob, width, height, filename: `the-comet-${info.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${info.capturedAt.slice(0, 10)}.png` };
+    const slug = info.title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "capture";
+    return { blob, width, height, filename: `the-comet-${slug}-${info.capturedAt.slice(0, 10)}.png` };
   };
   try {
     return await Promise.race([render(), deadline]);

@@ -11,6 +11,7 @@ import { loadSdpStats } from "@/data/sdpStats";
 import type { SdpMatch, SdpStatsData } from "@/data/sdpStats";
 import { dashboardTeamStatus, metricSourceLabel, metricSupplements, metricId, metricValue, sdpCsv, selectSdpEntities, sortSdpEntities } from "@/lib/sdpStats";
 import type { SdpFilters, SdpMode } from "@/lib/sdpStats";
+import { useLanguage } from "@/lib/i18n";
 import { teamBenchmark, teamMetricGroups, teamMetricLabel } from "@/lib/sdpTeamAnalysis";
 import "./SdpStatsPage.css";
 
@@ -28,6 +29,7 @@ function initialFilters(rows: SdpMatch[]): SdpFilters {
 }
 
 function ReadyPage({ data }: { data: SdpStatsData }) {
+  const { tx } = useLanguage();
   const defaults = initialFilters(data.team_matches);
   const [filters, setFilters] = useState(defaults);
   const [group, setGroup] = useState("overview");
@@ -105,19 +107,24 @@ function ReadyPage({ data }: { data: SdpStatsData }) {
   return <div className="sdp-workspace mx-auto max-w-[1600px] space-y-6 p-4 sm:p-6 xl:p-8">
     <header className="sdp-hero relative overflow-hidden rounded-2xl border px-5 py-6 sm:p-8">
       <div className="relative flex flex-wrap items-start justify-between gap-5">
-        <div><p className="sdp-eyebrow flex items-center gap-2"><span className="size-1.5 rounded-full bg-[var(--sdp-accent)]" />The Comet / Football observatory</p>
-          <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-4xl">Team stat from SDP</h1>
-          <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">See how teams create, build and defend.<br className="hidden sm:block" /> Explore the numbers behind each match, in the context of the league.</p>
-          <div className="mt-5 flex flex-wrap gap-2 text-xs"><span className="sdp-chip">Premier League · {filters.season}</span><span className="sdp-chip">Observed football</span><span className="sdp-chip">{officialIncomplete ? "Partial GW included" : "Completed-match data"}</span></div>
+        <div><p className="sdp-eyebrow flex items-center gap-2"><span className="size-1.5 rounded-full bg-[var(--sdp-accent)]" />{tx("The Comet / Football observatory", "The Comet / ห้องส่องสถิติเชิงลึก")}</p>
+          <h1 className="mt-3 text-2xl font-semibold tracking-tight sm:text-4xl">{tx("Team stat from SDP", "เจาะสถิติทีมเชิงลึก (SDP)")}</h1>
+          <p className="mt-3 max-w-xl text-sm leading-relaxed text-muted-foreground">{tx("See how teams create, build and defend.", "ส่องไส้ในของแต่ละทีมว่าสร้างโอกาส ปั้นเกม และเล่นเกมรับกันยังไง")}<br className="hidden sm:block" /> {tx("Explore the numbers behind each match, in the context of the league.", "เทียบตัวเลขจริงหลังเกมกับค่าเฉลี่ยของทั้งลีกให้เห็นภาพชัดๆ")}</p>
+          <div className="mt-5 flex flex-wrap gap-2 text-xs"><span className="sdp-chip">Premier League · {filters.season}</span><span className="sdp-chip">{tx("Observed football", "สถิติแข่งจริง")}</span><span className="sdp-chip">{officialIncomplete ? tx("Partial GW included", "รวมนัดที่เพิ่งแข่งจบ") : tx("Completed-match data", "ข้อมูลแมตช์ที่จบแล้ว")}</span></div>
         </div>
-        <div className="text-left sm:text-right"><p className="sdp-eyebrow">Dashboard refreshed</p><p className="mt-2 text-sm font-medium">{stamp(data.as_of)}</p><p className="mt-1 text-xs text-muted-foreground">Latest match: {date(latestCovered?.kickoff_time)}</p><a href="#players" className="mt-5 inline-flex min-h-10 items-center gap-2 text-sm font-medium underline-offset-4 hover:underline">Player statistics <ArrowUpRight className="size-4" aria-hidden="true" /></a></div>
+        <div className="text-left sm:text-right"><p className="sdp-eyebrow">{tx("Dashboard refreshed", "อัปเดตข้อมูลล่าสุด")}</p><p className="mt-2 text-sm font-medium">{stamp(data.as_of)}</p><p className="mt-1 text-xs text-muted-foreground">{tx("Latest match:", "แมตช์ล่าสุด:")} {date(latestCovered?.kickoff_time)}</p><a href="#players" className="mt-5 inline-flex min-h-10 items-center gap-2 text-sm font-medium underline-offset-4 hover:underline">{tx("Player statistics", "ไปส่องสถิตินักเตะรายคน")} <ArrowUpRight className="size-4" aria-hidden="true" /></a></div>
       </div>
       <div className="relative mt-7 grid grid-cols-2 gap-y-5 border-t pt-5 lg:grid-cols-4">
-        {[["Clubs", seasonTeams.length, "in this season's export"], ["Matches covered", fixtureRows.size, completedText], ["Dashboard-ready fixtures", `${providerValid + corrected + corroborated} / ${fixtureRows.size}`, `${providerValid} SDP · ${corrected} owner-confirmed${corroborated ? ` · ${corroborated} corroborated` : ""}`], ["Latest covered GW", latestCovered ? `GW${latestCovered.gw}` : "—", "Season snapshot · filters below"]].map(([label, value, note]) => <div key={label} className="min-w-0 pr-3 lg:border-r lg:pl-5 lg:first:pl-0 lg:last:border-0"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</p><p className="mt-1 text-xs text-muted-foreground">{note}</p></div>)}
+        {[
+          [tx("Clubs", "จำนวนสโมสร"), seasonTeams.length, tx("in this season's export", "ในข้อมูลซีซันนี้")],
+          [tx("Matches covered", "แมตช์ที่เก็บข้อมูลแล้ว"), fixtureRows.size, completedText],
+          [tx("Dashboard-ready fixtures", "แมตช์ที่สถิติผ่านเกณฑ์ครบ"), `${providerValid + corrected + corroborated} / ${fixtureRows.size}`, `${providerValid} SDP · ${corrected} owner-confirmed${corroborated ? ` · ${corroborated} corroborated` : ""}`],
+          [tx("Latest covered GW", "GW ล่าสุดที่มีข้อมูล"), latestCovered ? `GW${latestCovered.gw}` : "—", tx("Season snapshot · filters below", "ปรับกรองช่วง GW ด้านล่างได้เลย")],
+        ].map(([label, value, note]) => <div key={String(label)} className="min-w-0 pr-3 lg:border-r lg:pl-5 lg:first:pl-0 lg:last:border-0"><p className="text-xs text-muted-foreground">{label}</p><p className="mt-1 text-2xl font-semibold tracking-tight tabular-nums">{value}</p><p className="mt-1 text-xs text-muted-foreground">{note}</p></div>)}
       </div>
     </header>
     <section className="sdp-panel p-4 sm:p-5" aria-label="Analysis filters">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2 text-sm font-medium"><SlidersHorizontal className="size-4 text-[var(--sdp-accent)]" aria-hidden="true" />Set your view</div><Button variant="ghost" size="sm" onClick={reset}><RotateCcw className="size-3.5" aria-hidden="true" />Reset filters</Button></div>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><div className="flex items-center gap-2 text-sm font-medium"><SlidersHorizontal className="size-4 text-[var(--sdp-accent)]" aria-hidden="true" />{tx("Set your view", "เลือกช่วงที่อยากเจาะดู")}</div><Button variant="ghost" size="sm" onClick={reset}><RotateCcw className="size-3.5" aria-hidden="true" />{tx("Reset filters", "รีเซ็ตตัวกรอง")}</Button></div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <Control label="Season" value={filters.season} options={seasons.map(s => [s, s])} onChange={chooseSeason} />
         <Control label="GW from" value={String(filters.from)} options={weeks.filter(gw => gw <= filters.to).map(gw => [String(gw), weekLabel(gw)])} onChange={value => patch({ from: Number(value) })} />
@@ -130,7 +137,7 @@ function ReadyPage({ data }: { data: SdpStatsData }) {
     </section>
     {seasonRows.some(row => Object.keys(row.display_supplements ?? {}).length > 0) && <p role="note" className="rounded-lg border border-sky-500/30 bg-sky-500/5 px-4 py-3 text-xs leading-relaxed"><strong>FPL xG supplement</strong>: {seasonRows.filter(row => row.display_supplements?.expected_goals).length} team-match xG cells in this season use recorded FPL player totals where SDP is missing. FPL badges identify them in tables; charts and CSV use the same values. Rounded FPL totals and SDP may differ. Provider core-valid counts remain unchanged.</p>}
     {fixtureRows.size > providerValid + corrected + corroborated && <p role="note" className="rounded-lg border bg-muted/40 px-4 py-3 text-xs leading-relaxed text-muted-foreground">Some matches lack required SDP fields. Available statistics are still shown independently; an incomplete core does not mean the whole match is missing. Cells report measured / selected matches. An average stays unavailable if that metric is missing from any selected match; missing xG is never treated as zero.</p>}
-    <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="sdp-eyebrow">Explore the league</p><h2 className="mt-1 text-xl font-semibold tracking-tight">The bigger picture</h2></div><p className="text-xs text-muted-foreground">Profiles and charts use per-match averages.</p></div>
+    <div className="flex flex-wrap items-end justify-between gap-3"><div><p className="sdp-eyebrow">{tx("Explore the league", "เทียบฟอร์มทั้งลีก")}</p><h2 className="mt-1 text-xl font-semibold tracking-tight">{tx("The bigger picture", "ภาพใหญ่เกมรุก vs เกมรับ")}</h2></div><p className="text-xs text-muted-foreground">{tx("Profiles and charts use per-match averages.", "กราฟและโปรไฟล์ทีมใช้ค่าเฉลี่ยต่อนัด")}</p></div>
     <div className="grid min-w-0 gap-5 xl:grid-cols-2">
       <section className="sdp-panel min-w-0 p-4 sm:p-5" aria-label="League comparison">
         {xMetric && yMetric ? <AnalyticsScatter title="Attack meets defence" className="border-0 p-0 shadow-none" description={`${scatterPoints.length} of ${filtered.length} visible clubs have complete paired xG coverage.`} readingNote="Further right: more xG created. Lower: less xG conceded. Dashed lines mark league medians. Tap a point for exact values; select a club below to explore its profile." points={scatterPoints} xAxis={{ label: "xG created /match (SDP / marked FPL)", displayLabel: "xG created /match →", direction: "explanatory", bounds: { min: 0 } }} yAxis={{ label: "xG conceded /match (SDP / marked FPL)", displayLabel: "xG conceded /match", direction: "explanatory", bounds: { min: 0 } }} medianX={teamBenchmark(league, xMetric, "per_match", null).median} medianY={teamBenchmark(league, yMetric, "per_match", null).median} vintageLabel={`Observed export ${data.as_of}`} provenanceLabel="Observed" vintageDisplayLabel="SDP / marked FPL statistics" emptyMessage="No clubs have complete xG and opponent xG in this range. Other available statistics are shown below; missing xG is not zero." horizonLabel={`${filters.season} GW${filters.from}–${filters.to}; ${filters.recent}; ${filters.venue}`} horizonDisplayLabel={`GW${filters.from}–${filters.to} · ${filters.venue}`} selectedPointId={selected?.id ?? null} onSelectPoint={id => { setDetail(String(id)); setShowLog(false); }} /> : <div className="p-5 text-sm text-muted-foreground">The attack/defence chart needs independently reconciled xG and opponent xG fields. Other measured statistics remain available below.</div>}
@@ -200,7 +207,7 @@ function ReadyPage({ data }: { data: SdpStatsData }) {
       </div>
     </div>
     <section className="space-y-4" aria-label="Team statistics explorer">
-      <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="sdp-eyebrow">The detail behind the picture</p><h2 className="mt-1 text-xl font-semibold tracking-tight">Club comparison</h2></div><Button variant="outline" onClick={exportCsv} disabled={!ordered.length}><Download className="size-4" aria-hidden="true" />Export filtered CSV</Button></div>
+      <div className="flex flex-wrap items-end justify-between gap-4"><div><p className="sdp-eyebrow">{tx("The detail behind the picture", "เจาะตัวเลขรายทีม")}</p><h2 className="mt-1 text-xl font-semibold tracking-tight">{tx("Club comparison", "ตารางเทียบสถิติสโมสร")}</h2></div><Button variant="outline" onClick={exportCsv} disabled={!ordered.length}><Download className="size-4" aria-hidden="true" />{tx("Export filtered CSV", "ดาวน์โหลด CSV")}</Button></div>
       <div className="sdp-panel overflow-hidden">
         <div className="flex flex-wrap gap-1 border-b p-2" aria-label="Metric groups">{teamMetricGroups.map(g => <button key={g.id} type="button" className="sdp-group" aria-pressed={group === g.id} onClick={() => setGroup(g.id)}>{g.label}</button>)}</div>
         <div className="flex flex-wrap items-end justify-between gap-4 p-4">
