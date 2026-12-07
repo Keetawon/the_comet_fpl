@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LanguageToggle } from "@/components/LanguageToggle";
+import { setLanguage } from "@/lib/i18n";
 import { NewsFeed } from "./NewsFeed";
 import { loadNewsFeed, type NewsStory, type PublicNewsFeed } from "@/data/newsFeed";
 
@@ -14,7 +16,7 @@ const fixture = (): PublicNewsFeed => ({ schema: "fpl.public-news", schema_versi
   { source_id: "x", source_name: "X sources", source_kind: "x", status: "pending_key", last_checked_at: null, last_success_at: null, message: "Not connected." },
 ], stories: [story(1), story(2, { category: "transfer", team_code: 8, team_name: "Chelsea" }), story(3, { category: "press_conference", title: { en: "Press briefing", th: null }, summary: { en: "A manager said he hopes to have the player back.", th: null }, rendering: "source_text", ai_model: null, summarized_at: null }), story(4)] });
 
-beforeEach(() => { window.history.replaceState(null, "", "#news"); mockLoad.mockReset(); mockLoad.mockResolvedValue(fixture()); });
+beforeEach(() => { setLanguage("en", false); window.history.replaceState(null, "", "#news"); mockLoad.mockReset(); mockLoad.mockResolvedValue(fixture()); });
 
 describe("published News feed", () => {
   it("shows attributed news, source timestamps, AI labels and limited source coverage", async () => {
@@ -30,18 +32,24 @@ describe("published News feed", () => {
     expect(links[0]).toHaveAttribute("href", "https://www.arsenal.com/news/update");
   });
   it("switches language without inventing a missing Thai translation", async () => {
-    render(<NewsFeed />); await screen.findByRole("heading", { level: 2, name: "Update 1" });
-    fireEvent.click(screen.getByRole("button", { name: "ไทย" }));
+    render(<><LanguageToggle /><NewsFeed /></>); await screen.findByRole("heading", { level: 2, name: "Update 1" });
+    expect(screen.queryByRole("button", { name: "ไทย" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "TH" }));
     expect(screen.getByRole("heading", { level: 2, name: "ข่าว 1" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Press briefing" })).toBeInTheDocument();
     expect(screen.getByText("รอคำแปลไทย · แสดงภาษาอังกฤษ")).toBeInTheDocument();
     expect(screen.getAllByText("ผู้จัดการหวังว่านักเตะจะกลับมาได้ แต่ยังไม่ได้ยืนยัน").filter(node => node.closest("article"))).toHaveLength(3);
-    expect(window.location.hash).toBe("#news?lang=th");
+    expect(window.location.hash).toBe("#news");
   });
   it("filters exact club codes/category/search consistently and resets", async () => {
     render(<NewsFeed />); await screen.findByRole("heading", { level: 2, name: "Update 1" });
     fireEvent.change(screen.getByRole("combobox", { name: "Club" }), { target: { value: "8" } });
     expect(screen.getAllByRole("article")).toHaveLength(1);
+    const search = screen.getByRole("textbox", { name: "Search news" });
+    const copy = screen.getByRole("button", { name: "Copy all teams" });
+    expect(search.compareDocumentPosition(copy) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByLabelText("All-team roundup text")).not.toBeVisible();
+    fireEvent.click(screen.getByText("Show full roundup text"));
     // The shareable all-team text stays complete when the individual cards are filtered.
     const roundup = (screen.getByRole("textbox", { name: "All-team roundup text" }) as HTMLTextAreaElement).value;
     expect(roundup).toContain("ARSENAL");
@@ -100,6 +108,7 @@ describe("published News feed", () => {
     window.history.replaceState(null, "", `#news?story=${"2".repeat(64)}&lang=th`);
     render(<NewsFeed />); const title = await screen.findByRole("heading", { level: 2, name: "ข่าว 2" });
     expect(title.closest("article")).toHaveClass("ring-2");
+    expect(within(title.closest("article")!).getByText("18 ก.ย. 16:00 น.")).toBeVisible();
   });
   it("labels a shared story absent from the current generation honestly", async () => {
     window.history.replaceState(null, "", `#news?story=${"9".repeat(64)}`);
@@ -131,7 +140,7 @@ describe("published News feed", () => {
     const value = fixture(); value.stories = [story(1, { summary: { en: '<script>alert("x")</script>', th: null } })]; mockLoad.mockResolvedValue(value);
     render(<NewsFeed />); await screen.findByRole("heading", { level: 2, name: "Update 1" });
     expect(screen.getByText('<script>alert("x")</script>')).toBeInTheDocument();
-    expect((screen.getByRole("textbox", { name: "All-team roundup text" }) as HTMLTextAreaElement).value).toContain('<script>alert("x")</script>');
+    expect((screen.getByLabelText("All-team roundup text") as HTMLTextAreaElement).value).toContain('<script>alert("x")</script>');
     expect(document.querySelector("article script")).toBeNull();
     const facebook = new URL(screen.getByRole("link", { name: "Facebook" }).getAttribute("href")!);
     expect([...facebook.searchParams.keys()]).toEqual(["u"]);

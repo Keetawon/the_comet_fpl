@@ -1,6 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { setLanguage } from "@/lib/i18n";
+import type { TeamFixture, TeamRecord } from "@/data/types";
 import { SummaryPage } from "./SummaryPage";
 
 const { load } = vi.hoisted(() => {
@@ -15,7 +17,7 @@ const { load } = vi.hoisted(() => {
     loadPlayers: vi.fn().mockResolvedValue({ manifest: null, players: [{
       ...run, code: 1, web_name: "Observed player", position: "DEF", team_short_name: "TST",
       now_cost: 50, availability_status: "a", as_of: "2026-09-15T00:00:00Z",
-      fixtures: [{ gw: 5, expected_points: 4.5 }],
+      fixtures: [{ fixture: 51, gw: 5, expected_points: 4.5, opponent_short_name: "OPP", was_home: true }],
     }] }),
     loadFixtureMatrix: vi.fn().mockResolvedValue({ manifest: null, teams: [], schedule: { teams: [{ season: "2026-27", fixtures: [
       { fixture: 51, gw: 5, kickoff_time: "2026-09-20T14:00:00Z" },
@@ -33,7 +35,10 @@ vi.mock("@/data/restSummary", () => ({ loadRestSummary: vi.fn().mockRejectedValu
 vi.mock("@/components/InsightSummaryPanel", () => ({ InsightSummaryPanel: () => null }));
 vi.mock("@/components/NewsFeed", () => ({ NewsFeed: () => <p>Latest published news</p> }));
 
-beforeEach(() => vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-19T12:00:00Z")));
+beforeEach(() => {
+  setLanguage("en", false);
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-19T12:00:00Z"));
+});
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
 it.each([false, true])("keeps published xP but hides all optimizer cards when hosted=%s", async hosted => {
@@ -51,7 +56,7 @@ it("uses current FPL reports in the availability watch while retaining raw xP", 
   const player = {
     run_id: "frozen", season: "2026-27", code: 1, web_name: "Observed player", position: "DEF",
     team_short_name: "TST", now_cost: 50, availability_status: "a", as_of: "2026-09-15T00:00:00Z",
-    fixtures: [{ gw: 5, expected_points: 4.5 }],
+    fixtures: [{ fixture: 51, gw: 5, expected_points: 4.5, opponent_short_name: "OPP", was_home: true }],
     current_availability: {
       source: "FPL", season: "2026-27", code: 1, status: "d", chance_of_playing_next_round: 75,
       news: "Unspecified injury", news_added: null, captured_at: "2026-09-17T06:34:00Z",
@@ -63,7 +68,7 @@ it("uses current FPL reports in the availability watch while retaining raw xP", 
   load.loadPlayers.mockResolvedValueOnce({ manifest: null, players: [player] });
   render(<SummaryPage />);
   expect(await screen.findAllByText("doubtful")).toHaveLength(2);
-  expect(screen.getByText("Unspecified injury")).toBeInTheDocument();
+  expect(screen.getAllByTitle(/Unspecified injury/)).toHaveLength(2);
   expect(screen.getAllByText("4.5")).toHaveLength(2);
   expect(JSON.stringify(player)).toBe(before);
 });
@@ -73,10 +78,11 @@ it("puts player decisions first and keeps forecast controls behind an accessible
   const user = userEvent.setup();
   render(<SummaryPage />);
   await screen.findByRole("heading", { name: "Summary" });
-  expect(screen.getByRole("link", { name: /Find your next pick/ })).toHaveAttribute("href", "#players");
-  expect(screen.getByRole("link", { name: /Score Prediction/ })).toHaveAttribute("href", "#score-prediction");
-  expect(screen.getByRole("link", { name: /Read the latest news/ })).toHaveAttribute("href", "#news");
-  expect(screen.getByText(/Forecast as of 2026-09-15/)).toBeVisible();
+  expect(screen.queryByRole("navigation", { name: "Explore this gameweek" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Copy GW briefing (LINE / Facebook)" })).toHaveAttribute("aria-expanded", "false");
+  expect(screen.getByText("2026-09-20 14:00 UTC")).toBeVisible();
+  const panel = screen.getByRole("heading", { name: "Availability & latest team news" }).parentElement!;
+  expect(within(panel).getByText("Latest published news")).toBeVisible();
   const details = screen.getByText("Data & forecast details").closest("details")!;
   expect(details).not.toHaveAttribute("open");
   expect(screen.getByText("Forecast reference: frozen")).not.toBeVisible();
@@ -90,7 +96,7 @@ it("never relabels an uncovered forecast as the current gameweek", async () => {
   vi.mocked(Date.now).mockReturnValue(Date.parse("2026-09-24T12:00:00Z"));
   load.loadSummary.mockResolvedValueOnce({ latest_run: { run_id: "frozen", season: "2026-27", gw_from: 5, gw_to: 5 }, next_gameweek: { gw: 6 } });
   render(<SummaryPage />);
-  expect(await screen.findByText("Not covered")).toBeInTheDocument();
+  expect(await screen.findByText("Next GW not covered")).toBeInTheDocument();
   expect(screen.getByText("Kickoff information unavailable")).toBeInTheDocument();
   expect(screen.getByText(/published next GW is not covered/)).toBeInTheDocument();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -101,7 +107,50 @@ it("rolls the homepage forward even when retained summary metadata still calls G
   await screen.findByRole("heading", { name: "Top 15 players · GW5" });
   vi.mocked(Date.now).mockReturnValue(Date.parse("2026-09-24T12:00:00Z"));
   fireEvent.focus(window);
-  expect(await screen.findByText("Not covered")).toBeVisible();
+  expect(await screen.findByText("Next GW not covered")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Top 15 players · GW5" })).not.toBeInTheDocument();
   expect(screen.queryByText(/First kickoff 2026-09-20/)).not.toBeInTheDocument();
+});
+
+it("shows the first kickoff in Bangkok time for Thai managers", async () => {
+  setLanguage("th", false);
+  render(<SummaryPage />);
+  expect(await screen.findByText("อา. 20 ก.ย. 21:00 น.")).toBeVisible();
+});
+
+it("ranks complete attacking and clean-sheet totals independently and counts both DGW legs", async () => {
+  const run = { run_id: "frozen", season: "2026-27", gw_from: 5, gw_to: 10 };
+  const fixture = (id: number, gw: number, goals: number | null, cs: number | null): TeamFixture => ({
+    fixture: id, gw, kickoff_time: "2026-09-20T14:00:00Z", was_home: true,
+    opponent_team_code: 99, opponent_short_name: "OPP", lambda_for: goals, lambda_against: 1,
+    probability_clean_sheet: cs, attack_ease_index: null, defence_ease_index: null,
+    overall_ease_index: null, official_fdr: null, ease_index_formula_version: "v1",
+    stage_a_league_average_team: false,
+  });
+  const team = (team_code: number, team_name: string, fixtures: TeamFixture[]): TeamRecord => ({
+    ...run, team_code, team_name, short_name: team_name.slice(0, 3), fixtures,
+    form: null, as_of: "2026-09-15T00:00:00Z",
+  });
+  const teams = [
+    team(1, "Alpha", [fixture(1, 5, 1.8, 0.22), fixture(2, 5, 2.3, 0.34), fixture(3, 10, 10, 1)]),
+    team(2, "Beta", [fixture(4, 6, 1.2, 0.68)]),
+    team(3, "Partial", [fixture(5, 6, 5, 0.9), fixture(6, 7, null, null)]),
+  ];
+  load.loadSummary.mockResolvedValueOnce({ latest_run: run });
+  load.loadPlayers.mockResolvedValueOnce({ manifest: null, players: [{
+    ...run, code: 1, web_name: "Player", position: "DEF", team_short_name: "ALP",
+    availability_status: "a", as_of: "2026-09-15T00:00:00Z",
+    fixtures: [{ ...fixture(1, 5, 1.8, 0.22), expected_points: 4.5 }, fixture(3, 10, 10, 1)],
+  }] });
+  load.loadFixtureMatrix.mockResolvedValueOnce({ teams, manifest: null, schedule: { teams: [] } });
+  render(<SummaryPage />);
+  const attack = (await screen.findByRole("heading", { name: "Top attacking runs" })).parentElement!;
+  const defence = screen.getByRole("heading", { name: "Top clean-sheet runs" }).parentElement!;
+  expect(within(within(attack).getAllByRole("listitem")[0]).getByText("Alpha")).toBeVisible();
+  expect(within(attack).getByText("4.10")).toBeVisible();
+  expect(within(defence).getAllByRole("listitem")[0]).toHaveTextContent("Beta");
+  expect(within(defence).getByText(/Exp\. CS · 28% avg/)).toHaveTextContent("0.56");
+  expect(within(attack).queryByText("Partial")).not.toBeInTheDocument();
+  expect(within(defence).queryByText("Partial")).not.toBeInTheDocument();
+  expect(within(attack).getByRole("link", { name: "Open Goals & %CS" })).toHaveAttribute("href", "#fixtures?tab=projections");
 });

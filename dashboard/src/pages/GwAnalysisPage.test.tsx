@@ -1,6 +1,9 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { GwAnalysisPage } from "./GwAnalysisPage";
+import { useState } from "react";
+import { LanguageToggle } from "@/components/LanguageToggle";
+import { setLanguage } from "@/lib/i18n";
+import { GwMatchupsView } from "./GwAnalysisPage";
 import { loadFixtureMatrix, loadSummary, type FixtureMatrixData } from "@/data/load";
 import { loadSdpStats } from "@/data/sdpStats";
 import type { SummaryData, TeamFixture, TeamRecord } from "@/data/types";
@@ -35,6 +38,7 @@ const summary: SummaryData = { latest_run: { run_id: "latest-record", season: "2
   top_xp: [], horizon_top_xp: [], flagged_top_xp: [], easiest_fixtures: [], hardest_fixtures: [], optimizer_plans: [], ease_index_formula_version: "v1" };
 
 beforeEach(() => {
+  setLanguage("en", false);
   vi.clearAllMocks();
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-09-19T10:00:00Z"));
   vi.stubGlobal("fetch", vi.fn());
@@ -45,9 +49,13 @@ beforeEach(() => {
   vi.mocked(shareGwBriefing).mockResolvedValue("shared");
   vi.mocked(prepareGwBriefingFacebook).mockResolvedValue({ url: "https://www.facebook.com/sharer/sharer.php?u=https%3A%2F%2Fwww.thecometfpl.com%2F", instruction: "Briefing copied. Paste the text into Facebook." });
 });
-afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
+afterEach(() => { act(() => setLanguage("en", false)); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-async function ready() { return screen.findByRole("textbox", { name: "Analysis message" }) as Promise<HTMLTextAreaElement>; }
+function GwAnalysisPage({ initialGw = null }: { initialGw?: number | null }) {
+  const [gw, setGw] = useState(initialGw);
+  return <><LanguageToggle /><GwMatchupsView requestedGw={gw} onGwChange={setGw} /></>;
+}
+async function ready() { return screen.findByLabelText(/Analysis message|ข้อความสรุป GW/) as Promise<HTMLTextAreaElement>; }
 function sources() { fireEvent.click(screen.getByText("Sources & how to read this")); }
 
 it("advances the default to the next scheduled GW and preserves an explicit historical selection", async () => {
@@ -73,13 +81,16 @@ it("shows the next scheduled GW as unavailable when its forecast has not been pu
   expect(screen.queryByRole("article")).not.toBeInTheDocument();
 });
 
-it("shows Score Prediction with unchanged goal averages and team clean-sheet chances, not invented score picks", async () => {
+it("shows published goal averages, team clean-sheet chances and a collapsed briefing", async () => {
   render(<GwAnalysisPage />);
   const text = await ready();
-  expect(screen.getByRole("heading", { name: "Score Prediction" })).toBeInTheDocument();
+  expect(screen.getByRole("heading", { name: "The fixture outlook" })).toBeVisible();
+  expect(text).not.toBeVisible();
+  fireEvent.click(screen.getByText("Show message text"));
+  expect(text).toBeVisible();
   expect(text).toHaveAttribute("readonly");
-  expect(text).toHaveAttribute("lang", "th");
-  expect(text.value).toContain("สรุป GW5");
+  expect(text).toHaveAttribute("lang", "en");
+  expect(text.value).toContain("GW5 | THE COMET FPL");
   expect(text.value).toContain("1. Alpha vs Beta\n📊 xG: ALP 1.80 – 1.80 BET · 🛡️ %CS: ALP 30.0% – 30.0% BET");
   expect(text.value).not.toContain("(2) - (2)");
   expect(screen.getByText(/Model expected goals \(xG\) and team clean-sheet probabilities/)).toBeInTheDocument();
@@ -90,7 +101,7 @@ it("shows Score Prediction with unchanged goal averages and team clean-sheet cha
   expect(screen.queryByRole("checkbox", { name: /Edit|review/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Reset draft" })).not.toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: /reason/i })).not.toBeInTheDocument();
-  expect(screen.getByRole("combobox", { name: "Forecast record" }).closest("details")).not.toHaveAttribute("open");
+  expect(screen.getByLabelText("Forecast record").closest("details")).not.toHaveAttribute("open");
   expect(fetchInsightStatus).not.toHaveBeenCalled();
   expect(fetchInsightSummary).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
@@ -100,7 +111,6 @@ it("selects only actual published GW keys and retains explicit vintage control i
   render(<GwAnalysisPage />); await ready();
   const gw = screen.getByRole("combobox", { name: "Gameweek" });
   expect(within(gw).getAllByRole("option").map(option => option.textContent)).toEqual(["GW5", "GW7"]);
-  fireEvent.click(screen.getByRole("button", { name: "English" }));
   expect((await ready()).value).toContain("1/2 fixtures match");
   fireEvent.change(gw, { target: { value: "7" } });
   expect((await ready()).value).toContain("GW7 | THE COMET FPL");
@@ -127,8 +137,9 @@ it("clears old copy/share feedback when language or GW changes", async () => {
   render(<GwAnalysisPage />); await ready();
   fireEvent.click(screen.getByRole("button", { name: "Copy text" }));
   await screen.findByRole("button", { name: "Copied" });
-  fireEvent.click(screen.getByRole("button", { name: "English" }));
-  expect(screen.getByRole("button", { name: "Copy text" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "TH" }));
+  expect(screen.getByRole("button", { name: "คัดลอกข้อความ" })).toBeEnabled();
+  act(() => setLanguage("en", false));
   expect(screen.queryByRole("button", { name: "Copied" })).not.toBeInTheDocument();
   fireEvent.change(screen.getByRole("combobox", { name: "Gameweek" }), { target: { value: "7" } });
   expect((await ready()).value).toContain("GW7");
@@ -208,4 +219,13 @@ it("does not call pending statistics unavailable or share a briefing that is sti
   rejectStats(new Error("Unavailable"));
   await ready();
   expect(screen.getByRole("button", { name: "Copy text" })).toBeEnabled();
+});
+
+it("honors a linked GW5 and shows its kickoff in Bangkok time", async () => {
+  vi.mocked(Date.now).mockReturnValue(Date.parse("2026-09-24T12:00:00Z"));
+  setLanguage("th", false);
+  render(<GwAnalysisPage initialGw={5} />);
+  const match = await screen.findByRole("article", { name: "Alpha v Beta" });
+  expect(screen.getByRole("combobox", { name: "เลือก Gameweek" })).toHaveValue("5");
+  expect(within(match).getByText("อา. 20 ก.ย. 21:00 น.")).toBeVisible();
 });

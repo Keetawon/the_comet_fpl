@@ -5,9 +5,18 @@ import { Sidebar } from "@/components/Sidebar";
 import {
   LANGUAGE_STORAGE_KEY,
   detectBrowserLanguage,
+  formatDisplayDateTime,
   initLanguage,
   resetLanguageForTests,
 } from "./i18n";
+
+it("shows Bangkok kickoff time and preserves the English UTC instant", () => {
+  const kickoff = "2026-12-12T15:00:00Z";
+  expect(formatDisplayDateTime(kickoff, "th", { includeWeekday: true })).toBe("ส. 12 ธ.ค. 22:00 น.");
+  expect(formatDisplayDateTime("2026-12-12T19:00:00Z", "th")).toBe("13 ธ.ค. 02:00 น.");
+  expect(formatDisplayDateTime(kickoff, "en")).toBe("2026-12-12 15:00 UTC");
+  expect(formatDisplayDateTime(null, "th")).toBe("—");
+});
 
 describe("Thai/English browser-aware i18n", () => {
   beforeEach(() => {

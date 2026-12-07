@@ -5,8 +5,9 @@ import type { FixtureScheduleOverlay, PlayerObservedActualsRecord, PlayerRecord,
 import { currentAvailability } from "./availability";
 import { buildMatchPreviews, previewNews, previewRest, type MatchPreview } from "./matchPreview";
 import { averageObservedPointsPerAppearance } from "./playerActuals";
+import { formatDisplayDateTime, type AppLanguage } from "./i18n";
 
-export type BriefingLanguage = "en" | "th";
+export type BriefingLanguage = AppLanguage;
 export interface SummaryBriefingInput {
   teams: readonly TeamRecord[];
   players: readonly PlayerRecord[];
@@ -20,21 +21,6 @@ export interface SummaryBriefingInput {
   language: BriefingLanguage;
 }
 export interface SummaryBriefing { text: string; fixtures: number; forecasts: number; warnings: string[] }
-
-const TH_DAYS = ["อา.", "จ.", "อ.", "พ.", "พฤ.", "ศ.", "ส."] as const;
-const TH_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."] as const;
-const pad2 = (n: number) => String(n).padStart(2, "0");
-
-const stamp = (value: string | null | undefined, language: BriefingLanguage = "en", withWeekday = false): string => {
-  if (!value || !Number.isFinite(Date.parse(value))) return "—";
-  const ms = Date.parse(value);
-  if (language === "th") {
-    const bkk = new Date(ms + 7 * 3600_000);
-    const wd = withWeekday ? `${TH_DAYS[bkk.getUTCDay()]} ` : "";
-    return `${wd}${bkk.getUTCDate()} ${TH_MONTHS[bkk.getUTCMonth()]} ${pad2(bkk.getUTCHours())}:${pad2(bkk.getUTCMinutes())} น.`;
-  }
-  return `${new Date(ms).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-};
 
 const EMPTY_STATUS_LINE = /^(?:✅\s*(?:Not specified\.?|ไม่ระบุ)|⚠️\s*(?:None reported\.?|ไม่มีรายชื่อรอเช็กฟิตเพิ่มเติม))$/u;
 
@@ -143,7 +129,7 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
       : `${language === "th" ? "[รอคำแปลไทย] " : ""}${compactReviewedNews(story.summary.en)}`;
     return [
       body,
-      `(${story.source_kind === "web" ? story.source_name : "@FFScout"} · ${stamp(story.published_at, language)})`,
+      `(${story.source_kind === "web" ? story.source_name : "@FFScout"} · ${formatDisplayDateTime(story.published_at, language)})`,
     ];
   };
   const lines = [
@@ -152,8 +138,8 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
       `☄️ สรุปก่อนเกม GW${gw} | THE COMET FPL (${matches.length} คู่ · ${run.season})`,
     ),
     say(
-      `Forecast: ${stamp(asOf, "en")} · News: ${stamp(news?.generated_at, "en")} · Rest: ${stamp(freshRest?.as_of, "en")}`,
-      `คาดการณ์: ${stamp(asOf, "th")} · ข่าว: ${stamp(news?.generated_at, "th")} · พัก: ${stamp(freshRest?.as_of, "th")}`,
+      `Forecast: ${formatDisplayDateTime(asOf, "en")} · News: ${formatDisplayDateTime(news?.generated_at, "en")} · Rest: ${formatDisplayDateTime(freshRest?.as_of, "en")}`,
+      `คาดการณ์: ${formatDisplayDateTime(asOf, "th")} · ข่าว: ${formatDisplayDateTime(news?.generated_at, "th")} · พัก: ${formatDisplayDateTime(freshRest?.as_of, "th")}`,
     ),
   ];
   if (run.run_id.startsWith("DEMO-")) lines.unshift(say("DEMO — synthetic forecasts, not current predictions.", "DEMO — ข้อมูลคาดการณ์สมมติ ไม่ใช่ผลปัจจุบัน"));
@@ -163,7 +149,7 @@ export function buildSummaryBriefing(input: SummaryBriefingInput): SummaryBriefi
       DIVIDER,
       `${index + 1}) ${match.home.team.team_name} vs ${match.away.team.team_name}`,
       `📊 xG: ${hShort} ${decimal(match.home.forecast.lambda_for)} – ${decimal(match.away.forecast.lambda_for)} ${aShort} · 🛡️ %CS: ${hShort} ${percent(match.home.forecast.probability_clean_sheet)} – ${percent(match.away.forecast.probability_clean_sheet)} ${aShort}`,
-      `🕒 ${stamp(match.kickoff_time, language, true)}`,
+      `🕒 ${formatDisplayDateTime(match.kickoff_time, language, { includeWeekday: true })}`,
     );
     const doubleLegs = [match.home, match.away].flatMap(side => {
       const fixtures = clubFixtures.get(side.team.team_code)!;

@@ -1,4 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
+import { LanguageToggle } from "@/components/LanguageToggle";
+import { setLanguage } from "@/lib/i18n";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadPlayerActuals, loadPlayerProvisionalActuals } from "@/data/load";
 import { loadNewsFeed, type NewsStory, type PublicNewsFeed } from "@/data/newsFeed";
@@ -40,6 +42,7 @@ function input(): SummaryBriefingInput & { teams: TeamRecord[]; players: PlayerR
   return { run, gw: 7, teams, players, actuals: players.map(player => history(player.code)), schedule: { schema_version: 2, semantics: "current_at_export_not_forecast_vintage", export_created_at: asOf, database_sha256: "a".repeat(64), teams: structuredClone(teams) }, news, rest, now, language: "en" };
 }
 beforeEach(() => {
+  setLanguage("en", false);
   vi.spyOn(Date, "now").mockReturnValue(now);
   vi.mocked(loadNewsFeed).mockResolvedValue(input().news!); vi.mocked(loadRestSummary).mockResolvedValue(input().rest!);
   vi.mocked(loadPlayerActuals).mockResolvedValue({ schema: "fpl.dashboard-player-actuals", json_schema_version: 9, players: input().actuals });
@@ -281,20 +284,21 @@ describe("combined public GW message", () => {
 it("loads context on demand, copies the complete message and switches languages", async () => {
   const data = input(), writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
-  render(<SummaryGwBriefing {...data} teams={[...data.teams]} players={[...data.players]} />);
+  render(<><LanguageToggle /><SummaryGwBriefing {...data} teams={[...data.teams]} players={[...data.players]} /></>);
   expect(loadNewsFeed).not.toHaveBeenCalled();
   expect(loadRestSummary).not.toHaveBeenCalled();
   expect(loadPlayerActuals).not.toHaveBeenCalled();
   expect(loadPlayerProvisionalActuals).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Create GW briefing" }));
-  const area = await screen.findByRole("textbox", { name: "Analysis message" });
+  fireEvent.click(screen.getByRole("button", { name: "Copy GW briefing (LINE / Facebook)" }));
+  const area = await screen.findByLabelText("Analysis message");
+  expect(area).not.toBeVisible();
   expect(area).toHaveValue(buildSummaryBriefing(data).text);
   expect((area as HTMLTextAreaElement).value).not.toContain("https://x.com/");
   fireEvent.click(screen.getByRole("button", { name: "Copy text" }));
   await screen.findByRole("button", { name: "Copied" });
   expect(writeText).toHaveBeenCalledWith(buildSummaryBriefing(data).text);
-  fireEvent.click(screen.getByRole("button", { name: "ไทย" }));
-  expect(screen.getByRole("textbox")).toHaveValue(buildSummaryBriefing({ ...data, language: "th" }).text);
+  fireEvent.click(screen.getByRole("button", { name: "TH" }));
+  expect(screen.getByLabelText("ข้อความสรุป GW")).toHaveValue(buildSummaryBriefing({ ...data, language: "th" }).text);
   expect((area as HTMLTextAreaElement).value).not.toContain("https://x.com/");
   expect((area as HTMLTextAreaElement).value).toContain("https://www.thecometfpl.com/#summary");
 });
@@ -307,14 +311,14 @@ it.each(["finalized failed", "provisional failed", "future capture", "conflictin
     players: [{ ...data.actuals[0], actuals: [{ ...data.actuals[0].actuals[0], team_code: 11 }] }],
   });
   render(<SummaryGwBriefing {...data} />);
-  fireEvent.click(screen.getByRole("button", { name: "Create GW briefing" }));
-  expect(await screen.findByRole("textbox")).toHaveValue(buildSummaryBriefing({ ...data, actuals: null }).text);
+  fireEvent.click(screen.getByRole("button", { name: "Copy GW briefing (LINE / Facebook)" }));
+  expect(await screen.findByLabelText("Analysis message")).toHaveValue(buildSummaryBriefing({ ...data, actuals: null }).text);
 });
 it("still offers score text when both context sources fail", async () => {
   vi.mocked(loadNewsFeed).mockRejectedValue(new Error("Offline")); vi.mocked(loadRestSummary).mockRejectedValue(new Error("Missing"));
   const data = input(); render(<SummaryGwBriefing {...data} teams={[...data.teams]} players={[...data.players]} />);
-  fireEvent.click(screen.getByRole("button", { name: "Create GW briefing" }));
-  const area = await screen.findByRole("textbox");
+  fireEvent.click(screen.getByRole("button", { name: "Copy GW briefing (LINE / Facebook)" }));
+  const area = await screen.findByLabelText("Analysis message");
   expect(area).toHaveValue(buildSummaryBriefing({ ...data, news: null, rest: null }).text);
 });
 

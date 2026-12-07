@@ -115,6 +115,33 @@ export function InsightSummaryPanel({
     }
   };
 
+  const facts = <>
+      {displayItems.length ? (
+        <ul className="mt-3 grid min-w-0 gap-2 text-sm md:grid-cols-2">
+          {displayItems.map((item) => (
+            <li key={item.id} className="min-w-0 [overflow-wrap:anywhere]">
+              {item.statement}
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="mt-3 text-sm text-muted-foreground">
+          {tx(
+            "No published evidence is available in this scope; missing values are not zero.",
+            "ยังไม่มีข้อมูลในช่วงที่เลือกไว้ (ช่องที่ไม่มีข้อมูลเราจะเว้นไว้ ไม่ได้ตีเป็นศูนย์ครับ)",
+          )}
+        </p>
+      )}
+  </>;
+  if (isHosted && result === null) {
+    return <details className={"min-w-0 rounded-lg border bg-card p-3 " + (className ?? "")} data-testid="insight-summary-panel">
+      <summary className="cursor-pointer text-sm font-semibold">{tx("Quick data summary & reading notes", "สรุปตัวเลขเบื้องต้นและหมายเหตุการอ่านข้อมูล")}</summary>
+      {facts}
+      {displayCaveats.length > 0 && <ul className="mt-3 space-y-1 border-t pt-3 text-xs text-muted-foreground">
+        {displayCaveats.map(caveat => <li key={caveat}>{caveat}</li>)}
+      </ul>}
+    </details>;
+  }
   return (
     <section
       className={`min-w-0 rounded-lg border bg-card p-4 ${className ?? ""}`}
@@ -143,22 +170,7 @@ export function InsightSummaryPanel({
         )}
       </div>
 
-      {displayItems.length ? (
-        <ul className="mt-3 grid min-w-0 gap-2 text-sm md:grid-cols-2">
-          {displayItems.map((item) => (
-            <li key={item.id} className="min-w-0 [overflow-wrap:anywhere]">
-              {item.statement}
-            </li>
-          ))}
-        </ul>
-      ) : (
-        <p className="mt-3 text-sm text-muted-foreground">
-          {tx(
-            "No published evidence is available in this scope; missing values are not zero.",
-            "ยังไม่มีข้อมูลในช่วงที่เลือกไว้ (ช่องที่ไม่มีข้อมูลเราจะเว้นไว้ ไม่ได้ตีเป็นศูนย์ครับ)",
-          )}
-        </p>
-      )}
+      {facts}
       {displayCaveats.length > 0 && (
         <details className="mt-3 space-y-1 border-t pt-3 text-xs text-muted-foreground">
           <summary className="cursor-pointer font-medium">{tx("How to read these insights", "อ่านตัวเลขชุดนี้ยังไงไม่ให้หลงทาง")}</summary>

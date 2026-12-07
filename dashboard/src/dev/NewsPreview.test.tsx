@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LanguageToggle } from "@/components/LanguageToggle";
+import { setLanguage } from "@/lib/i18n";
 import { NewsPage } from "@/pages/NewsPage";
 import { loadNewsFeed, type PublicNewsFeed } from "@/data/newsFeed";
 import LocalNewsPreview from "./NewsPreview";
@@ -11,6 +13,7 @@ vi.mock("@/data/newsFeed", async importOriginal => ({
 }));
 
 beforeEach(() => {
+  setLanguage("en", false);
   window.history.replaceState(null, "", "#news?preview=press-conferences");
   vi.mocked(loadNewsFeed).mockReset().mockResolvedValue({ schema: "fpl.public-news", schema_version: 1, semantics: "reported_news_not_forecast", generated_at: "2026-09-21T00:00:00Z", sources: [], stories: [], demo: false });
 });
@@ -29,10 +32,10 @@ describe("local press-conference simulation", () => {
   });
 
   it("keeps the preview selected through language changes and converts timetable time zones", async () => {
-    render(<LocalNewsPreview />);
+    render(<><LanguageToggle /><LocalNewsPreview /></>);
     await screen.findByRole("heading", { name: /BRIGHTON/ });
-    fireEvent.click(screen.getByRole("button", { name: "ไทย" }));
-    expect(window.location.hash).toBe("#news?preview=press-conferences&lang=th");
+    fireEvent.click(screen.getByRole("button", { name: "TH" }));
+    expect(window.location.hash).toBe("#news?preview=press-conferences");
     expect(screen.getByRole("heading", { name: /ไบรท์ตัน/ })).toBeInTheDocument();
     const timetable = screen.getByRole("region", { name: "ตารางแถลงข่าวจำลอง" });
     expect(within(timetable).getAllByText("09:00")).toHaveLength(3);
@@ -42,7 +45,7 @@ describe("local press-conference simulation", () => {
   });
 
   it("filters timetable and news together, preserves an honest pending club, and resets", async () => {
-    render(<LocalNewsPreview />);
+    render(<><LanguageToggle /><LocalNewsPreview /></>);
     await screen.findByRole("heading", { name: /BRIGHTON/ });
     fireEvent.change(screen.getByRole("combobox", { name: "Club" }), { target: { value: "6" } });
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
@@ -59,7 +62,7 @@ describe("local press-conference simulation", () => {
 
   it("ignores the preview query in production and loads the ordinary published feed", async () => {
     vi.stubEnv("DEV", false);
-    render(<LocalNewsPreview />);
+    render(<><LanguageToggle /><LocalNewsPreview /></>);
     await screen.findByText("No news has been published yet.");
     expect(loadNewsFeed).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("note")).not.toBeInTheDocument();
@@ -67,7 +70,7 @@ describe("local press-conference simulation", () => {
   });
 
   it("consolidates every sample club into a read-only bilingual message unaffected by card filters", async () => {
-    render(<LocalNewsPreview />);
+    render(<><LanguageToggle /><LocalNewsPreview /></>);
     await screen.findByRole("heading", { name: /BRIGHTON/ });
     const box = screen.getByRole("textbox", { name: "All-team roundup text" });
     expect(box).toHaveAttribute("readonly");
@@ -80,14 +83,14 @@ describe("local press-conference simulation", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "Search news" }), { target: { value: "not-a-story" } });
     expect(screen.queryByRole("article")).not.toBeInTheDocument();
     expect(box).toHaveValue(text);
-    fireEvent.click(screen.getByRole("button", { name: "ไทย" }));
+    fireEvent.click(screen.getByRole("button", { name: "TH" }));
     const translated = screen.getByRole("textbox", { name: "ข้อความสรุปข่าวทุกทีม" }) as HTMLTextAreaElement;
     expect(translated.value).toContain("ตัวอย่างสรุปข่าวสมมติ");
     expect(translated.value).toContain("ประเมินอีกครั้ง");
   });
 
   it("shows the partial roundup while other clubs are still pending", async () => {
-    render(<LocalNewsPreview />);
+    render(<><LanguageToggle /><LocalNewsPreview /></>);
     await screen.findByRole("heading", { name: /BRIGHTON/ });
     expect(screen.getByText(/without waiting for every club/)).toBeInTheDocument();
     expect((screen.getByRole("textbox", { name: "All-team roundup text" }) as HTMLTextAreaElement).value).toContain("3/6 sample clubs");
@@ -97,7 +100,7 @@ describe("local press-conference simulation", () => {
   it("copies the entire labelled roundup and offers manual selection when clipboard access fails", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { clipboard: { writeText } });
-    render(<LocalNewsPreview />);
+    render(<><LanguageToggle /><LocalNewsPreview /></>);
     await screen.findByRole("heading", { name: /BRIGHTON/ });
     const box = screen.getByRole("textbox", { name: "All-team roundup text" }) as HTMLTextAreaElement;
     fireEvent.click(screen.getByRole("button", { name: "Copy full roundup" }));

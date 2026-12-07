@@ -19,8 +19,7 @@ vi.mock("@/components/ThemeToggle", () => ({
   initTheme: vi.fn(),
 }));
 vi.mock("@/pages/SummaryPage", () => ({ SummaryPage: () => <h1>Summary route</h1> }));
-vi.mock("@/pages/FixtureMatrixPage", () => ({ FixtureMatrixPage: () => null }));
-vi.mock("@/pages/GwAnalysisPage", () => ({ GwAnalysisPage: () => <h1>GW Analysis route</h1> }));
+vi.mock("@/pages/GwAnalysisPage", () => ({ GwMatchupsView: ({ requestedGw }: { requestedGw: number | null }) => <p>Requested GW {requestedGw ?? "default"}</p> }));
 vi.mock("@/pages/PlayersPage", () => ({ PlayersPage: () => <h1>Players route</h1> }));
 vi.mock("@/pages/NextGwPage", () => ({ NextGwPage: () => null }));
 vi.mock("@/pages/PlanBuilderPage", () => ({ PlanBuilderPage: () => null }));
@@ -45,20 +44,27 @@ vi.mock("@/pages/TeamForecastVsActualPage", () => ({
 import App from "./App";
 
 describe("App deep-analytics routes", () => {
-  it.each(["#score-prediction", "#gw-analysis", "#gw-analysis?gw=5"])("opens Score Prediction from %s in hosted mode", async hash => {
+  it.each([
+    ["#score-prediction", null], ["#score-prediction?gw=5", 5], ["#gw-analysis", null],
+    ["#gw-analysis?gw=5", 5], ["#fixtures?tab=matchups&gw=5", 5],
+  ] as const)("opens GW Matchups from %s in hosted mode", async (hash, gw) => {
     vi.stubEnv("VITE_HOSTED_STATIC", "true");
     window.location.hash = hash;
     const historyLength = window.history.length;
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "GW Analysis route" })).toBeInTheDocument();
-    expect(screen.getByText("active:score-prediction")).toBeInTheDocument();
-    expect(window.location.hash).toBe(hash.replace("#gw-analysis", "#score-prediction"));
+    expect(await screen.findByRole("radio", { name: "GW Matchups" })).toBeChecked();
+    expect(screen.getByText("Requested GW " + (gw ?? "default"))).toBeInTheDocument();
+    expect(screen.getByText("active:fixtures")).toBeInTheDocument();
+    expect(window.location.hash.split("?")[0]).toBe("#fixtures");
+    const params = new URLSearchParams(window.location.hash.split("?")[1]);
+    expect(params.get("tab")).toBe("matchups");
+    expect(params.get("gw")).toBe(gw === null ? null : String(gw));
     expect(window.history.length).toBe(historyLength);
     act(() => { window.location.hash = "#players"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
     expect(await screen.findByRole("heading", { name: "Players route" })).toBeInTheDocument();
     act(() => { window.location.hash = "#gw-analysis"; window.dispatchEvent(new HashChangeEvent("hashchange")); });
-    expect(await screen.findByRole("heading", { name: "GW Analysis route" })).toBeInTheDocument();
-    expect(window.location.hash).toBe("#score-prediction");
+    expect(await screen.findByRole("radio", { name: "GW Matchups" })).toBeChecked();
+    expect(window.location.hash).toBe("#fixtures?tab=matchups");
   });
   it("keeps the SDP team route and sends retired SDP player bookmarks to Players", async () => {
     window.location.hash = "#team-stat-sdp";

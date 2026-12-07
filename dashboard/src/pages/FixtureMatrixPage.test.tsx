@@ -320,6 +320,7 @@ vi.mock("@/data/load", () => ({
 }));
 
 beforeEach(() => {
+  window.history.replaceState(null, "", "#fixtures");
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-08-20T12:00:00Z"));
   window.HTMLElement.prototype.scrollIntoView = vi.fn();
   vi.mocked(loadFixtureMatrix).mockResolvedValue({
@@ -346,10 +347,10 @@ describe("FixtureMatrixPage", () => {
     const user = userEvent.setup();
     const before = JSON.stringify([sample, schedule]);
     render(<FixtureMatrixPage />);
-    await screen.findByRole("radio", { name: "All competitions" });
-    expect(screen.getByLabelText("Calendar from")).toHaveValue("2026-10-06");
+    await user.click(screen.getByRole("radio", { name: "All competitions" }));
+    expect(await screen.findByLabelText("Calendar from")).toHaveValue("2026-10-06");
     expect(screen.queryByText("GW5")).not.toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "Gameweek matrix" }));
+    await user.click(screen.getByRole("radio", { name: "Difficulty matrix" }));
     expect(screen.getByRole("columnheader", { name: "GW6" })).toBeVisible();
     expect(screen.getByRole("columnheader", { name: "GW10" })).toBeVisible();
     expect(screen.queryByRole("columnheader", { name: "GW5" })).not.toBeInTheDocument();
@@ -359,12 +360,13 @@ describe("FixtureMatrixPage", () => {
     expect(screen.getByRole("columnheader", { name: "GW7" })).toBeVisible();
     expect(JSON.stringify([sample, schedule])).toBe(before);
   });
-  it("defaults to All competitions, Weekly and 10 GWs, including reset", async () => {
+  it("defaults to Goals & %CS and keeps the calendar weekly with 10 GWs by default", async () => {
     const user = userEvent.setup();
     render(<FixtureMatrixPage />);
-    expect(await screen.findByRole("radio", { name: "All competitions" })).toBeChecked();
-    expect(screen.queryByRole("radio", { name: "Match previews" })).not.toBeInTheDocument();
-    expect(screen.getByRole("radio", { name: "Weekly" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Goals & %CS" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "GW Matchups" })).toBeInTheDocument();
+    await user.click(screen.getByRole("radio", { name: "All competitions" }));
+    expect(await screen.findByRole("radio", { name: "Weekly" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "10 GWs" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "5 GWs" }));
     await user.click(screen.getByRole("radio", { name: "Daily" }));
@@ -387,7 +389,7 @@ describe("FixtureMatrixPage", () => {
     const before = JSON.stringify(teams);
     vi.mocked(loadFixtureMatrix).mockResolvedValueOnce({ teams, schedule, manifest: null, easeIndexFormulaVersion: "fixture-ease-v1" });
     render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     const table = await screen.findByRole("table", { name: "Fixture matrix" });
     expect(within(table).getByText("2026-27 GW1–4 · 4 matches · 1 provisional")).toBeInTheDocument();
     expect(within(table).getByText(/W2 D2 L0 · 5:2/)).toBeInTheDocument();
@@ -397,7 +399,7 @@ describe("FixtureMatrixPage", () => {
 
   it("renders one row per club with per-GW chips, blank slots, and all colour sources", async () => {
     render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Explain with AI" })).toBeInTheDocument();
     const fullscreenButton = screen.getByRole("button", {
@@ -424,7 +426,7 @@ describe("FixtureMatrixPage", () => {
   it("filters team rows with an OR multi-select and clears back to every club", async () => {
     const user = userEvent.setup();
     render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     const matrix = await screen.findByRole("table", { name: "Fixture matrix" });
 
     const teamFilter = screen.getByRole("button", { name: /^Team filter:/ });
@@ -478,7 +480,7 @@ describe("FixtureMatrixPage", () => {
     });
 
     render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await screen.findByText("Alpha");
     const teamFilter = screen.getByRole("button", { name: /^Team filter:/ });
     await user.click(teamFilter);
@@ -560,7 +562,7 @@ describe("FixtureMatrixPage", () => {
     });
 
     render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
     expect(screen.getByRole("combobox", { name: "Actual scope" })).toHaveTextContent(
       "Rolling 5",
@@ -591,7 +593,7 @@ describe("FixtureMatrixPage", () => {
 
   it("defaults to opponent-strength colouring: weak opponent green, strong opponent red", async () => {
     render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
     // Beta (model λ: scores little, concedes lots) reads ~90 -> green end
     const alphaGw1 = screen.getAllByTestId("chip").find(
@@ -609,7 +611,7 @@ describe("FixtureMatrixPage", () => {
 
   it("defaults the table to average opponent strength and sorts highest first", async () => {
     const { container } = render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
     expect(
       screen.getByRole("columnheader", { name: /Avg Opp str \(GW1-5\)/ }),
@@ -625,7 +627,7 @@ describe("FixtureMatrixPage", () => {
   it("switches the average, card headline, and tier bucket together for every source tab", async () => {
     const user = userEvent.setup();
     render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
 
     await user.click(screen.getByRole("radio", { name: "Attack" }));
@@ -698,7 +700,7 @@ describe("FixtureMatrixPage", () => {
       easeIndexFormulaVersion: "fixture-ease-v1",
     });
     const { container } = render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Row One")).toBeInTheDocument());
 
     const rowOne = () => screen.getByText("Row One").closest("tr")!;
@@ -834,7 +836,7 @@ describe("FixtureMatrixPage", () => {
   it("colours later fixtures with explicit proxies and current official FDR", async () => {
     const user = userEvent.setup();
     const { container } = render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
 
     expect(screen.getByRole("columnheader", { name: "GW5" })).toBeInTheDocument();
@@ -923,7 +925,7 @@ describe("FixtureMatrixPage", () => {
   it("keeps every modelled, blank, and schedule-only GW card in identical fixed columns", async () => {
     const user = userEvent.setup();
     const { container } = render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
 
     const expectFixedGameweekLayout = (expectedColumnCount: number) => {
@@ -977,7 +979,7 @@ describe("FixtureMatrixPage", () => {
   it("shows the shared rolling window, DGWs, nulls, and explicit season isolation", async () => {
     const user = userEvent.setup();
     render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
 
     expect(screen.getByRole("combobox", { name: "Actual scope" })).toHaveTextContent("Rolling 5");
@@ -1043,7 +1045,7 @@ describe("FixtureMatrixPage", () => {
     });
     const user = userEvent.setup();
     render(<FixtureMatrixPage />);
-    await userEvent.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
+    await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
 
     const alphaRow = screen.getByText("Alpha").closest("tr");
@@ -1097,8 +1099,12 @@ it("shows saved SDP fallback and attack/defence context on modelled fixture card
   vi.mocked(loadFixtureMatrix).mockResolvedValue({ teams, schedule, manifest: null, easeIndexFormulaVersion: "fixture-ease-v1" });
   const user = userEvent.setup();
   render(<FixtureMatrixPage />);
-  await user.click(await screen.findByRole("radio", { name: "Gameweek matrix" }));
-  expect(screen.getByLabelText("Forecast environment coverage")).toHaveTextContent(/fallback fixtures.*cold-start/);
+  await user.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
+  const coverage = await screen.findByLabelText("Forecast environment coverage");
+  expect(coverage).not.toBeVisible();
+  await user.click(screen.getByText("Model coverage & technical notes"));
+  expect(coverage).toBeVisible();
+  expect(coverage).toHaveTextContent(/fallback fixtures.*cold-start/);
   const chips = screen.getAllByTestId("chip");
   expect(chips[0]).toHaveTextContent(/SDP fallback.*cold-start/);
   expect(chips[0]).toHaveAttribute("title", expect.stringMatching(/Atk .*Def .*λ for .*λ against.*incomplete/));
@@ -1107,7 +1113,8 @@ it("shows saved SDP fallback and attack/defence context on modelled fixture card
 it("renders sequential compact Goal Projection (Blue->Grey) and Clean Sheet % (Green->Red) tables with fullscreen, 10-GW schedule cards, and 2-club rotation", async () => {
   const user = userEvent.setup();
   render(<FixtureMatrixPage />);
-  await user.click(await screen.findByRole("radio", { name: "Goals & %CS" }));
+  expect(screen.getByRole("radio", { name: "Goals & %CS" })).toBeChecked();
+  await screen.findByRole("button", { name: "Capture Goal projection table" });
 
   const goalsTable = await screen.findByRole("table", { name: "Goal projection" });
   const csTable = await screen.findByRole("table", { name: "Clean sheet %" });

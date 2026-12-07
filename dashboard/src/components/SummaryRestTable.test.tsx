@@ -7,7 +7,7 @@ import type { PlayerFixture, PlayerRecord } from "@/data/types";
 import { topNextPlayers } from "@/lib/summaryRest";
 
 vi.mock("@/data/restSummary", () => ({ loadRestSummary: vi.fn() }));
-const player = { code: 1, season: "2026-27", team_code: 10, web_name: "First player", team_short_name: "TST", position: "MID", fixtures: [{ fixture: 41, gw: 5, kickoff_time: "2026-09-20T14:00:00Z" } as PlayerFixture] } as PlayerRecord;
+const player = { code: 1, season: "2026-27", team_code: 10, web_name: "First player", team_short_name: "TST", position: "MID", fixtures: [{ fixture: 41, gw: 5, kickoff_time: "2026-09-20T14:00:00Z", opponent_short_name: "NXT", was_home: true } as PlayerFixture] } as PlayerRecord;
 const report = { schema_version: 1, season: "2026-27", as_of: "2026-09-19T08:00:00Z", window_hours: 168, players: [{
   code: 1, team_code: 10, verdict: "unknown", next_fixture: { fixture_id: 41, gw: 5, kickoff: "2026-09-20T14:00:00Z", opponent_name: "Next team", was_home: true },
   last_appearance: null, rest_days: null, rest_hours: null, midweek_appearances: 0, midweek_nominal_minutes: null,
@@ -20,6 +20,7 @@ it("keeps raw xP visible when the optional old-generation sidecar is absent", as
   render(<SummaryRestTable players={[{ player, xp: 6.7 }]} gw={5} />);
   expect(await screen.findByText(/Rest evidence unavailable/)).toBeInTheDocument();
   expect(screen.getByText("6.7")).toBeInTheDocument();
+  expect(screen.getByText("NXT (H)")).toBeVisible();
   expect(screen.getByText("Unknown")).toBeInTheDocument();
   expect(screen.queryByText("No midweek appearance")).not.toBeInTheDocument();
 });
@@ -69,8 +70,12 @@ it("keeps a transfer's witnessed club distinct from the current forecast club", 
     kickoff: "2026-09-13T14:00:00Z", opponent_name: "Past opponent", nominal_minutes: 90, fpl_minutes: 89,
   } }] });
   render(<SummaryRestTable players={[{ player, xp: 6.7 }]} gw={5} />);
-  expect(await screen.findByText(/appearance was for club code 20; current forecast club code 10/)).toBeInTheDocument();
-  expect(screen.getByText("SDP: 90 nominal min · FPL: 89 min")).toBeInTheDocument();
+  await screen.findByText("2026-09-19 08:00 UTC");
+  const provenance = screen.getByText(/appearance was for club code 20; current forecast club code 10/);
+  expect(provenance).not.toBeVisible();
+  await userEvent.click(screen.getByText("Evidence & limits"));
+  expect(provenance).toBeVisible();
+  expect(screen.getByText(/SDP 90 min · FPL 89 min/)).toBeVisible();
 });
 
 it("keeps source time visible and moves detailed rest limits into a disclosure", async () => {

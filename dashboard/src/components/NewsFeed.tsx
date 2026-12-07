@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { ArrowUpRight, Copy, ExternalLink, Newspaper, Search, Share2 } from "lucide-react";
 import { loadNewsFeed, type NewsCategory, type NewsStory, type PublicNewsFeed } from "@/data/newsFeed";
-import { getLanguage, useLanguage } from "@/lib/i18n";
+import { formatDisplayDateTime, setLanguage, useLanguage } from "@/lib/i18n";
 import { newsShareLinks, newsStoryUrl, shareNews, type NewsLanguage } from "@/lib/newsShare";
 import { NewsRoundup } from "./NewsRoundup";
 
@@ -50,7 +50,6 @@ const categoryTone: Record<NewsCategory, string> = {
 };
 const fieldClass = "min-h-11 rounded-lg border bg-background px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-2";
 const actionClass = "inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium transition-colors hover:bg-muted focus-visible:outline-2 focus-visible:outline-offset-2 disabled:cursor-not-allowed disabled:opacity-40";
-const utc = (value: string, language: NewsLanguage) => `${new Intl.DateTimeFormat(language === "th" ? "th-TH" : "en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }).format(new Date(value))} UTC`;
 const routeQuery = () => new URLSearchParams(window.location.hash.split("?", 2)[1] ?? "");
 
 function NewsCard({ story, language, demo, selected, compact }: { story: NewsStory; language: NewsLanguage; demo: boolean; selected: boolean; compact: boolean }) {
@@ -89,7 +88,7 @@ function NewsCard({ story, language, demo, selected, compact }: { story: NewsSto
     <div className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
       <span className="font-medium">{story.source_name}</span>
       <span>{story.rendering === "ai_summary" ? t.ai : t.original}</span>
-      <p>{story.published_at ? <>{story.source_kind === "fpl" ? t.fplTime : t.publication}: <time dateTime={story.published_at}>{utc(story.published_at, language)}</time></> : t.notTime}</p>
+      <p>{story.published_at ? <>{story.source_kind === "fpl" ? t.fplTime : t.publication}: <time dateTime={story.published_at}>{formatDisplayDateTime(story.published_at, language)}</time></> : t.notTime}</p>
     </div>
     {!compact && <>
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
@@ -103,8 +102,8 @@ function NewsCard({ story, language, demo, selected, compact }: { story: NewsSto
       {feedback && <p className="mt-2 text-xs text-muted-foreground" role="status">{feedback}</p>}
       <details className="mt-3 text-xs text-muted-foreground"><summary className="w-fit cursor-pointer py-2 focus-visible:outline-2">{t.coverage}</summary><div className="mt-1 space-y-2 break-words">
         <p>{coverageSource}</p>
-        <p>{t.captured}: {utc(story.known_at, language)}</p>
-        {story.summarized_at && <p>{t.ai}: {utc(story.summarized_at, language)} · {story.ai_model}</p>}
+        <p>{t.captured}: {formatDisplayDateTime(story.known_at, language)}</p>
+        {story.summarized_at && <p>{t.ai}: {formatDisplayDateTime(story.summarized_at, language)} · {story.ai_model}</p>}
         {!demo && <a className="inline-block underline underline-offset-2" href={newsStoryUrl(story.id, language)}>{t.storyLink}</a>}
       </div></details>
     </>}
@@ -119,23 +118,14 @@ export interface NewsPreview {
   sidebar: (language: NewsLanguage, selectedTeam: string) => ReactNode;
 }
 
-function resolveNewsLanguage(fallback: NewsLanguage): NewsLanguage {
-  const param = routeQuery().get("lang");
-  return param === "th" ? "th" : param === "en" ? "en" : fallback;
-}
-
 export function NewsFeed({ compact = false, preview }: { compact?: boolean; preview?: NewsPreview }) {
-  const { lang: appLang } = useLanguage();
+  const { lang: language } = useLanguage();
   const demoPreview = import.meta.env.DEV && preview?.feed.demo ? preview : undefined;
   const [state, setState] = useState<{ status: "loading" | "unavailable" } | { status: "ready"; data: PublicNewsFeed }>({ status: "loading" });
-  const [language, setLanguage] = useState<NewsLanguage>(() => resolveNewsLanguage(getLanguage()));
   const [sharedId, setSharedId] = useState<string | null>(() => compact ? null : routeQuery().get("story"));
   const [query, setQuery] = useState("");
   const [team, setTeam] = useState("");
   const [category, setCategory] = useState<NewsCategory | "">("");
-  useEffect(() => {
-    setLanguage(resolveNewsLanguage(appLang));
-  }, [appLang]);
   useEffect(() => {
     if (demoPreview) {
       setState({ status: "ready", data: demoPreview.feed });
@@ -149,7 +139,13 @@ export function NewsFeed({ compact = false, preview }: { compact?: boolean; prev
   }, [demoPreview]);
   useEffect(() => {
     if (compact) return;
-    const changed = () => { setSharedId(routeQuery().get("story")); setLanguage(resolveNewsLanguage(getLanguage())); };
+    const changed = () => {
+      const params = routeQuery();
+      setSharedId(params.get("story"));
+      const sharedLanguage = params.get("lang");
+      if (sharedLanguage === "en" || sharedLanguage === "th") setLanguage(sharedLanguage, false);
+    };
+    changed();
     window.addEventListener("hashchange", changed);
     return () => window.removeEventListener("hashchange", changed);
   }, [compact]);
@@ -169,40 +165,30 @@ export function NewsFeed({ compact = false, preview }: { compact?: boolean; prev
     .sort((a, b) => Date.parse(b.known_at) - Date.parse(a.known_at) || a.id.localeCompare(b.id)), [feed, query, team]);
   const filtered = searched.filter(story => !category || story.category === category);
   const stories = compact ? filtered.slice(0, 3) : filtered;
-  const changeLanguage = (next: NewsLanguage) => {
-    setLanguage(next);
-    if (!compact) {
-      const params = routeQuery();
-      params.set("lang", next);
-      window.history.replaceState(null, "", `#news?${params}`);
-    }
-  };
   const reset = () => { setQuery(""); setTeam(""); setCategory(""); };
 
-  return <section className={compact ? "min-w-0 comet-glass rounded-2xl border p-4 sm:p-6" : "min-w-0"} aria-label={t.title}>
+  return <section className={"min-w-0"} aria-label={t.title}>
     <header className={`flex flex-wrap items-start justify-between gap-4 ${compact ? "" : "comet-glass rounded-2xl border p-4 sm:p-6"}`}>
       <div className="max-w-2xl">
         {!compact && <p className="mb-3 flex items-center gap-2 text-xs font-bold tracking-[0.14em] text-sidebar-accent-foreground"><Newspaper className="size-4" aria-hidden="true" />{t.eyebrow}</p>}
         {compact ? <h2 className="text-lg font-semibold tracking-tight">{t.latest}</h2> : <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">{t.title}</h1>}
         {!compact && <p className="mt-3 max-w-xl text-base leading-relaxed text-muted-foreground">{t.intro}</p>}
-        {feed && <p className="mt-3 text-xs leading-relaxed text-muted-foreground">{t.generated}: <time dateTime={feed.generated_at}>{utc(feed.generated_at, language)}</time></p>}
+        {feed && (compact || demoPreview) && <p className="mt-1 text-xs text-muted-foreground">{t.generated} <time dateTime={feed.generated_at}>{formatDisplayDateTime(feed.generated_at, language)}</time></p>}
       </div>
-      <div className="flex shrink-0 rounded-lg border bg-background p-1" aria-label="News language">{(["en", "th"] as const).map(lang => <button type="button" key={lang} lang={lang} aria-pressed={language === lang} onClick={() => changeLanguage(lang)} className={`min-h-11 rounded-md px-4 py-2 text-sm font-semibold focus-visible:outline-2 ${language === lang ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted"}`}>{lang === "en" ? "English" : "ไทย"}</button>)}</div>
     </header>
     {feed?.demo && <p role="note" className="mt-4 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200">{t.demo}</p>}
-    {!compact && demoPreview?.header(language)}
-    {!compact && feed && !demoPreview && <NewsRoundup feed={feed} language={language} />}
     {!compact && feed && feed.stories.length > 0 && <div className="mt-6 space-y-4">
       <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-row"><label className="relative col-span-2 min-w-0 flex-1"><Search className="pointer-events-none absolute top-3.5 left-3 size-4 text-muted-foreground" aria-hidden="true" /><span className="sr-only">{t.search}</span><input value={query} onChange={event => setQuery(event.target.value)} placeholder={t.search} className={`${fieldClass} w-full pl-9`} /></label><label><span className="sr-only">{t.club}</span><select value={team} onChange={event => setTeam(event.target.value)} className={`${fieldClass} w-full sm:max-w-56`}><option value="">{t.allTeams}</option>{clubs.map(([code, name]) => <option value={code} key={code}>{name}</option>)}</select></label><button type="button" className={fieldClass} onClick={reset}>{t.reset}</button></div>
       <div className="comet-news-topics flex max-w-full gap-2 overflow-x-auto pb-2 sm:flex-wrap" role="group" aria-label={language === "th" ? "ประเภทข่าว" : "News category"}>{(["", ...Object.keys(categoryNames)] as (NewsCategory | "")[]).map(key => <button type="button" key={key} aria-pressed={category === key} onClick={() => setCategory(key)} className={`inline-flex min-h-11 shrink-0 items-center gap-2 whitespace-nowrap rounded-full border px-3.5 py-2 text-sm font-medium focus-visible:outline-2 ${category === key ? "border-primary bg-primary text-primary-foreground" : "bg-card hover:bg-muted"}`}>
         {key ? categoryNames[key][language] : t.all}<span aria-hidden="true" className="tabular-nums opacity-60">{key ? searched.filter(story => story.category === key).length : searched.length}</span>
       </button>)}</div>
     </div>}
+    {!compact && (demoPreview ? demoPreview.header(language) : feed && <NewsRoundup feed={feed} language={language} />)}
     {sharedId && feed && !feed.stories.some(story => story.id === sharedId) && <p role="status" className="mt-4 text-sm text-muted-foreground">{t.noStory}</p>}
     <div className={compact ? "mt-5" : "mt-5 grid gap-6 xl:grid-cols-[minmax(0,1fr)_17rem]"}>
       <div className="min-w-0">
         {!compact && feed && feed.stories.length > 0 && <div className="mb-3 flex flex-wrap justify-between gap-2 text-xs text-muted-foreground" aria-live="polite"><p>{t.showing} {stories.length} / {feed.stories.length} {t.total}</p><p>{t.newest}</p></div>}
-        {state.status !== "ready" || stories.length === 0 ? <div className="rounded-xl border border-dashed bg-muted/20 px-5 py-10 text-center text-sm text-muted-foreground" role="status"><Newspaper className="mx-auto mb-3 size-6" aria-hidden="true" />{state.status === "loading" ? t.loading : state.status === "unavailable" ? t.unavailable : feed?.stories.length ? t.noMatches : t.empty}</div> : <div className={compact ? "divide-y" : "space-y-4"}>{stories.map(story => <NewsCard story={story} language={language} demo={feed!.demo} selected={story.id === sharedId} compact={compact} key={story.id} />)}</div>}
+        {state.status !== "ready" || stories.length === 0 ? <div className="rounded-2xl border border-dashed bg-card px-5 py-10 text-center text-sm text-muted-foreground" role="status"><Newspaper className="mx-auto mb-3 size-6" aria-hidden="true" />{state.status === "loading" ? t.loading : state.status === "unavailable" ? t.unavailable : feed?.stories.length ? t.noMatches : t.empty}</div> : <div className={compact ? "divide-y" : "space-y-4"}>{stories.map(story => <NewsCard story={story} language={language} demo={feed!.demo} selected={story.id === sharedId} compact={compact} key={story.id} />)}</div>}
       </div>
       {!compact && <aside className="space-y-4 self-start">
         {demoPreview?.sidebar(language, team)}
@@ -210,9 +196,9 @@ export function NewsFeed({ compact = false, preview }: { compact?: boolean; prev
         <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-5 dark:border-amber-900 dark:bg-amber-950/20"><h2 className="text-sm font-semibold">{t.context}</h2><p className="mt-2 text-sm leading-relaxed text-muted-foreground">{t.contextText}</p><p className="mt-3 text-xs leading-relaxed text-muted-foreground">{t.limited}</p></div>
       </aside>}
     </div>
-    <footer className="mt-5 border-t pt-4">
+    <footer className={compact ? "mt-5 border-t pt-4" : "mt-5"}>
       {compact && <a href={`#news?lang=${language}`} className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold underline underline-offset-4">{t.viewAll}<ArrowUpRight className="size-4" aria-hidden="true" /></a>}
-      <details className="text-xs text-muted-foreground"><summary className="w-fit cursor-pointer py-2 font-medium focus-visible:outline-2">{t.coverage}</summary><div className="mt-2 space-y-3 leading-relaxed"><p>{t.bound}</p><p>{t.limited}</p>{feed?.sources.map(source => <div key={source.source_id} className="rounded-lg border bg-muted/20 p-3"><p className="font-medium text-foreground">{source.source_name} · {t.sourceStatus[source.status]}</p><p>{source.last_success_at ? `${t.capturedAt}: ${utc(source.last_success_at, language)}` : t.stale}</p>{source.last_checked_at && <p>{t.checked}: {utc(source.last_checked_at, language)}</p>}{source.message && <p>{source.message}</p>}</div>)}</div></details>
+      <details className={compact ? "text-xs text-muted-foreground" : "rounded-2xl border bg-card p-3 sm:p-4 text-xs text-muted-foreground"}><summary className="w-fit cursor-pointer py-1 font-medium text-foreground focus-visible:outline-2">{t.coverage}</summary><div className="mt-2 space-y-3 leading-relaxed"><p>{t.bound}</p><p>{t.limited}</p>{feed?.sources.map(source => <div key={source.source_id} className="rounded-lg border bg-muted/20 p-3"><p className="font-medium text-foreground">{source.source_name} · {t.sourceStatus[source.status]}</p><p>{source.last_success_at ? `${t.capturedAt}: ${formatDisplayDateTime(source.last_success_at, language)}` : t.stale}</p>{source.last_checked_at && <p>{t.checked}: {formatDisplayDateTime(source.last_checked_at, language)}</p>}{source.message && <p>{source.message}</p>}</div>)}</div></details>
     </footer>
   </section>;
 }

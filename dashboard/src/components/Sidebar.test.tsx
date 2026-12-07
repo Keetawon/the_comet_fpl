@@ -19,17 +19,16 @@ describe("Sidebar", () => {
     vi.stubEnv("VITE_HOSTED_STATIC", "true");
     render(<Sidebar active="summary" onNavigate={vi.fn()} variant="drawer" />);
     expect(screen.getByRole("navigation", { name: "All pages" })).toHaveAttribute("data-variant", "drawer");
-    expect(screen.getByRole("button", { name: "Score Prediction" })).toHaveTextContent("Score Prediction");
+    expect(screen.getByRole("button", { name: "Fixture matrix" })).toHaveTextContent("Fixture matrix");
     expect(screen.queryByRole("button", { name: "Plan builder" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Collapse sidebar" })).not.toBeInTheDocument();
   });
 
-  it("navigates to Score Prediction separately from Fixture matrix", () => {
+  it("exposes one Fixtures destination for all fixture views", () => {
     const onNavigate = vi.fn();
-    render(<Sidebar active="score-prediction" onNavigate={onNavigate} />);
-    expect(screen.getByRole("button", { name: "Score Prediction" })).toHaveAttribute("aria-current", "page");
-    fireEvent.click(screen.getByRole("button", { name: "Score Prediction" }));
-    expect(onNavigate).toHaveBeenCalledWith("score-prediction");
+    render(<Sidebar active="fixtures" onNavigate={onNavigate} />);
+    expect(screen.getByRole("button", { name: "Fixture matrix" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("button", { name: "Score Prediction" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Fixture matrix" }));
     expect(onNavigate).toHaveBeenCalledWith("fixtures");
   });

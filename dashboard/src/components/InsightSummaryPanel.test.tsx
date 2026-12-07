@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { InsightSummaryPanel, type RemoteInsightConfig } from "./InsightSummaryPanel";
@@ -163,13 +163,16 @@ describe("InsightSummaryPanel", () => {
     expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 
-  it("omits unavailable hosted AI controls and makes no provider request", () => {
+  it("collapses hosted facts and omits AI controls and provider requests", () => {
     vi.stubEnv("VITE_HOSTED_STATIC", "true");
     render(panel());
 
     expect(screen.queryByRole("button", { name: "Explain with AI" })).not.toBeInTheDocument();
     expect(screen.queryByText(/disabled in the hosted static dashboard/i)).not.toBeInTheDocument();
-    expect(screen.getByText("5 players are visible.")).toBeVisible();
+    const fact = screen.getByText("5 players are visible.");
+    expect(fact).not.toBeVisible();
+    fireEvent.click(screen.getByText("Quick data summary & reading notes"));
+    expect(fact).toBeVisible();
     expect(fetchInsightStatus).not.toHaveBeenCalled();
     expect(fetchInsightSummary).not.toHaveBeenCalled();
   });
