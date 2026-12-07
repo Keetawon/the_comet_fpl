@@ -1,6 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { toSvg } from "html-to-image";
-import { captureShareData, captureSvgToPng, captureTable, cloneCaptureContent } from "./tableCapture";
+import { captureMediaUrl, playerPhotoUrl, teamBadgeUrl } from "./images";
+import {
+  captureShareData,
+  captureSvgToPng,
+  captureTable,
+  cloneCaptureContent,
+  inlineCaptureImages,
+  resetCaptureImageCacheForTests,
+} from "./tableCapture";
 
 vi.mock("html-to-image", () => ({ toSvg: vi.fn() }));
 beforeEach(() => {
@@ -14,7 +22,7 @@ beforeEach(() => {
   } as unknown as CanvasRenderingContext2D);
   vi.spyOn(HTMLCanvasElement.prototype, "toBlob").mockImplementation(callback => callback(new Blob(["png"], { type: "image/png" })));
 });
-afterEach(() => { document.body.replaceChildren(); vi.restoreAllMocks(); vi.useRealTimers(); });
+afterEach(() => { resetCaptureImageCacheForTests(); document.body.replaceChildren(); vi.unstubAllEnvs(); vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe("table image capture", () => {
   it("retains displayed order, missing values and selection while expanding scroll bounds only on the clone", () => {
@@ -102,5 +110,60 @@ describe("table image capture", () => {
     controller.abort(new Error("cancelled"));
     await expect(captureSvgToPng("data:image/svg+xml,test", 100, 200, controller.signal)).rejects.toThrow("cancelled");
     expect(HTMLCanvasElement.prototype.toBlob).not.toHaveBeenCalled();
+  });
+
+  it("maps club badges and player photos to CORS-safe R2 or local proxy URLs", () => {
+    vi.stubEnv("VITE_PUBLIC_DATA_POINTER", "https://data.thecometfpl.com/current.json");
+    expect(captureMediaUrl(teamBadgeUrl(3))).toBe("https://data.thecometfpl.com/media/badges/70/t3.png");
+    expect(captureMediaUrl(playerPhotoUrl(141746))).toBe("https://data.thecometfpl.com/media/players/110x140/141746.png");
+    expect(captureMediaUrl("https://resources.premierleague.com/premierleague/photos/players/110x140/p141746.png"))
+      .toBe("https://data.thecometfpl.com/media/players/110x140/141746.png");
+    expect(captureMediaUrl("https://example.com/other.png")).toBeNull();
+
+    vi.stubEnv("VITE_PUBLIC_DATA_POINTER", "");
+    expect(captureMediaUrl(teamBadgeUrl(3))).toBe("/fpl-media/premierleague/badges/70/t3.png");
+    expect(captureMediaUrl(playerPhotoUrl(141746))).toBe("/fpl-media/premierleague25/photos/players/110x140/141746.png");
+  });
+
+  it("deduplicates badge fetches, inlines PNG data URLs, and degrades missing photos to monogram chips", async () => {
+    vi.stubEnv("VITE_PUBLIC_DATA_POINTER", "https://data.thecometfpl.com/current.json");
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.endsWith("/t3.png")) {
+        return new Response(pngBytes, { status: 200, headers: { "Content-Type": "image/png" } });
+      }
+      return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain" } });
+    });
+
+    const root = document.createElement("div");
+    root.innerHTML = [
+      `<img id="b1" src="${teamBadgeUrl(3)}" data-avatar-fallback="ARS" loading="lazy" decoding="async" style="width:20px;height:20px">`,
+      `<img id="b2" src="${teamBadgeUrl(3)}" data-avatar-fallback="ARS" loading="lazy" decoding="async" style="width:14px;height:14px">`,
+      `<img id="p1" src="${playerPhotoUrl(999999)}" data-avatar-fallback="BF" loading="lazy" decoding="async" style="width:28px;height:28px">`,
+    ].join("");
+    document.body.append(root);
+
+    await inlineCaptureImages(root, new AbortController().signal);
+
+    // Two identical Arsenal badges collapse into one network request + one failed player request.
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    const imgs = root.querySelectorAll("img");
+    expect(imgs).toHaveLength(2);
+    expect(imgs[0].getAttribute("src")).toMatch(/^data:image\/png;base64,/);
+    expect(imgs[1].getAttribute("src")).toBe(imgs[0].getAttribute("src"));
+    expect(imgs[0].hasAttribute("loading")).toBe(false);
+    expect(imgs[0].hasAttribute("decoding")).toBe(false);
+
+    // Missing player photo degrades to a monogram chip instead of a blank hole.
+    const fallbackChip = root.querySelector("span");
+    expect(fallbackChip?.textContent).toBe("BF");
+
+    // Second capture reuses cached badge data URL with zero additional badge fetches.
+    const second = document.createElement("div");
+    second.innerHTML = `<img src="${teamBadgeUrl(3)}" data-avatar-fallback="ARS">`;
+    await inlineCaptureImages(second, new AbortController().signal);
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
+    expect(second.querySelector("img")!.getAttribute("src")).toMatch(/^data:image\/png;base64,/);
   });
 });

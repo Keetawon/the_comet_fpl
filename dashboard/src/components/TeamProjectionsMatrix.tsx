@@ -950,8 +950,8 @@ export function TeamProjectionsMatrix({
           >
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-1.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-semibold">Goal Projection</h2>
-                <span className="text-muted-foreground">
+                <h2 className="text-sm font-semibold whitespace-nowrap">Goal Projection</h2>
+                <span className="text-muted-foreground whitespace-nowrap">
                   GW{gwFrom}–GW{gwTo} · High = Deep Blue, Low = Grey
                 </span>
                 <span
@@ -961,7 +961,7 @@ export function TeamProjectionsMatrix({
                   {GOALS_PROJECTION_LEGEND.map((item) => (
                     <span
                       key={item.bucket}
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${GOAL_BUCKET_CLASSES[item.bucket]}`}
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap ${GOAL_BUCKET_CLASSES[item.bucket]}`}
                     >
                       {item.label}
                     </span>
@@ -969,6 +969,7 @@ export function TeamProjectionsMatrix({
                 </span>
               </div>
               <Button
+                data-capture-exclude
                 variant="outline"
                 size="sm"
                 className="h-7 px-2 text-xs"
@@ -1266,8 +1267,8 @@ export function TeamProjectionsMatrix({
           >
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b bg-card px-3 py-1.5 text-xs">
               <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-sm font-semibold">Clean Sheet (%CS)</h2>
-                <span className="text-muted-foreground">
+                <h2 className="text-sm font-semibold whitespace-nowrap">Clean Sheet (%CS)</h2>
+                <span className="text-muted-foreground whitespace-nowrap">
                   GW{gwFrom}–GW{gwTo} · High = Green, Low = Red · Tick 2 clubs for rotation
                 </span>
                 <span
@@ -1277,14 +1278,14 @@ export function TeamProjectionsMatrix({
                   {CS_PROJECTION_LEGEND.map((item) => (
                     <span
                       key={item.bucket}
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${CS_BUCKET_CLASSES[item.bucket]}`}
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap ${CS_BUCKET_CLASSES[item.bucket]}`}
                     >
                       {item.label}
                     </span>
                   ))}
                 </span>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div data-capture-exclude className="flex items-center gap-1.5">
                 {activePairCodes.length > 0 && (
                   <Button
                     variant="outline"

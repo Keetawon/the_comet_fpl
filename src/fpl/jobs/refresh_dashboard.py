@@ -519,6 +519,7 @@ def main(argv: list[str] | None = None) -> int:
                 report["status"] = "COMPLETE"
                 if args.r2_config is not None:
                     from fpl.publish.r2_dashboard import publish_r2_dashboard
+                    from fpl.publish.r2_media import sync_r2_media
 
                     report["public_publication"] = {"status": "RUNNING"}
                     save("r2_publication")
@@ -537,6 +538,18 @@ def main(argv: list[str] | None = None) -> int:
                                 "local refresh completed"
                             ),
                         }
+                    else:
+                        try:
+                            report["media_sync"] = sync_r2_media(
+                                destination / "generation" / "data",
+                                args.r2_config,
+                                sdp_dir=destination / "generation" / "sdp",
+                            )
+                        except Exception as exc:
+                            report["media_sync"] = {
+                                "status": "FAILED",
+                                "error_type": type(exc).__name__,
+                            }
                 report["finished_at"] = datetime.now(UTC).isoformat()
                 save()
                 if report.get("public_publication", {}).get("status", "COMPLETE") == "COMPLETE":

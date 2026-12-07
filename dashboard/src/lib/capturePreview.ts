@@ -40,7 +40,7 @@ export function openCapturePreview(info: TableCaptureInfo, preferShare: boolean)
       image.alt = `THE COMET · ${info.title} · current table capture`;
       image.style.cssText = "display:block;max-width:100%;height:auto;margin:0 auto;box-shadow:0 4px 20px #0001;";
       gallery.append(image);
-      status.textContent = "Full table width and height · current page, filters and row order · www.thecometfpl.com watermark. Review before sharing. Capture time is not data freshness. Blocked decorative badges may be omitted.";
+      status.textContent = "Full table width and height · current page, filters and row order · www.thecometfpl.com watermark. Review before sharing. Capture time is not data freshness.";
       const style = "border:1px solid #d4d4d8;border-radius:8px;background:white;color:#18181b;padding:10px 14px;font:inherit;cursor:pointer;text-decoration:none;";
       const download = doc.createElement("a");
       download.textContent = "Download PNG";

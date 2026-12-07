@@ -1,4 +1,6 @@
 // Browser-only presentation export. Never fetch a forecast or submit a plan.
+import { captureMediaUrl } from "./images";
+
 export interface TableCaptureInfo {
   title: string;
   context?: string;
@@ -10,6 +12,142 @@ export interface TableCapture {
   width: number;
   height: number;
   filename: string;
+}
+
+const TRANSPARENT_PLACEHOLDER =
+  "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E";
+const MAX_INLINE_IMAGE_BYTES = 512_000;
+const MAX_CACHE_ENTRIES = 512;
+const MAX_CONCURRENT_IMAGE_FETCHES = 12;
+
+const dataUrlCache = new Map<string, string>();
+const inflightDataUrls = new Map<string, Promise<string | null>>();
+
+export function resetCaptureImageCacheForTests(): void {
+  dataUrlCache.clear();
+  inflightDataUrls.clear();
+}
+
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
+  const bytes = new Uint8Array(buffer);
+  let binary = "";
+  const chunkSize = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunkSize));
+  }
+  return btoa(binary);
+}
+
+async function fetchImageDataUrl(url: string, signal: AbortSignal): Promise<string | null> {
+  const cached = dataUrlCache.get(url);
+  if (cached !== undefined) return cached;
+  const existing = inflightDataUrls.get(url);
+  if (existing !== undefined) return existing;
+
+  const task = (async () => {
+    try {
+      const response = await fetch(url, {
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        redirect: "error",
+        signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+      });
+      if (!response.ok) return null;
+      const contentType = (response.headers.get("Content-Type") ?? "")
+        .split(";", 1)[0]
+        .trim()
+        .toLowerCase();
+      if (!contentType.startsWith("image/")) return null;
+      const buffer = await response.arrayBuffer();
+      if (buffer.byteLength === 0 || buffer.byteLength > MAX_INLINE_IMAGE_BYTES) return null;
+      const dataUrl = `data:${contentType};base64,${arrayBufferToBase64(buffer)}`;
+      if (dataUrlCache.size >= MAX_CACHE_ENTRIES) {
+        const oldest = dataUrlCache.keys().next().value;
+        if (oldest !== undefined) dataUrlCache.delete(oldest);
+      }
+      dataUrlCache.set(url, dataUrl);
+      return dataUrl;
+    } catch {
+      return null;
+    } finally {
+      inflightDataUrls.delete(url);
+    }
+  })();
+
+  inflightDataUrls.set(url, task);
+  return task;
+}
+
+function replaceWithAvatarFallback(img: HTMLImageElement, label: string): void {
+  const chip = document.createElement("span");
+  chip.setAttribute("aria-hidden", "true");
+  chip.style.cssText = img.style.cssText;
+  const boxWidth = Number.parseFloat(img.style.width) || 20;
+  chip.style.display = "inline-flex";
+  chip.style.alignItems = "center";
+  chip.style.justifyContent = "center";
+  chip.style.fontWeight = "600";
+  chip.style.lineHeight = "1";
+  chip.style.fontSize = boxWidth <= 16 ? "7px" : boxWidth <= 22 ? "8px" : "9px";
+  chip.textContent = label;
+  img.replaceWith(chip);
+}
+
+/** Pre-fetch and inline club badges and player photos via CORS-safe URLs before SVG
+ * serialization so external CDN images without CORS headers render in the exported PNG.
+ */
+export async function inlineCaptureImages(root: HTMLElement, signal: AbortSignal): Promise<void> {
+  const images = Array.from(root.querySelectorAll("img"));
+  if (images.length === 0) return;
+
+  const byTargetUrl = new Map<string, HTMLImageElement[]>();
+  for (const img of images) {
+    const rawSrc = img.getAttribute("src")?.trim() ?? "";
+    if (!rawSrc || rawSrc.startsWith("data:")) continue;
+    const resolved = img.src || rawSrc;
+    if (resolved.startsWith("data:")) continue;
+    const targetUrl = captureMediaUrl(resolved) ?? captureMediaUrl(rawSrc) ?? resolved;
+    const group = byTargetUrl.get(targetUrl);
+    if (group) group.push(img);
+    else byTargetUrl.set(targetUrl, [img]);
+  }
+  if (byTargetUrl.size === 0) return;
+
+  const entries = Array.from(byTargetUrl.entries());
+  const results = new Map<string, string | null>();
+  let cursor = 0;
+  const workerCount = Math.min(MAX_CONCURRENT_IMAGE_FETCHES, entries.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (cursor < entries.length) {
+        if (signal.aborted) return;
+        const [url] = entries[cursor++];
+        results.set(url, await fetchImageDataUrl(url, signal));
+      }
+    }),
+  );
+  signal.throwIfAborted();
+
+  const decodes: Promise<unknown>[] = [];
+  for (const [url, group] of entries) {
+    const dataUrl = results.get(url) ?? null;
+    for (const img of group) {
+      if (dataUrl !== null) {
+        img.removeAttribute("loading");
+        img.removeAttribute("decoding");
+        img.removeAttribute("srcset");
+        img.src = dataUrl;
+        if (typeof img.decode === "function") {
+          decodes.push(img.decode().catch(() => undefined));
+        }
+      } else {
+        const fallback = img.getAttribute("data-avatar-fallback")?.trim();
+        if (fallback) replaceWithAvatarFallback(img, fallback);
+        else img.src = TRANSPARENT_PLACEHOLDER;
+      }
+    }
+  }
+  if (decodes.length > 0) await Promise.all(decodes);
 }
 
 /** Clone the currently rendered rows, including their order and expanded details.
@@ -66,7 +204,13 @@ export function cloneCaptureContent(source: HTMLElement): HTMLElement {
       copy.checked = element.checked;
     }
     if (element instanceof HTMLSelectElement && copy instanceof HTMLSelectElement) copy.value = element.value;
-    if (element instanceof HTMLImageElement && copy instanceof HTMLImageElement) copy.loading = "eager";
+    if (element instanceof HTMLImageElement && copy instanceof HTMLImageElement) {
+      copy.loading = "eager";
+      copy.decoding = "sync";
+      copy.removeAttribute("loading");
+      copy.removeAttribute("decoding");
+      copy.removeAttribute("srcset");
+    }
   });
   clone.style.height = "auto";
   clone.style.maxHeight = "none";
@@ -157,6 +301,8 @@ export async function captureTable(source: HTMLElement, info: TableCaptureInfo, 
   const render = async () => {
     const { toSvg } = await import("html-to-image");
     controller.signal.throwIfAborted();
+    await inlineCaptureImages(content, controller.signal);
+    controller.signal.throwIfAborted();
     // Size the whole branded sheet around the expanded table, including its right
     // padding; otherwise an overflowed table could end flush against the PNG edge.
     sheet.style.width = `${Math.max(592, content.scrollWidth) + 48}px`;
@@ -173,8 +319,8 @@ export async function captureTable(source: HTMLElement, info: TableCaptureInfo, 
       // every CSS property a second time for thousands of table elements.
       includeStyleProperties: [],
       preferredFontFormat: "woff2",
-      // A blocked decorative CDN badge must not hide the table's text or statistics.
-      imagePlaceholder: "data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E",
+      // Fallback for any remaining non-FPL decorative asset without CORS headers.
+      imagePlaceholder: TRANSPARENT_PLACEHOLDER,
       fetchRequestInit: { credentials: "omit", referrerPolicy: "no-referrer", signal: AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]) },
     });
     controller.signal.throwIfAborted();
