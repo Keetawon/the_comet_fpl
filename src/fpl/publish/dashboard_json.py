@@ -3548,15 +3548,21 @@ def _validate_player_horizon_document(document: Mapping[str, Any]) -> None:
         horizons = player["horizons"]
         if not isinstance(horizons, list) or not horizons:
             raise DashboardJsonError(f"player_horizons.json {player_key} has no horizons")
+        scale = 10**_HORIZON_VALUE_DECIMAL_PLACES
         previous_gw = 0
-        previous_xp = -math.inf
-        previous_le_2 = math.inf
-        previous_ge = dict.fromkeys(probability_keys[1:], -math.inf)
+        previous_xp_units: int | None = None
+        previous_le_2_units: int | None = None
+        previous_ge_units: dict[str, int | None] = dict.fromkeys(probability_keys[1:], None)
         for raw_horizon in horizons:
             if not isinstance(raw_horizon, list) or len(raw_horizon) != len(_HORIZON_FIELDS):
                 raise DashboardJsonError(f"player_horizons.json {player_key} has a malformed row")
             horizon = dict(zip(_HORIZON_FIELDS, raw_horizon, strict=True))
             gw_to, xp = horizon["gw_to"], horizon["xp"]
+            xp_units = (
+                round(float(xp) * scale)
+                if isinstance(xp, (int, float)) and not isinstance(xp, bool) and math.isfinite(xp)
+                else -1
+            )
             if (
                 not isinstance(gw_to, int)
                 or isinstance(gw_to, bool)
@@ -3565,12 +3571,13 @@ def _validate_player_horizon_document(document: Mapping[str, Any]) -> None:
                 or isinstance(xp, bool)
                 or not math.isfinite(xp)
                 or xp < 0.0
-                or xp < previous_xp - _HORIZON_WIRE_ABSOLUTE_TOLERANCE
                 or float(xp) != round(float(xp), _HORIZON_VALUE_DECIMAL_PLACES)
+                or (previous_xp_units is not None and xp_units < previous_xp_units - 1)
             ):
                 raise DashboardJsonError(
                     f"player_horizons.json {player_key} horizons are not ordered cumulative values"
                 )
+            prob_units: dict[str, int] = {}
             for key in probability_keys:
                 value = horizon[key]
                 if (
@@ -3583,28 +3590,31 @@ def _validate_player_horizon_document(document: Mapping[str, Any]) -> None:
                     raise DashboardJsonError(
                         f"player_horizons.json {player_key} {key} is not a probability"
                     )
-            if horizon["p_le_2"] > previous_le_2 + _HORIZON_WIRE_ABSOLUTE_TOLERANCE or any(
-                horizon[key] < previous_ge[key] - _HORIZON_WIRE_ABSOLUTE_TOLERANCE
+                prob_units[key] = round(float(value) * scale)
+            if (
+                previous_le_2_units is not None and prob_units["p_le_2"] > previous_le_2_units + 1
+            ) or any(
+                (prev_u := previous_ge_units[key]) is not None and prob_units[key] < prev_u - 1
                 for key in probability_keys[1:]
             ):
                 raise DashboardJsonError(
                     f"player_horizons.json {player_key} probabilities are not cumulative"
                 )
             if any(
-                horizon[left] < horizon[right] - _HORIZON_WIRE_ABSOLUTE_TOLERANCE
+                prob_units[left] < prob_units[right] - 1
                 for left, right in pairwise(probability_keys[1:])
             ):
                 raise DashboardJsonError(
                     f"player_horizons.json {player_key} threshold tails are not ordered"
                 )
-            if horizon["p_le_2"] + horizon["p_ge_2"] < 1.0 - _HORIZON_WIRE_ABSOLUTE_TOLERANCE:
+            if prob_units["p_le_2"] + prob_units["p_ge_2"] < scale - 1:
                 raise DashboardJsonError(
                     f"player_horizons.json {player_key} violates inclusive score-2 overlap"
                 )
             previous_gw = gw_to
-            previous_xp = float(xp)
-            previous_le_2 = float(horizon["p_le_2"])
-            previous_ge = {key: float(horizon[key]) for key in probability_keys[1:]}
+            previous_xp_units = xp_units
+            previous_le_2_units = prob_units["p_le_2"]
+            previous_ge_units = {key: prob_units[key] for key in probability_keys[1:]}
 
 
 def _validate_player_actual_document(document: Mapping[str, Any]) -> None:
