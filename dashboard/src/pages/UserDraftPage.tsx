@@ -5,6 +5,7 @@
 // budget is deliberately advisory so managers can explore future value-growth scenarios.
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLanguage } from "@/lib/i18n";
 import {
   ArrowDown,
   ArrowUp,
@@ -819,6 +820,7 @@ function DraftSquadTable({
 }
 
 export function UserDraftPage() {
+  const { tx } = useLanguage();
   const hostedStatic = import.meta.env.VITE_HOSTED_STATIC === "true";
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [selected, setSelected] = useState<PlayerRecord[]>([]);
@@ -1064,23 +1066,25 @@ export function UserDraftPage() {
     <div className="flex flex-col gap-4 p-4 lg:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-w-3xl">
-          <h1 className="text-lg font-semibold">Squad Draft</h1>
+          <h1 className="text-lg font-semibold">{tx("Squad Draft", "ลองจัดทีม (Squad Draft)")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            Build a what-if squad and compare its published expected points.
-            Position and club limits apply; the displayed cost is advisory.
+            {tx(
+              "Build a what-if squad and compare its published expected points. Position and club limits apply; the displayed cost is advisory.",
+              "ลองจัดทีม 15 ตัวในฝันหรือดึงทีมปัจจุบันมาลองขยับเปลี่ยนตัว เทียบแต้มคาดการณ์ (xP) ล่วงหน้าได้เลย (จำกัดโควตาตำแหน่งและทีมละไม่เกิน 3 คนตามกติกาจริง ส่วนงบราคาโชว์ไว้ช่วยกะคร่าวๆ ไม่ล็อกการทดลองครับ)",
+            )}
           </p>
         </div>
         <div className="text-right text-xs text-muted-foreground">
           <p>{state.forecast.season} · GW{state.loadedGws[0]}–GW{state.loadedGws.at(-1)}</p>
           <p>
-            Forecast as of {state.forecast.as_of?.replace("T", " ").slice(0, 16) ?? "unavailable"} UTC
+            {tx("Forecast as of", "คำนวณเมื่อ")} {state.forecast.as_of?.replace("T", " ").slice(0, 16) ?? "unavailable"} UTC
           </p>
           <details className="mt-2 max-w-sm">
-            <summary className="cursor-pointer">Draft rules and forecast record</summary>
+            <summary className="cursor-pointer">{tx("Draft rules and forecast record", "ดูกติกาดราฟต์และรอบโมเดล")}</summary>
             <div className="mt-2 space-y-1 break-words">
               <p>Forecast {state.forecast.run_id}</p>
               <p>Squad rules: {state.plan.display_label} · {state.auditPlan.rules_snapshot.season}</p>
-              <p>Cost is shown but never blocks an experimental draft. Nothing here re-runs or replaces the optimizer.</p>
+              <p>{tx("Cost is shown but never blocks an experimental draft. Nothing here re-runs or replaces the optimizer.", "ราคารวมแสดงไว้ช่วยเช็กงบเฉยๆ จัดเกินงบเพื่อทดลองเทียบตัวได้เต็มที่ครับ")}</p>
               {!hostedStatic && <p>An optimizer handoff starts from that run's optimized first-week squad; you can then edit it freely.</p>}
             </div>
           </details>
@@ -1114,11 +1118,16 @@ export function UserDraftPage() {
           <UserRoundSearch className="mt-0.5 size-4 shrink-0 text-primary" aria-hidden />
           <div>
             <h2 id="manager-draft-import-heading" className="font-semibold">
-              {hostedStatic ? "Import your public FPL team" : "Import your current FPL team"}
+              {hostedStatic
+                ? tx("Import your public FPL team", "ดึงทีม FPL ล่าสุดของคุณเข้ามาจัดต่อ")
+                : tx("Import your current FPL team", "ดึงทีม FPL ปัจจุบันของคุณ")}
             </h2>
             <p className="mt-1 max-w-3xl text-xs leading-relaxed text-muted-foreground">
               {hostedStatic
-                ? "Enter your Manager ID to load the latest 15 players FPL has made public after a deadline. Unrevealed transfers for the next GW are not included. No FPL login is needed. Your editable draft stays in this browser."
+                ? tx(
+                    "Enter your Manager ID to load the latest 15 players FPL has made public after a deadline. Unrevealed transfers for the next GW are not included. No FPL login is needed. Your editable draft stays in this browser.",
+                    "แค่กรอก Manager ID ก็ดึง 15 นักเตะจากเดดไลน์ล่าสุดมาตั้งต้นได้เลย ไม่ต้องล็อกอินรหัสผ่าน! (หมายเหตุ: ตัวที่คุณเพิ่งกดย้ายล่วงหน้าสำหรับวีคถัดไปที่ FPL ยังไม่เปิดเผยจะยังไม่ติดมานะ มาขยับเปลี่ยนเพิ่มเองด้านล่างได้ และข้อมูลดราฟต์จะเก็บไว้ในเบราว์เซอร์เครื่องคุณเท่านั้น)",
+                  )
                 : "This shortcut fetches your current 15 and replaces this browser draft only after every player maps into the exact forecast and recorded squad rules. It does not optimize transfers or create a suggestion; use Plan Builder for that."}
             </p>
           </div>
@@ -1302,10 +1311,12 @@ export function UserDraftPage() {
 
       <section aria-labelledby="draft-table-heading" className="space-y-2">
         <div>
-          <h2 id="draft-table-heading" className="font-semibold">Your selected players</h2>
+          <h2 id="draft-table-heading" className="font-semibold">{tx("Your selected players", "ขุมกำลัง 15 ตัวที่คุณเลือกไว้")}</h2>
           <p className="text-xs text-muted-foreground">
-            Raw player xP only. Positions stay grouped; sorting ranks players within each position
-            and never changes the totals in the final row.
+            {tx(
+              "Raw player xP only. Positions stay grouped; sorting ranks players within each position and never changes the totals in the final row.",
+              "แสดงค่า xP รายคนแยกตามตำแหน่ง กดเรียงลำดับภายในแต่ละตำแหน่งเพื่อเทียบฟอร์มกันได้เลย",
+            )}
           </p>
         </div>
         <DraftSquadTable
@@ -1323,11 +1334,12 @@ export function UserDraftPage() {
         className="rounded-xl border bg-card p-4 shadow-sm"
         aria-labelledby="chip-screen-heading"
       >
-        <h2 id="chip-screen-heading" className="font-semibold">Loaded-horizon chip screen</h2>
+        <h2 id="chip-screen-heading" className="font-semibold">{tx("Loaded-horizon chip screen", "สแกนจังหวะน่าลุ้นกดตัวช่วย (Chip Screen)")}</h2>
         <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-          Descriptive xP context for GW{state.loadedGws[0]}–GW{state.loadedGws.at(-1)} only — not a
-          chip recommendation. It does not know chip inventory, later fixtures, future
-          availability, autosubs, selling values, or your live team.
+          {tx(
+            `Descriptive xP context for GW${state.loadedGws[0]}–GW${state.loadedGws.at(-1)} only — not a chip recommendation. It does not know chip inventory, later fixtures, future availability, autosubs, selling values, or your live team.`,
+            `ส่องตัวเลข xP ของชุด 15 คนนี้ในช่วง GW${state.loadedGws[0]}–GW${state.loadedGws.at(-1)} เผื่อช่วยเล็งจังหวะ Bench Boost หรือ Triple Captain เบื้องต้น (เป็นตัวเลขช่วยสกรีนเฉยๆ ไม่ใช่คำสั่งกดชิปนะครับ เพราะยังไม่ได้รวมโปรแกรมไกลกว่านี้หรือสิทธิ์ชิปที่เหลือของคุณ)`,
+          )}
         </p>
         <div className="mt-3 grid gap-3 md:grid-cols-2">
           <div className="rounded-lg border bg-muted/20 p-3">
@@ -1366,9 +1378,12 @@ export function UserDraftPage() {
       <section className="rounded-xl border bg-card p-4 shadow-sm" aria-labelledby="add-player-heading">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h2 id="add-player-heading" className="font-semibold">Add players</h2>
+            <h2 id="add-player-heading" className="font-semibold">{tx("Add players", "เลือกนักเตะเข้าทีม")}</h2>
             <p className="text-xs text-muted-foreground">
-              Full priced roster for the exact selected optimizer forecast vintage.
+              {tx(
+                "Full priced roster for the exact selected optimizer forecast vintage.",
+                "ค้นหาและกดบวกนักเตะเข้าดราฟต์เพื่อเทียบแต้มรวม 5 นัดหน้าได้เลย",
+              )}
             </p>
           </div>
           <Input

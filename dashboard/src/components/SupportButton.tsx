@@ -1,8 +1,11 @@
 import { Coffee } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { useLanguage } from "@/lib/i18n";
 
 /** Owner-provided destination; payment handling stays on Buy Me a Coffee. */
 export function SupportButton() {
+  const { tx } = useLanguage();
+  const label = tx("Buy Me a Coffee (opens in a new tab)", "เลี้ยงกาแฟแอด (เปิดแท็บใหม่)");
   return (
     <Button
       asChild
@@ -13,11 +16,11 @@ export function SupportButton() {
         href="https://buymeacoffee.com/thecomet"
         target="_blank"
         rel="noopener noreferrer"
-        aria-label="Buy Me a Coffee (opens in a new tab)"
-        title="Buy Me a Coffee (opens in a new tab)"
+        aria-label={label}
+        title={label}
       >
         <Coffee className="size-4" aria-hidden />
-        <span className="max-md:hidden">Buy Me a Coffee</span>
+        <span className="max-md:hidden">{tx("Buy Me a Coffee", "เลี้ยงกาแฟแอด")}</span>
       </a>
     </Button>
   );

@@ -8,7 +8,9 @@ import { CometMark, PageBreadcrumb, Sidebar } from "@/components/Sidebar";
 import { PageBoundary } from "@/components/PageBoundary";
 import { OfficialFplStatus } from "@/components/OfficialFplStatus";
 import { InsightSummaryPanel } from "@/components/InsightSummaryPanel";
+import { LanguageToggle } from "@/components/LanguageToggle";
 import { ThemeToggle, initTheme } from "@/components/ThemeToggle";
+import { initLanguage, useLanguage } from "@/lib/i18n";
 import { isPageAvailable } from "@/lib/pageAccess";
 
 const SummaryPage = lazy(() => import("@/pages/SummaryPage").then(m => ({ default: m.SummaryPage })));
@@ -17,9 +19,9 @@ const PlayerForecastVsActualPage = lazy(() => import("@/pages/PlayerForecastVsAc
 const DEFAULT_ROUTE = "summary";
 const SIDEBAR_PREFERENCE = "comet:sidebar-collapsed";
 const MOBILE_PAGES = [
-  { id: "summary", label: "Summary", icon: LayoutDashboard },
-  { id: "news", label: "News", icon: Newspaper },
-  { id: "players", label: "Players", icon: Users },
+  { id: "summary", labelEn: "Summary", labelTh: "ภาพรวม", icon: LayoutDashboard },
+  { id: "news", labelEn: "News", labelTh: "ข่าวทีม", icon: Newspaper },
+  { id: "players", labelEn: "Players", labelTh: "นักเตะ", icon: Users },
 ] as const;
 
 function sidebarPreference(): boolean {
@@ -46,9 +48,15 @@ const PAGES: Record<string, React.ComponentType> = {
   optimizer: lazy(() => import("@/pages/OptimizerAuditPage").then(m => ({ default: m.OptimizerAuditPage }))),
 };
 
-const LOCAL_ONLY_INSIGHTS: Record<string, string> = {
-  "plan-builder": "This interactive decision workspace remains deterministic and local to the browser.",
-  "squad-draft": "This browser-only draft workspace remains deterministic and local to the browser.",
+const LOCAL_ONLY_INSIGHTS: Record<string, { en: string; th: string }> = {
+  "plan-builder": {
+    en: "This interactive decision workspace remains deterministic and local to the browser.",
+    th: "หน้าจัดแผนตรงนี้คำนวณสดในเบราว์เซอร์ของคุณอย่างเดียว ไม่มีการส่งข้อมูลทีมออกไปข้างนอก สบายใจได้ครับ",
+  },
+  "squad-draft": {
+    en: "This browser-only draft workspace remains deterministic and local to the browser.",
+    th: "หน้าลองจัดทีมตรงนี้ทำงานอยู่ในเครื่องของคุณอย่างเดียว ข้อมูลที่คุณขยับปรับทีมจะไม่ถูกส่งออกไปไหนเลยครับ",
+  },
 };
 
 function routeFromHash(): string {
@@ -81,7 +89,11 @@ function useHashRoute(): [string, (id: string) => void] {
 }
 
 export default function App() {
-  useEffect(() => initTheme(), []);
+  const { tx } = useLanguage();
+  useEffect(() => {
+    initTheme();
+    initLanguage();
+  }, []);
   const [route, navigate] = useHashRoute();
   const [menuOpen, setMenuOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(sidebarPreference);
@@ -122,8 +134,8 @@ export default function App() {
         <Sidebar active={active} onNavigate={visit} collapsed={sidebarCollapsed} onToggleCollapse={toggleSidebar} />
       </div>
       <div className="comet-workspace flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="comet-topbar flex min-h-16 shrink-0 items-center gap-3 px-3 py-2 md:justify-end md:px-6">
-          <button type="button" onClick={openMenu} aria-label="Open navigation" aria-haspopup="dialog"
+        <header className="comet-topbar flex min-h-16 shrink-0 items-center gap-2.5 px-3 py-2 md:justify-end md:px-6">
+          <button type="button" onClick={openMenu} aria-label={tx("Open navigation", "เปิดเมนูนำทาง")} aria-haspopup="dialog"
             aria-expanded={menuOpen} aria-controls={mobileMenuId}
             className="comet-nav-toggle flex size-11 shrink-0 items-center justify-center rounded-xl md:hidden">
             <Menu className="size-6" aria-hidden />
@@ -131,36 +143,40 @@ export default function App() {
           <div className="flex min-w-0 flex-1 items-center gap-2 md:hidden">
             <CometMark className="size-8 shrink-0" />
             <div className="min-w-0"><div className="truncate text-sm font-bold">The Comet FPL</div>
-              <div className="text-[11px] text-muted-foreground">Your gameweek, clearer.</div></div>
+              <div className="text-[11px] text-muted-foreground">{tx("Your gameweek, clearer.", "จัดทีมง่ายขึ้น ดูตัวเลขชัดขึ้น")}</div></div>
           </div>
           <PageBreadcrumb active={active} />
+          <LanguageToggle />
           <ThemeToggle />
         </header>
         <main id="main-content" className="comet-main relative min-h-0 flex-1 overflow-auto">
           <OfficialFplStatus />
           <PageBoundary key={active}>
-            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Loading page…</p>}>
+            <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">{tx("Loading page…", "กำลังเปิดหน้านี้ รอแป๊บนะครับ…")}</p>}>
               <Page />
             </Suspense>
           </PageBoundary>
           {LOCAL_ONLY_INSIGHTS[active] && (
             <div className="px-4 pb-6 lg:px-6">
               <InsightSummaryPanel
-                items={[{ id: "local-only", statement: LOCAL_ONLY_INSIGHTS[active] }]}
-                localOnlyReason="AI explanation is disabled on decision and private routes; no page state is sent."
+                items={[{ id: "local-only", statement: tx(LOCAL_ONLY_INSIGHTS[active].en, LOCAL_ONLY_INSIGHTS[active].th) }]}
+                localOnlyReason={tx(
+                  "AI explanation is disabled on decision and private routes; no page state is sent.",
+                  "ปิดระบบสรุป AI ในหน้าจัดทีมส่วนตัว เพื่อไม่ให้ข้อมูลทีมของคุณถูกส่งออกไปข้างนอกครับ",
+                )}
               />
             </div>
           )}
         </main>
-        <nav aria-label="Quick navigation" className="comet-bottom-nav grid shrink-0 grid-cols-4 md:hidden">
-          {MOBILE_PAGES.map(({ id, label, icon: Icon }) => <button type="button" key={id} onClick={() => visit(id)}
+        <nav aria-label={tx("Quick navigation", "เมนูด่วน")} className="comet-bottom-nav grid shrink-0 grid-cols-4 md:hidden">
+          {MOBILE_PAGES.map(({ id, labelEn, labelTh, icon: Icon }) => <button type="button" key={id} onClick={() => visit(id)}
             aria-current={active === id ? "page" : undefined}
             className="comet-bottom-item flex min-h-16 flex-col items-center justify-center gap-1 px-2 py-2 text-[11px] font-medium">
-            <Icon className="size-5" aria-hidden /><span>{label}</span>
+            <Icon className="size-5" aria-hidden /><span>{tx(labelEn, labelTh)}</span>
           </button>)}
           <button type="button" onClick={openMenu} aria-haspopup="dialog" aria-expanded={menuOpen} aria-controls={mobileMenuId}
             className="comet-bottom-item flex min-h-16 flex-col items-center justify-center gap-1 px-2 py-2 text-[11px] font-medium">
-            <MoreHorizontal className="size-5" aria-hidden /><span>More</span>
+            <MoreHorizontal className="size-5" aria-hidden /><span>{tx("More", "เมนูอื่น")}</span>
           </button>
         </nav>
       </div>
@@ -171,8 +187,8 @@ export default function App() {
         className="comet-mobile-drawer fixed inset-y-0 left-0 z-50 flex w-[min(88vw,22rem)] flex-col bg-sidebar shadow-2xl md:hidden"
         onCloseAutoFocus={event => { event.preventDefault(); menuTrigger.current?.focus(); }}>
         <div className="flex shrink-0 items-center justify-between px-4 py-2">
-          <Dialog.Title className="text-sm font-semibold">Explore The Comet</Dialog.Title>
-          <Dialog.Close aria-label="Close navigation" className="comet-nav-toggle flex size-11 items-center justify-center rounded-xl">
+          <Dialog.Title className="text-sm font-semibold">{tx("Explore The Comet", "เลือกหน้าที่จะดู")}</Dialog.Title>
+          <Dialog.Close aria-label={tx("Close navigation", "ปิดเมนูนำทาง")} className="comet-nav-toggle flex size-11 items-center justify-center rounded-xl">
             <X className="size-5" aria-hidden />
           </Dialog.Close>
         </div>

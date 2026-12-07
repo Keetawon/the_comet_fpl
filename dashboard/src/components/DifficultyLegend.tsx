@@ -16,7 +16,9 @@ import {
   FDR_LEGEND,
   OPPONENT_LEGEND,
   type ColorSource,
+  type ViewMode,
 } from "@/lib/difficulty";
+import { useLanguage } from "@/lib/i18n";
 
 interface DifficultyLegendProps {
   colorSource: ColorSource;
@@ -24,36 +26,55 @@ interface DifficultyLegendProps {
   easeIndexFormulaVersion: string;
   /** What the defence view uses for club ease when a page needs a more specific note. */
   defenceScaleNote?: string;
+  /**
+   * Active analytical view. Opponent strength colours on the opponent's defence strength in
+   * Attack and on its attack strength in Defense, so the direction line names that component.
+   * Defaults to "overall" for pages without a view toggle.
+   */
+  view?: ViewMode;
 }
 
 const SOURCE_ORDER: readonly ColorSource[] = ["opponent", "ease", "fdr"];
-
-const SOURCE_LABEL: Record<ColorSource, string> = {
-  opponent: "Opponent strength",
-  ease: "Club ease",
-  fdr: "Official FDR",
-};
 
 export function DifficultyLegend({
   colorSource,
   onColorSourceChange,
   easeIndexFormulaVersion,
   defenceScaleNote,
+  view = "overall",
 }: DifficultyLegendProps) {
+  const { tx } = useLanguage();
+  const sourceLabel: Record<ColorSource, string> = {
+    opponent: tx("Opponent strength", "ความแกร่งคู่แข่ง"),
+    ease: tx("Club ease", "ความง่ายของทีมเรา"),
+    fdr: tx("Official FDR", "ค่า FDR ของ FPL"),
+  };
+  const opponentDirection: Record<ViewMode, string> = {
+    overall: tx("Green = weak opponent · Red = strong opponent", "เขียว = เจอทีมไม่แข็ง · แดง = เจอทีมเขี้ยว"),
+    attack: tx("Green = weak opponent defence · Red = strong opponent defence", "เขียว = หลังคู่แข่งรั่ว น่ายิง · แดง = หลังคู่แข่งเหนียว"),
+    defense: tx("Green = weak opponent attack · Red = strong opponent attack", "เขียว = รุกคู่แข่งฝืด ลุ้นคลีนชีต · แดง = รุกคู่แข่งดุ"),
+  };
   const descriptions: Record<ColorSource, string> = {
-    opponent:
-      "Opponent strength from the vintage's model λ (100 = average club, higher = stronger opponent; display-time derivation, never blended into ease or FDR).",
-    ease:
+    opponent: tx(
+      "Opponent strength from the vintage's model λ (100 = average club, higher = stronger opponent; display-time derivation, never blended into ease or FDR). Under the Attack view it colours by the opponent's defence strength and under the Defense view by the opponent's attack strength, on the same scale and direction, so a lower value is always the greener fixture.",
+      "วัดความเขี้ยวของคู่แข่งจากโมเดล (100 = ค่าเฉลี่ยลีก, ยิ่งต่ำยิ่งหวานหมู สีเขียวเข้ม) ถ้าเลือกมุมมอง 'เกมรุก' จะวัดความรั่วของหลังคู่แข่ง แต่ถ้าเลือก 'เกมรับ' จะวัดความคมของแนวรุกคู่แข่งครับ",
+    ),
+    ease: tx(
       `Ease index: 100 = league average, higher = easier (formula ${easeIndexFormulaVersion}). ` +
-      (defenceScaleNote ?? "Defence view uses the club defence ease index."),
-    fdr: "Official FDR, 1 = easiest … 5 = hardest; never blended into the model index.",
+        (defenceScaleNote ?? "Defence view uses the club defence ease index."),
+      `ดัชนีความเล่นง่ายของทีมเราเอง: 100 = ค่าเฉลี่ยลีก ยิ่งเลขสูงยิ่งเข้าทาง (${easeIndexFormulaVersion})`,
+    ),
+    fdr: tx(
+      "Official FDR, 1 = easiest … 5 = hardest; never blended into the model index.",
+      "ระดับความยากจากแอป Official FPL ตรงๆ (1 = ง่ายสุด … 5 = โหดสุด)",
+    ),
   };
   const legend =
     colorSource === "ease" ? EASE_LEGEND : colorSource === "fdr" ? FDR_LEGEND : OPPONENT_LEGEND;
   const direction =
     colorSource === "opponent"
-      ? "Green = weak opponent · Red = strong opponent"
-      : "Green = easier · Red = harder";
+      ? opponentDirection[view]
+      : tx("Green = easier · Red = harder", "เขียว = งานเบา · แดง = งานหนัก");
   return (
     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
       <TooltipProvider delayDuration={250}>
@@ -66,12 +87,12 @@ export function DifficultyLegend({
           variant="outline"
           size="sm"
           className="max-w-full flex-wrap"
-          aria-label="Colour source"
+          aria-label={tx("Colour source", "เกณฑ์ลงสีตาราง")}
         >
           {SOURCE_ORDER.map((source) => (
             <Tooltip key={source}>
               <ToggleGroupItem value={source} asChild>
-                <TooltipTrigger>{SOURCE_LABEL[source]}</TooltipTrigger>
+                <TooltipTrigger>{sourceLabel[source]}</TooltipTrigger>
               </ToggleGroupItem>
               <TooltipContent side="bottom" sideOffset={8} className="leading-relaxed">
                 {descriptions[source]}

@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import type { ViewMode } from "@/lib/difficulty";
+import { useLanguage } from "@/lib/i18n";
 
 export interface FilterState {
   view: ViewMode;
@@ -38,8 +39,10 @@ export function FilterBar({
   minGw,
   maxGw,
   showGameweekRange = true,
-  gameweekLabel = "Gameweeks",
+  gameweekLabel,
 }: FilterBarProps) {
+  const { tx } = useLanguage();
+  const resolvedGwLabel = gameweekLabel ?? tx("Gameweeks", "ช่วง GW");
   const gwFromOptions = gwOptions(minGw, filters.gwTo);
   const gwToOptions = gwOptions(filters.gwFrom, maxGw);
   return (
@@ -51,11 +54,11 @@ export function FilterBar({
           if (value) onChange({ ...filters, view: value as ViewMode });
         }}
         variant="outline"
-        aria-label="View"
+        aria-label={tx("View", "มุมมองวิเคราะห์")}
       >
-        <ToggleGroupItem value="overall">Overall</ToggleGroupItem>
-        <ToggleGroupItem value="attack">Attack</ToggleGroupItem>
-        <ToggleGroupItem value="defense">Defense</ToggleGroupItem>
+        <ToggleGroupItem value="overall">{tx("Overall", "ภาพรวม")}</ToggleGroupItem>
+        <ToggleGroupItem value="attack">{tx("Attack", "เกมรุก")}</ToggleGroupItem>
+        <ToggleGroupItem value="defense">{tx("Defense", "เกมรับ")}</ToggleGroupItem>
       </ToggleGroup>
       <ToggleGroup
         type="single"
@@ -64,21 +67,21 @@ export function FilterBar({
           if (value) onChange({ ...filters, venue: value as FilterState["venue"] });
         }}
         variant="outline"
-        aria-label="Venue filter"
+        aria-label={tx("Venue filter", "กรองเหย้า/เยือน")}
       >
-        <ToggleGroupItem value="all">All</ToggleGroupItem>
-        <ToggleGroupItem value="home">Home</ToggleGroupItem>
-        <ToggleGroupItem value="away">Away</ToggleGroupItem>
+        <ToggleGroupItem value="all">{tx("All", "ทั้งหมด")}</ToggleGroupItem>
+        <ToggleGroupItem value="home">{tx("Home", "เหย้า")}</ToggleGroupItem>
+        <ToggleGroupItem value="away">{tx("Away", "เยือน")}</ToggleGroupItem>
       </ToggleGroup>
       {showGameweekRange && <div className="flex items-center gap-2 text-sm text-muted-foreground">
-        <span>{gameweekLabel}</span>
+        <span>{resolvedGwLabel}</span>
         <Select
           value={String(filters.gwFrom)}
           onValueChange={(value) =>
             onChange({ ...filters, gwFrom: Math.min(Number(value), filters.gwTo) })
           }
         >
-          <SelectTrigger size="sm" className="w-16" aria-label="From gameweek">
+          <SelectTrigger size="sm" className="w-16" aria-label={tx("From gameweek", "ตั้งแต่ GW")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -89,14 +92,14 @@ export function FilterBar({
             ))}
           </SelectContent>
         </Select>
-        <span>to</span>
+        <span>{tx("to", "ถึง")}</span>
         <Select
           value={String(filters.gwTo)}
           onValueChange={(value) =>
             onChange({ ...filters, gwTo: Math.max(Number(value), filters.gwFrom) })
           }
         >
-          <SelectTrigger size="sm" className="w-16" aria-label="To gameweek">
+          <SelectTrigger size="sm" className="w-16" aria-label={tx("To gameweek", "ถึง GW")}>
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

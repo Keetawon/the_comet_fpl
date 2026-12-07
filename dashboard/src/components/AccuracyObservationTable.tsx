@@ -1,4 +1,5 @@
 import { useState, type ReactNode } from "react";
+import { useLanguage } from "@/lib/i18n";
 import { DecisionTableFullscreen } from "./DecisionTableFullscreen";
 import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from "./ui/table";
 
@@ -19,6 +20,7 @@ export function AccuracyObservationTable<T>({ title, rows, columns, rowKey, sear
   searchText: (row: T) => string;
   context: string;
 }) {
+  const { tx } = useLanguage();
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState({ key: "error", desc: true });
   const [page, setPage] = useState(0);
@@ -40,22 +42,22 @@ export function AccuracyObservationTable<T>({ title, rows, columns, rowKey, sear
     <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="font-semibold">{title}</h2>
       <div className="flex flex-wrap items-center gap-3">
-        <input aria-label={`Search ${title}`} placeholder="Search name, club or GW…" className="h-9 w-64 max-w-full rounded-md border bg-background px-3 text-sm" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
-        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />Detailed metrics</label>
-        <button className="text-sm underline" onClick={() => { setQuery(""); setSort({ key: "error", desc: true }); setPage(0); setAdvanced(false); }}>Reset table</button>
+        <input aria-label={`Search ${title}`} placeholder={tx("Search name, club or GW…", "ค้นหาชื่อนักเตะ ทีม หรือ GW…")} className="h-9 w-64 max-w-full rounded-md border bg-background px-3 text-sm" value={query} onChange={(e) => { setQuery(e.target.value); setPage(0); }} />
+        <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={advanced} onChange={(e) => setAdvanced(e.target.checked)} />{tx("Detailed metrics", "ดูค่าความแม่นเชิงลึก (CRPS / P)")}</label>
+        <button className="text-sm underline" onClick={() => { setQuery(""); setSort({ key: "error", desc: true }); setPage(0); setAdvanced(false); }}>{tx("Reset table", "รีเซ็ตตาราง")}</button>
       </div>
     </div>
-    <p className="text-xs text-muted-foreground">Forecast and actual are side by side. Δ = actual − forecast. Largest errors first. Search and sorting affect this table only; charts and scorecards retain the selected GW scope.</p>
+    <p className="text-xs text-muted-foreground">{tx("Forecast and actual are side by side. Δ = actual − forecast. Largest errors first. Search and sorting affect this table only; charts and scorecards retain the selected GW scope.", "วางเทียบกันชัดๆ ระหว่างค่าที่โมเดลทายไว้กับแต้มจริงที่ออกมา (Δ = ของจริง ลบ ที่ทายไว้ · เรียงตัวที่คลาดเคลื่อนเยอะสุดขึ้นก่อน)")}</p>
     <DecisionTableFullscreen label={title} captureContext={`${context} · ${filtered.length} matching rows · page ${current + 1}/${pages} · published observations only`}>
       <div className="rounded-md border">
         <Table aria-label={title} containerClassName="max-h-[36rem] overflow-auto"><TableHeader className="sticky top-0 z-10 bg-card"><TableRow>{shown.map((c) => <TableHead key={c.key} aria-sort={sort.key === c.key ? sort.desc ? "descending" : "ascending" : "none"}>
           <button className="whitespace-nowrap py-2 font-medium" onClick={() => { setSort({ key: c.key, desc: sort.key === c.key ? !sort.desc : true }); setPage(0); }}>{c.label}{sort.key === c.key ? sort.desc ? " ↓" : " ↑" : ""}</button>
         </TableHead>)}</TableRow></TableHeader><TableBody>
           {visible.map((r) => <TableRow key={rowKey(r)}>{shown.map((c) => <TableCell key={c.key} className="whitespace-nowrap py-2 tabular-nums">{c.render ? c.render(r) : c.value(r) ?? "—"}</TableCell>)}</TableRow>)}
-          {!visible.length && <TableRow><TableCell colSpan={shown.length}>No scored observations match this scope. Pending or missing results are not zero.</TableCell></TableRow>}
+          {!visible.length && <TableRow><TableCell colSpan={shown.length}>{tx("No scored observations match this scope. Pending or missing results are not zero.", "ยังไม่มีรายการที่สรุปผลทางการในขอบเขตนี้")}</TableCell></TableRow>}
         </TableBody></Table>
       </div>
-      <div className="flex items-center justify-between gap-3 py-2 text-xs text-muted-foreground"><span>{ordered.length ? current * 50 + 1 : 0}–{Math.min((current + 1) * 50, ordered.length)} of {ordered.length}</span><div className="flex gap-4"><button disabled={!current} onClick={() => setPage(current - 1)}>Previous</button><span>Page {current + 1}/{pages}</span><button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>Next</button></div></div>
+      <div className="flex items-center justify-between gap-3 py-2 text-xs text-muted-foreground"><span>{ordered.length ? current * 50 + 1 : 0}–{Math.min((current + 1) * 50, ordered.length)} {tx("of", "จาก")} {ordered.length}</span><div className="flex gap-4"><button disabled={!current} onClick={() => setPage(current - 1)}>{tx("Previous", "ก่อนหน้า")}</button><span>{tx("Page", "หน้า")} {current + 1}/{pages}</span><button disabled={current + 1 >= pages} onClick={() => setPage(current + 1)}>{tx("Next", "ถัดไป")}</button></div></div>
     </DecisionTableFullscreen>
   </section>;
 }
