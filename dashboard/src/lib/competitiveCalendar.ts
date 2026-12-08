@@ -16,6 +16,52 @@ export function footballDate(instant: string): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(instant));
 }
 
+const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
+
+/** Compact fixed-English day-month label ("14-Dec", "5-Sep") from a YYYY-MM-DD UK football date.
+ *  Uses an explicit month lookup, never toLocaleDateString (en-GB emits "Sept", not "Sep"),
+ *  so every device shows the identical string. Null when the date is missing or invalid. */
+export function formatShortDayMonth(isoDate: string | null | undefined): string | null {
+  if (isoDate == null || isoDate === "") return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  if (match == null) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  const utc = new Date(Date.UTC(year, month - 1, day));
+  if (utc.getUTCFullYear() !== year || utc.getUTCMonth() !== month - 1 || utc.getUTCDate() !== day) return null;
+  return `${day}-${SHORT_MONTHS[month - 1]}`;
+}
+
+/** Map each gameweek to its earliest dated kickoff's short label, as a GW column subtitle.
+ *  The primary source (the current official schedule) wins per GW; the fallback (the forecast
+ *  vintage's own fixtures) fills only GWs the schedule never dates. A GW with no valid kickoff
+ *  anywhere stays absent — an undated gameweek is never given an invented date. */
+export function gwShortDayMonthLabels(
+  primary: readonly { gw: number; kickoff_time: string | null }[],
+  fallback: readonly { gw: number; kickoff_time: string | null }[] = [],
+): Map<number, string> {
+  const earliest = new Map<number, string>();
+  const observe = (fixtures: readonly { gw: number; kickoff_time: string | null }[], isPrimary: boolean) => {
+    for (const fixture of fixtures) {
+      const kickoff = fixture.kickoff_time;
+      if (kickoff == null || !Number.isFinite(Date.parse(kickoff))) continue;
+      if (!isPrimary && earliest.has(fixture.gw)) continue;
+      const current = earliest.get(fixture.gw);
+      if (current === undefined || Date.parse(kickoff) < Date.parse(current)) earliest.set(fixture.gw, kickoff);
+    }
+  };
+  observe(primary, true);
+  observe(fallback, false);
+  const labels = new Map<number, string>();
+  for (const [gw, kickoff] of earliest) {
+    const label = formatShortDayMonth(footballDate(kickoff));
+    if (label != null) labels.set(gw, label);
+  }
+  return labels;
+}
+
 /** Keep an in-progress GW until its last dated leg has passed in UK calendar time. */
 export function nextFixtureGameweek(fixtures: Pick<ScheduleFixture, "gw" | "kickoff_time">[], today: string): number | null {
   const gws = fixtures.filter((f) => f.kickoff_time && Number.isFinite(Date.parse(f.kickoff_time)) && footballDate(f.kickoff_time) >= today)

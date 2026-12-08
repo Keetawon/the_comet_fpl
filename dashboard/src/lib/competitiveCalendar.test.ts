@@ -1,10 +1,49 @@
 import { describe, expect, it } from "vitest";
-import { calendarColumns, calendarFixtures, calendarRange, collapseInternationalDays, dailyCalendarColumns, listedClubGaps, footballDate, nextFixtureGameweek, leagueSlot, visibleCalendar } from "./competitiveCalendar";
+import { calendarColumns, calendarFixtures, calendarRange, collapseInternationalDays, dailyCalendarColumns, formatShortDayMonth, gwShortDayMonthLabels, listedClubGaps, footballDate, nextFixtureGameweek, leagueSlot, visibleCalendar } from "./competitiveCalendar";
 
 import { schedule, cups } from "@/data/competitiveSchedule.fixture";
 import { internationalBreaksForRange } from "@/data/internationalBreaks";
 
 describe("descriptive all-competition calendar", () => {
+  it("formats fixed-English D-MMM labels deterministically and rejects invalid dates", () => {
+    expect(formatShortDayMonth("2026-12-14")).toBe("14-Dec");
+    expect(formatShortDayMonth("2026-09-05")).toBe("5-Sep");
+    expect(formatShortDayMonth("2026-01-01")).toBe("1-Jan");
+    expect(formatShortDayMonth("2027-10-31")).toBe("31-Oct");
+    expect(formatShortDayMonth(null)).toBeNull();
+    expect(formatShortDayMonth(undefined)).toBeNull();
+    expect(formatShortDayMonth("")).toBeNull();
+    expect(formatShortDayMonth("2026-9-5")).toBeNull();
+    expect(formatShortDayMonth("14-Dec")).toBeNull();
+    expect(formatShortDayMonth("2026-02-31")).toBeNull();
+    expect(formatShortDayMonth("2026-13-01")).toBeNull();
+  });
+  it("labels each GW from its earliest valid kickoff, never inventing undated GWs", () => {
+    const schedule: { gw: number; kickoff_time: string | null }[] = [
+      { gw: 6, kickoff_time: "2026-10-06T18:00:00+00:00" },
+      { gw: 6, kickoff_time: "2026-10-06T14:00:00Z" },
+      { gw: 7, kickoff_time: null },
+    ];
+    const vintage: { gw: number; kickoff_time: string | null }[] = [
+      // the current schedule owns GW6's date; a later vintage kickoff cannot displace it
+      { gw: 6, kickoff_time: "2026-10-09T14:00:00Z" },
+      // the vintage backfills a GW the schedule never dates
+      { gw: 7, kickoff_time: "2026-10-17T12:00:00Z" },
+      // invalid or missing instants never label a GW
+      { gw: 8, kickoff_time: "invalid" },
+      { gw: 9, kickoff_time: null },
+    ];
+    expect(gwShortDayMonthLabels(schedule, vintage)).toEqual(
+      new Map([
+        [6, "6-Oct"],
+        [7, "17-Oct"],
+      ]),
+    );
+    expect(gwShortDayMonthLabels([], [{ gw: 6, kickoff_time: "2026-12-14T20:00:00Z" }])).toEqual(
+      new Map([[6, "14-Dec"]]),
+    );
+    expect(gwShortDayMonthLabels([])).toEqual(new Map());
+  });
   it("folds each international window independently without hiding games or expanding the date range", () => {
     const rows = calendarFixtures(schedule, cups, "2026-27");
     const windows = internationalBreaksForRange("2026-27", "2026-09-20", "2026-11-18");

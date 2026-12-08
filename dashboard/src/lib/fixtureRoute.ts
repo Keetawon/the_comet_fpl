@@ -13,8 +13,13 @@ export function fixtureRoute(hash: string): { tab: FixtureTab; gw: number | null
   const params = new URLSearchParams(route === "#fixtures" ? query : "");
   const tab = params.get("tab");
   const gw = Number(params.get("gw"));
+  // "calendar" (All competitions) is the landing tab: a bare #fixtures or an unrecognised
+  // tab query lands there, while every explicitly named tab keeps its deep-link working.
   return {
-    tab: tab === "matchups" || tab === "calendar" || tab === "matrix" ? tab : "projections",
+    tab:
+      tab === "projections" || tab === "matchups" || tab === "calendar" || tab === "matrix"
+        ? tab
+        : "calendar",
     gw: Number.isInteger(gw) && gw >= 1 && gw <= 38 ? gw : null,
   };
 }
