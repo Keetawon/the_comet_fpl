@@ -26,11 +26,14 @@ describe("club calendar interactions", () => {
     await waitFor(() => expect(screen.queryByRole("status")).not.toBeInTheDocument());
     expect(screen.getByLabelText("Calendar from")).toHaveValue("2026-09-24");
     expect(screen.getByLabelText("Calendar to")).toHaveValue("2026-10-10");
+    // Weekly GW headers carry the compact D-MMM date of the GW's earliest dated fixture
     expect(screen.getByRole("columnheader", { name: /GW6/ })).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: /GW6/ })).toHaveTextContent("10-Oct");
     expect(screen.queryByText("GW5")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Arsenal: CUP/ })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Calendar from"), { target: { value: "2026-09-14" } });
     expect(screen.getByRole("columnheader", { name: /GW5/ })).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: /GW5/ })).toHaveTextContent("19-Sep");
     vi.mocked(Date.now).mockReturnValue(Date.parse("2026-09-25T12:00:00Z"));
     fireEvent.focus(window);
     expect(screen.getByLabelText("Calendar from")).toHaveValue("2026-09-14");
@@ -89,6 +92,8 @@ describe("club calendar interactions", () => {
     render(<CompetitiveFixtureCalendar teams={teams} schedule={schedule} fromGw={5} toGw={5} />);
     await screen.findByRole("button", {name: /Arsenal: CUP/});
     await user.click(screen.getByRole("radio", {name: "Daily"}));
+    // Daily headers already show the day & month in their own label, so no extra GW date subtitle appears
+    expect(screen.queryByText("19-Sep")).not.toBeInTheDocument();
     const table = screen.getByRole("table", {name: "All competitions by day"});
     expect(within(table).getAllByRole("columnheader")).toHaveLength(9);
     expect(screen.getByRole("button", {name: /Arsenal: BHA/})).toHaveTextContent("2d listed gap");
@@ -136,6 +141,9 @@ describe("club calendar interactions", () => {
     const cup = await screen.findByRole("button", {name: /Arsenal: CUP/});
     expect(cup.className).toContain("bg-blue-100");
     expect(cup.textContent).toContain("LC");
+    // Weekly column headers show the compact D-MMM date under both the GW label and the cup-week label
+    expect(screen.getByRole("columnheader", { name: /GW5/ })).toHaveTextContent("19-Sep");
+    expect(screen.getByRole("columnheader", { name: /LC/ })).toHaveTextContent("16-Sep");
     const international = screen.getByRole("button", { name: /Arsenal: International break/ });
     expect(international.closest("td")?.className).toContain("bg-yellow-100");
     expect(screen.getByText("DGW · 2 fixtures")).toBeVisible();

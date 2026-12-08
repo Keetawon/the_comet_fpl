@@ -6,7 +6,7 @@
 // gameweeks across the forecast season boundary, with explicit single-season scopes available.
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { nextFixtureGameweek } from "@/lib/competitiveCalendar";
+import { gwShortDayMonthLabels, nextFixtureGameweek } from "@/lib/competitiveCalendar";
 import { useFootballDate } from "@/lib/useFootballDate";
 import { flexRender } from "@tanstack/react-table";
 import {
@@ -403,9 +403,9 @@ export function FixtureMatrixPage() {
       <ToggleGroup className="max-w-full flex-wrap" type="single" value={tab} onValueChange={(value) => {
         if (value) navigate(value as FixtureTab);
       }} variant="outline" aria-label={tx("Fixture table view", "เลือกรูปแบบตารางโปรแกรม")}>
+        <ToggleGroupItem className="min-h-10 bg-background/80" value="calendar">{tx("All competitions", "📅 ปฏิทินทุกถ้วย")}</ToggleGroupItem>
         <ToggleGroupItem className="min-h-10 bg-background/80" value="projections">{tx("Goals & %CS", "🎯 โพยประตู & %CS")}</ToggleGroupItem>
         <ToggleGroupItem className="min-h-10 bg-background/80" value="matchups">{tx("GW Matchups", "⚽ เทียบรายคู่ GW นี้")}</ToggleGroupItem>
-        <ToggleGroupItem className="min-h-10 bg-background/80" value="calendar">{tx("All competitions", "📅 ปฏิทินทุกถ้วย")}</ToggleGroupItem>
         <ToggleGroupItem className="min-h-10 bg-background/60 text-muted-foreground data-[state=on]:bg-background data-[state=on]:text-foreground" value="matrix">{tx("Difficulty matrix", "ตารางดัชนีความยาก")}</ToggleGroupItem>
       </ToggleGroup>
     </div>
@@ -590,6 +590,18 @@ function FixtureTables({ layout }: { layout: Exclude<FixtureTab, "matchups"> }) 
   const scheduleByTeam = useMemo(
     () => new Map(scheduleTeams.map((team) => [team.team_code, team])),
     [scheduleTeams],
+  );
+
+  // Earliest dated kickoff per GW for the GW column subtitle: the current official
+  // schedule owns the dates, the vintage's own fixtures backfill GWs it never dates.
+  // Undated GWs stay absent rather than being given an invented date.
+  const gwDates = useMemo(
+    () =>
+      gwShortDayMonthLabels(
+        scheduleTeams.flatMap((team) => team.fixtures),
+        runTeams.flatMap((team) => team.fixtures),
+      ),
+    [scheduleTeams, runTeams],
   );
 
   const scheduleMaxGw = useMemo(() => {
@@ -788,7 +800,23 @@ function FixtureTables({ layout }: { layout: Exclude<FixtureTab, "matchups"> }) 
         (_, i) => (filters?.gwFrom ?? 1) + i,
       ).map((gw) => ({
         id: `gw-${gw}`,
-        header: `GW${gw}`,
+        header: () => {
+          const shortDate = gwDates.get(gw);
+          return (
+            <span className="inline-flex flex-col items-center">
+              <span>GW{gw}</span>
+              {/* the separator space keeps the accessible name "GW6 6-Oct", not "GW66-Oct" */}
+              {shortDate != null && (
+                <>
+                  {" "}
+                  <span className="block text-[10px] leading-tight font-normal text-muted-foreground tabular-nums">
+                    {shortDate}
+                  </span>
+                </>
+              )}
+            </span>
+          );
+        },
         enableSorting: false,
         cell: ({ row }: { row: { original: TeamRow } }) => (
           <TeamGwCell
@@ -812,6 +840,7 @@ function FixtureTables({ layout }: { layout: Exclude<FixtureTab, "matchups"> }) 
       opponentIndexOf,
       strengthOf,
       formWindow,
+      gwDates,
       runBounds.from,
       runBounds.to,
     ],

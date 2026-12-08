@@ -5,7 +5,7 @@ import { Download } from "lucide-react";
 import { loadCompetitiveSchedule, type CompetitiveSchedule } from "@/data/competitiveSchedule";
 import { INTERNATIONAL_BREAK_SOURCE, internationalBreaksForRange } from "@/data/internationalBreaks";
 import type { FixtureScheduleOverlay, TeamRecord } from "@/data/types";
-import { calendarColumns, calendarFixtures, calendarRange, collapseInternationalDays, dailyCalendarColumns, footballDate, nextFixtureGameweek, listedClubGaps, MAX_DAILY_DAYS, leagueSlot, visibleCalendar, type CalendarFixture } from "@/lib/competitiveCalendar";
+import { calendarColumns, calendarFixtures, calendarRange, collapseInternationalDays, dailyCalendarColumns, footballDate, formatShortDayMonth, nextFixtureGameweek, listedClubGaps, MAX_DAILY_DAYS, leagueSlot, visibleCalendar, type CalendarFixture } from "@/lib/competitiveCalendar";
 import { BUCKET_CLASSES, FDR_LEGEND, OPPONENT_LEGEND, NULL_BUCKET_CLASS, fdrBucket, type ViewMode } from "@/lib/difficulty";
 import { buildOpponentStrength, opponentStrengthBucket, opponentStrengthForView, opponentStrengthLabel } from "@/lib/opponentStrength";
 import { DecisionTableFullscreen } from "@/components/DecisionTableFullscreen";
@@ -183,7 +183,13 @@ export function CompetitiveFixtureCalendar({ teams, schedule, fromGw, toGw }: {
                 {columns.map((c, index) => {
                   const window = c.internationalBreak;
                   const canToggle = view === "daily" && window && (c.collapsedDays || columns[index - 1]?.internationalBreak?.from !== window.from);
-                  const heading = <><span className={`block text-[10px] text-muted-foreground ${view === "daily" ? "leading-tight" : ""}`}>{c.heading}</span><span className={`block leading-tight ${view === "daily" ? "text-[10px]" : "text-[11px]"}`}>{c.label}</span></>;
+                  // Weekly GW and cup columns add a compact D-MMM date line under the label so the
+                  // calendar date of each gameweek is visible at a glance. Daily columns already
+                  // show the day & month in c.label, and international labels carry their own dates.
+                  const weeklyDate = view === "weekly" && (c.key.startsWith("gw:") || c.key.startsWith("cups:"))
+                    ? formatShortDayMonth(c.from)
+                    : null;
+                  const heading = <><span className={`block text-[10px] text-muted-foreground ${view === "daily" ? "leading-tight" : ""}`}>{c.heading}</span><span className={`block leading-tight ${view === "daily" ? "text-[10px]" : "text-[11px]"}`}>{c.label}</span>{weeklyDate != null && <span className="block text-[10px] leading-tight font-normal text-muted-foreground tabular-nums">{weeklyDate}</span>}</>;
                   return <th key={c.key} scope="col" title={`${c.from} – ${c.to} · UK dates${window ? " · International break" : ""}`} className={`border-b border-r px-1 text-center font-medium ${view === "daily" ? "py-1" : "py-2"} ${window ? internationalClass : view === "weekly" && c.heading !== "Weekend" ? "bg-sky-50 text-sky-950 dark:bg-sky-950 dark:text-sky-100" : ""}`}>
                     {canToggle && window ? <button type="button" id={breakControlId(window.from)} aria-expanded={!c.collapsedDays} aria-label={`${c.collapsedDays ? "Expand" : "Collapse"} international break ${window.from} to ${window.to}`} onClick={() => toggleBreak(window.from)} className="min-h-11 w-full rounded focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring">
                       {heading}<span className="mt-0.5 block text-[9px] font-semibold">{c.collapsedDays ? "+ Expand" : "− Collapse"}</span>

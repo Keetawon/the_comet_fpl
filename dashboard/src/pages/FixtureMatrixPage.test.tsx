@@ -347,26 +347,28 @@ describe("FixtureMatrixPage", () => {
     const user = userEvent.setup();
     const before = JSON.stringify([sample, schedule]);
     render(<FixtureMatrixPage />);
-    await user.click(screen.getByRole("radio", { name: "All competitions" }));
     expect(await screen.findByLabelText("Calendar from")).toHaveValue("2026-10-06");
     expect(screen.queryByText("GW5")).not.toBeInTheDocument();
     await user.click(screen.getByRole("radio", { name: "Difficulty matrix" }));
-    expect(screen.getByRole("columnheader", { name: "GW6" })).toBeVisible();
-    expect(screen.getByRole("columnheader", { name: "GW10" })).toBeVisible();
-    expect(screen.queryByRole("columnheader", { name: "GW5" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /^GW6\b/ })).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: /^GW6\b/ })).toHaveTextContent("6-Oct");
+    expect(screen.getByRole("columnheader", { name: /^GW10\b/ })).toBeVisible();
+    expect(screen.getByRole("columnheader", { name: /^GW10\b/ })).toHaveTextContent("10-Oct");
+    expect(screen.queryByRole("columnheader", { name: /^GW5\b/ })).not.toBeInTheDocument();
     vi.mocked(Date.now).mockReturnValue(Date.parse("2026-10-07T12:00:00Z"));
     fireEvent.focus(window);
-    await waitFor(() => expect(screen.queryByRole("columnheader", { name: "GW6" })).not.toBeInTheDocument());
-    expect(screen.getByRole("columnheader", { name: "GW7" })).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("columnheader", { name: /^GW6\b/ })).not.toBeInTheDocument());
+    expect(screen.getByRole("columnheader", { name: /^GW7\b/ })).toBeVisible();
     expect(JSON.stringify([sample, schedule])).toBe(before);
   });
-  it("defaults to Goals & %CS and keeps the calendar weekly with 10 GWs by default", async () => {
+  it("defaults to All competitions with the calendar weekly and 10 GWs by default", async () => {
     const user = userEvent.setup();
     render(<FixtureMatrixPage />);
-    expect(screen.getByRole("radio", { name: "Goals & %CS" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "All competitions" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Goals & %CS" })).toBeInTheDocument();
     expect(screen.getByRole("radio", { name: "GW Matchups" })).toBeInTheDocument();
-    await user.click(screen.getByRole("radio", { name: "All competitions" }));
-    expect(await screen.findByRole("radio", { name: "Weekly" })).toBeChecked();
+    await screen.findByRole("radio", { name: "Weekly" });
+    expect(screen.getByRole("radio", { name: "Weekly" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "10 GWs" })).toBeChecked();
     await user.click(screen.getByRole("radio", { name: "5 GWs" }));
     await user.click(screen.getByRole("radio", { name: "Daily" }));
@@ -374,6 +376,14 @@ describe("FixtureMatrixPage", () => {
     expect(screen.getByRole("radio", { name: "10 GWs" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "Weekly" })).toBeChecked();
     expect(screen.getByRole("button", { name: "Capture Club calendar table" })).toBeInTheDocument();
+  });
+  it("opens Goals & %CS directly from the #fixtures?tab=projections deep link", async () => {
+    window.history.replaceState(null, "", "#fixtures?tab=projections");
+    render(<FixtureMatrixPage />);
+    expect(screen.getByRole("radio", { name: "Goals & %CS" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "All competitions" })).not.toBeChecked();
+    await screen.findByRole("button", { name: "Capture Goal projection table" });
+    await screen.findByRole("table", { name: "Goal projection" });
   });
   it("shows the current published short-season form and provisional depth without touching future fixtures", async () => {
     const teams = structuredClone(sample.teams);
@@ -839,8 +849,11 @@ describe("FixtureMatrixPage", () => {
     await userEvent.click(await screen.findByRole("radio", { name: "Difficulty matrix" }));
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
 
-    expect(screen.getByRole("columnheader", { name: "GW5" })).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "GW6" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /^GW5\b/ })).toBeInTheDocument();
+    // the earliest dated kickoff of each GW shows as a compact D-MMM subtitle under the label
+    expect(screen.getByRole("columnheader", { name: /^GW1\b/ })).toHaveTextContent("22-Aug");
+    expect(screen.getByRole("columnheader", { name: /^GW5\b/ })).toHaveTextContent("5-Oct");
+    expect(screen.queryByRole("columnheader", { name: /^GW6\b/ })).not.toBeInTheDocument();
     const firstTeamBefore = [...container.querySelectorAll("tbody > tr")].find(
       (row) => row.textContent?.includes("Beta") || row.textContent?.includes("Alpha"),
     )?.textContent;
@@ -849,8 +862,8 @@ describe("FixtureMatrixPage", () => {
     ).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "10 GWs" }));
-    expect(screen.getByRole("columnheader", { name: "GW10" })).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "GW11" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /^GW10\b/ })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /^GW11\b/ })).not.toBeInTheDocument();
     const alphaRow = screen.getByText("Alpha").closest("tr");
     expect(alphaRow).not.toBeNull();
     const alphaGw6 = within(alphaRow!)
@@ -918,8 +931,8 @@ describe("FixtureMatrixPage", () => {
     expect(screen.getByRole("table", { name: "Alpha recent results" })).toBeInTheDocument();
 
     await user.click(screen.getByRole("radio", { name: "15 GWs" }));
-    expect(screen.getByRole("columnheader", { name: "GW15" })).toBeInTheDocument();
-    expect(screen.queryByRole("columnheader", { name: "GW16" })).not.toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: /^GW15\b/ })).toBeInTheDocument();
+    expect(screen.queryByRole("columnheader", { name: /^GW16\b/ })).not.toBeInTheDocument();
   });
 
   it("keeps every modelled, blank, and schedule-only GW card in identical fixed columns", async () => {
@@ -969,7 +982,7 @@ describe("FixtureMatrixPage", () => {
 
     await user.click(screen.getByRole("radio", { name: "15 GWs" }));
     expectFixedGameweekLayout(15);
-    expect(screen.getByRole("columnheader", { name: "GW15" })).toHaveClass(
+    expect(screen.getByRole("columnheader", { name: /^GW15\b/ })).toHaveClass(
       "w-20",
       "min-w-20",
       "max-w-20",
@@ -1113,11 +1126,19 @@ it("shows saved SDP fallback and attack/defence context on modelled fixture card
 it("renders sequential compact Goal Projection (Blue->Grey) and Clean Sheet % (Green->Red) tables with fullscreen, 10-GW schedule cards, and 2-club rotation", async () => {
   const user = userEvent.setup();
   render(<FixtureMatrixPage />);
+  // the page now lands on All competitions; reach the projection tables via the tab toggle
+  await user.click(screen.getByRole("radio", { name: "Goals & %CS" }));
   expect(screen.getByRole("radio", { name: "Goals & %CS" })).toBeChecked();
   await screen.findByRole("button", { name: "Capture Goal projection table" });
 
   const goalsTable = await screen.findByRole("table", { name: "Goal projection" });
   const csTable = await screen.findByRole("table", { name: "Clean sheet %" });
+
+  // both projection tables carry the compact D-MMM date subtitle under each dated GW header
+  expect(within(goalsTable).getByRole("columnheader", { name: /^GW1\b/ })).toHaveTextContent("22-Aug");
+  expect(within(goalsTable).getByRole("columnheader", { name: /^GW2\b/ })).toHaveTextContent("29-Aug");
+  expect(within(csTable).getByRole("columnheader", { name: /^GW3\b/ })).toHaveTextContent("5-Sep");
+  expect(within(csTable).getByRole("columnheader", { name: /^GW5\b/ })).toHaveTextContent("5-Oct");
 
   // Goal projection precedes Clean sheet % in document order, each with its own fullscreen button
   expect(
@@ -1144,6 +1165,8 @@ it("renders sequential compact Goal Projection (Blue->Grey) and Clean Sheet % (G
 
   // Extend to 10 GWs and verify later-GW proxy chips derive real colour buckets rather than grey uncoloured boxes
   await user.click(screen.getByRole("radio", { name: "10 GWs" }));
+  // schedule-only GW columns keep their earliest official kickoff date as the subtitle
+  expect(within(goalsTable).getByRole("columnheader", { name: /^GW10\b/ })).toHaveTextContent("10-Oct");
   const goalScheduleChips = within(goalsTable).getAllByTestId("goals-schedule-chip");
   const csScheduleChips = within(csTable).getAllByTestId("cs-schedule-chip");
   expect(goalScheduleChips.length).toBeGreaterThan(0);

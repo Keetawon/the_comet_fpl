@@ -47,6 +47,7 @@ import type {
 } from "@/data/types";
 import { WINDOW_LABELS } from "@/data/types";
 import { NULL_BUCKET_CLASS } from "@/lib/difficulty";
+import { gwShortDayMonthLabels } from "@/lib/competitiveCalendar";
 import {
   compactInsightScope,
   formWindowScope,
@@ -532,6 +533,18 @@ export function TeamProjectionsMatrix({
     return map;
   }, [schedule.teams, runBounds.season]);
 
+  // Earliest dated kickoff per GW for the GW column subtitle: the current official
+  // schedule owns the dates, the vintage's own fixtures backfill GWs it never dates.
+  // Undated GWs stay absent rather than being given an invented date.
+  const gwDates = useMemo(
+    () =>
+      gwShortDayMonthLabels(
+        [...scheduleByTeam.values()].flat(),
+        teams.flatMap((team) => team.fixtures),
+      ),
+    [scheduleByTeam, teams],
+  );
+
   const validTeamCodes = useMemo(
     () => new Set(teams.map((t) => t.team_code)),
     [teams],
@@ -1002,11 +1015,11 @@ export function TeamProjectionsMatrix({
                 >
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="sticky top-0 left-0 z-30 h-7 w-8 bg-muted px-1 text-xs">
+                      <TableHead className="sticky top-0 left-0 z-30 h-9 w-8 bg-muted px-1 text-xs">
                         <span className="sr-only">Expand row</span>
                       </TableHead>
                       <TableHead
-                        className="sticky top-0 left-8 z-30 h-7 w-36 min-w-36 border-r bg-muted px-2 text-xs whitespace-nowrap"
+                        className="sticky top-0 left-8 z-30 h-9 w-36 min-w-36 border-r bg-muted px-2 text-xs whitespace-nowrap"
                         aria-sort={
                           goalsSortKey === "team"
                             ? goalsSortDesc
@@ -1024,7 +1037,7 @@ export function TeamProjectionsMatrix({
                         </button>
                       </TableHead>
                       <TableHead
-                        className="sticky top-0 z-20 h-7 w-28 min-w-28 border-r bg-muted px-2 text-right text-xs whitespace-nowrap"
+                        className="sticky top-0 z-20 h-9 w-28 min-w-28 border-r bg-muted px-2 text-right text-xs whitespace-nowrap"
                         aria-sort={
                           goalsSortKey === "total"
                             ? goalsSortDesc
@@ -1044,11 +1057,12 @@ export function TeamProjectionsMatrix({
                       </TableHead>
                       {visibleGws.map((gw) => {
                         const colKey: TableSortKey = `gw-${gw}`;
+                        const shortDate = gwDates.get(gw);
                         return (
                           <TableHead
                             key={gw}
                             data-column-kind="gameweek"
-                            className={`sticky top-0 z-20 h-7 ${
+                            className={`sticky top-0 z-20 h-9 ${
                               isFullscreen ? "min-w-[80px]" : "min-w-[96px]"
                             } bg-muted px-1 text-center text-xs whitespace-nowrap`}
                             aria-sort={
@@ -1062,10 +1076,21 @@ export function TeamProjectionsMatrix({
                             <button
                               type="button"
                               onClick={() => toggleGoalsSort(colKey)}
-                              className="inline-flex items-center justify-center gap-0.5 font-semibold"
+                              className="inline-flex flex-col items-center justify-center font-semibold"
                             >
-                              GW{gw}
-                              {arrow(goalsSortKey, goalsSortDesc, colKey)}
+                              <span className="leading-tight">
+                                GW{gw}
+                                {arrow(goalsSortKey, goalsSortDesc, colKey)}
+                              </span>
+                              {/* the separator space keeps the accessible name "GW1 22-Aug", not "GW122-Aug" */}
+                              {shortDate != null && (
+                                <>
+                                  {" "}
+                                  <span className="block text-[10px] leading-tight font-normal text-muted-foreground tabular-nums">
+                                    {shortDate}
+                                  </span>
+                                </>
+                              )}
                             </button>
                           </TableHead>
                         );
@@ -1336,11 +1361,11 @@ export function TeamProjectionsMatrix({
                 >
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="sticky top-0 left-0 z-30 h-7 w-14 bg-muted px-1.5 text-xs">
+                      <TableHead className="sticky top-0 left-0 z-30 h-9 w-14 bg-muted px-1.5 text-xs">
                         <span className="sr-only">Expand and rotation pair</span>
                       </TableHead>
                       <TableHead
-                        className="sticky top-0 left-14 z-30 h-7 w-36 min-w-36 border-r bg-muted px-2 text-xs whitespace-nowrap"
+                        className="sticky top-0 left-14 z-30 h-9 w-36 min-w-36 border-r bg-muted px-2 text-xs whitespace-nowrap"
                         aria-sort={
                           csSortKey === "team"
                             ? csSortDesc
@@ -1358,7 +1383,7 @@ export function TeamProjectionsMatrix({
                         </button>
                       </TableHead>
                       <TableHead
-                        className="sticky top-0 z-20 h-7 w-28 min-w-28 border-r bg-muted px-2 text-right text-xs whitespace-nowrap"
+                        className="sticky top-0 z-20 h-9 w-28 min-w-28 border-r bg-muted px-2 text-right text-xs whitespace-nowrap"
                         aria-sort={
                           csSortKey === "total"
                             ? csSortDesc
@@ -1378,11 +1403,12 @@ export function TeamProjectionsMatrix({
                       </TableHead>
                       {visibleGws.map((gw) => {
                         const colKey: TableSortKey = `gw-${gw}`;
+                        const shortDate = gwDates.get(gw);
                         return (
                           <TableHead
                             key={gw}
                             data-column-kind="gameweek"
-                            className={`sticky top-0 z-20 h-7 ${
+                            className={`sticky top-0 z-20 h-9 ${
                               isFullscreen ? "min-w-[80px]" : "min-w-[96px]"
                             } bg-muted px-1 text-center text-xs whitespace-nowrap`}
                             aria-sort={
@@ -1396,10 +1422,21 @@ export function TeamProjectionsMatrix({
                             <button
                               type="button"
                               onClick={() => toggleCsSort(colKey)}
-                              className="inline-flex items-center justify-center gap-0.5 font-semibold"
+                              className="inline-flex flex-col items-center justify-center font-semibold"
                             >
-                              GW{gw}
-                              {arrow(csSortKey, csSortDesc, colKey)}
+                              <span className="leading-tight">
+                                GW{gw}
+                                {arrow(csSortKey, csSortDesc, colKey)}
+                              </span>
+                              {/* the separator space keeps the accessible name "GW1 22-Aug", not "GW122-Aug" */}
+                              {shortDate != null && (
+                                <>
+                                  {" "}
+                                  <span className="block text-[10px] leading-tight font-normal text-muted-foreground tabular-nums">
+                                    {shortDate}
+                                  </span>
+                                </>
+                              )}
                             </button>
                           </TableHead>
                         );
