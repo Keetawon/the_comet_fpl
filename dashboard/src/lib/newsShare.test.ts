@@ -1,9 +1,20 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { newsShareLinks, newsStoryUrl, shareNews, shareNewsRoundup } from "./newsShare";
+import { compactReviewedNews } from "./summaryBriefing";
 
 afterEach(() => vi.unstubAllGlobals());
 
 describe("public news sharing", () => {
+  it.each([
+    ["Not specified", "⚠️ Player A (training only)"],
+    ["ไม่ระบุ", "⚠️ Player A (กลับมาซ้อม)"],
+  ])("omits only empty %s rows when compacting a reviewed report", (empty, update) => {
+    const placeholders = ["❌", "⚠️", "✅"].map(icon => `${icon} ${empty}`).join("\n");
+    expect(compactReviewedNews(`${placeholders}\n${update}`)).toBe(update);
+    expect(compactReviewedNews(placeholders)).toBe(placeholders);
+    expect(compactReviewedNews(`❌ ${empty} — Player B`)).toBe(`❌ ${empty} — Player B`);
+  });
+
   it("builds only canonical public identity without inheriting the manager or page filters", () => {
     const links = newsShareLinks("story_12", "th", "ข่าว & news");
     expect(links.url).toBe("https://www.thecometfpl.com/#news?story=story_12&lang=th");

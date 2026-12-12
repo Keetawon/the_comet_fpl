@@ -835,7 +835,10 @@ def test_cli_x_opt_in_and_web_only_override(
         assert NewsStore(store_path).reserved_microusd("x", month) == expected * 50_000
 
 
-def test_hybrid_primary_selection_bounds_and_source_isolation(tmp_path: Path) -> None:
+@pytest.mark.parametrize("away_prefix", ["", "In contrast, "])
+def test_hybrid_primary_selection_bounds_and_source_isolation(
+    tmp_path: Path, away_prefix: str
+) -> None:
     from datetime import timedelta
     from email.utils import format_datetime
 
@@ -905,6 +908,7 @@ def test_hybrid_primary_selection_bounds_and_source_isolation(tmp_path: Path) ->
                         "Arsenal press conference",
                         "Arsenal fitness update",
                         "Arsenal kit quiz",
+                        "Team news ahead of London City Lionesses",
                     ]
                 )
             )
@@ -918,7 +922,7 @@ def test_hybrid_primary_selection_bounds_and_source_isolation(tmp_path: Path) ->
                 <meta property="article:published_time" content="{date.isoformat()}">
                 <article><h2>Match preview</h2><p>Match preview marker</p>
                 <h2>Team News</h2><p>Arsenal confirmed an unrelated injury.</p>
-                <p>Bournemouth will assess Player A before kickoff after his recent injury.</p>
+                <p>{away_prefix}Bournemouth will assess Player A after his recent injury.</p>
                 <p><strong>Bournemouth possible starting lineup:</strong></p>
                 <p>Starting lineup marker</p><h2>Prediction</h2><p>Prediction marker</p></article>
             """,
@@ -938,7 +942,7 @@ def test_hybrid_primary_selection_bounds_and_source_isolation(tmp_path: Path) ->
         statuses = run_capture(
             settings, store, client=client, env={"X_BEARER_TOKEN": "ignored"}, clock=lambda: NOW
         )
-    assert "/0" not in calls and "/4" not in calls
+    assert {"/0", "/4", "/5"}.isdisjoint(calls)
     assert {s.source_id: s.status for s in statuses} == {
         "beat": "ok",
         "sportsmole": "ok",
@@ -972,9 +976,10 @@ def test_hybrid_primary_selection_bounds_and_source_isolation(tmp_path: Path) ->
     assert [r.team_code for r in store.recent_observations() if r.source_id == "sportsmole"] == [91]
 
 
+@pytest.mark.parametrize("article_available", [True, False])
 @pytest.mark.parametrize("withdraw", ["club", "direct", "league"])
 def test_pulselive_syndication_preserves_origin_and_honors_withdrawal(
-    tmp_path: Path, withdraw: str
+    tmp_path: Path, withdraw: str, article_available: bool
 ) -> None:
     from datetime import timedelta
 
@@ -1000,11 +1005,24 @@ def test_pulselive_syndication_preserves_origin_and_honors_withdrawal(
         "tags": [{"label": "OptaID_t3"}],
         "description": "<p>Arsenal confirmed Player A remains unavailable with an injury.</p>",
     }
+    article_time = NOW - timedelta(hours=2)
 
     request_paths: list[str] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
         request_paths.append(request.url.path)
+        if request.url.host == "www.arsenal.com":
+            assert request.url.path == "/news/fitness"
+            assert "Origin" not in request.headers
+            if not article_available:
+                return httpx.Response(503)
+            return httpx.Response(
+                200,
+                text='<meta property="article:published_time" '
+                f'content="{article_time.isoformat()}">'
+                "<article><p>Player A picked up a knock in midweek. "
+                "Player B has resumed training with the team.</p></article>",
+            )
         assert request.headers["Origin"] == "https://www.premierleague.com"
         if request.url.path.endswith("/text/EN/"):
             return httpx.Response(
@@ -1030,7 +1048,16 @@ def test_pulselive_syndication_preserves_origin_and_honors_withdrawal(
         enabled=True, summarize=False, web_sources=[feed], web_clubs={"ARS": club}
     )
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
-        run_capture(config, store, client=client, env={}, clock=lambda: NOW)
+        states = run_capture(config, store, client=client, env={}, clock=lambda: NOW)
+        (club_report,) = store.recent_observations(source_id="official_ars")
+        assert ("Player B" in club_report.text) == article_available
+        if article_available:
+            assert club_report.source_published_at == article_time
+        else:
+            assert club_report.source_published_at == NOW - timedelta(hours=1)
+            assert "Player A remains unavailable" in club_report.text
+            league = next(state for state in states if state.source_id == "pl")
+            assert league.status == "ok" and "Skipped 1" in league.reason
         request_paths.clear()
         if withdraw == "league":
             changed = config.model_copy(
@@ -1057,7 +1084,7 @@ def test_pulselive_syndication_preserves_origin_and_honors_withdrawal(
     revoked = next(s for s in latest if s.source_id == withdrawn_id)
     assert revoked.status == "unapproved" and revoked.reuse_approved is False
     assert revoked.observations == 0
-    assert "/news" not in request_paths
+    assert "/news" not in request_paths and "/news/fitness" not in request_paths
     assert bool(request_paths) == (withdraw != "league")
     assert {
         (row.source_id, row.source_name, row.source_url) for row in store.recent_observations()

@@ -22,7 +22,7 @@ export interface SummaryBriefingInput {
 }
 export interface SummaryBriefing { text: string; fixtures: number; forecasts: number; warnings: string[] }
 
-const EMPTY_STATUS_LINE = /^(?:✅\s*(?:Not specified\.?|ไม่ระบุ)|⚠️\s*(?:None reported\.?|ไม่มีรายชื่อรอเช็กฟิตเพิ่มเติม))$/u;
+const EMPTY_STATUS_LINE = /^(?:(?:❌|⚠️|✅)\s*(?:Not specified\.?|ไม่ระบุ)|⚠️\s*(?:None reported\.?|ไม่มีรายชื่อรอเช็กฟิตเพิ่มเติม))$/u;
 
 /** Trim pure filler placeholder lines while keeping every reviewed status line verbatim. */
 export function compactReviewedNews(text: string): string {

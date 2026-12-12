@@ -26,6 +26,13 @@ stories keep their verified official club attribution and canonical article
 link. A league-origin article is credited to the Premier League. The stored
 link omits tracking queries and fragments.
 
+For syndicated club teasers under 450 characters, the adapter checks the
+club article for a longer team update even when the teaser mentions an injury.
+If the optional read fails, an independently qualifying teaser stays available
+for review and the receipt records the skipped read. The headline filter
+also checks for Lionesses coverage. The preview parser recognises
+“In contrast, [away club]” as a change of side in the Team News section.
+
 The capture selects the two newest distinct qualifying primary reports per
 club. Sports Mole is consulted for teams with no qualifying primary report in
 the window, including retained primary observations. It uses the article's
@@ -53,7 +60,9 @@ season and unique permanent club code, taking the display name from that
 registry. Consolidated text uses the highest-priority report per club, with the
 newest report winning within its tier. The News page retains individual
 approved stories and their original article links. The Summary GW Briefing
-names the actual publisher.
+names the actual publisher. The compact briefing and all-team roundup omit
+standalone “Not specified” / “ไม่ระบุ” rows for any status when there is a
+substantive line to show. The original reviewed summaries remain intact.
 
 ## Configured sources
 

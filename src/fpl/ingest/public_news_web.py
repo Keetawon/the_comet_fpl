@@ -26,6 +26,7 @@ from fpl.storage.public_news import ExactModel, SourceObservation, canonical
 MAX_RESPONSE_BYTES = 1_000_000
 MAX_ARTICLES_PER_SOURCE = 12
 MAX_TEXT = 12_000
+TEASER_CHARS = 450
 PULSE = "https://footballapi.pulselive.com/content/PremierLeague/"
 SPORTS_MOLE_HOST = "sportsmole.co.uk"
 EXCLUDED = {
@@ -45,12 +46,12 @@ SIGNAL = re.compile(
 STRONG_SIGNAL = re.compile(
     r"\b(injur(?:y|ies|ed)|fitness|suspens\w*|suspend\w*|doubt\w*|assess\w*|illness|"
     r"unavailable|sidelined|banned|ruled out|miss(?:es|ing|ed| out)?|fit(?: again| to)?|"
-    r"available|back in training|return(?:s|ed|ing)? (?:to|from)|absen\w*)\b",
+    r"available|back in training|picked up a knock|return(?:s|ed|ing)? (?:to|from)|absen\w*)\b",
     re.I,
 )
 NOISE = re.compile(
     r"\b(u18|u21|under[ -](?:18|21)|wsl|women|ladies|tickets?|hospitality|quiz|kits?|shirts?|"
-    r"loan watch|supporters groups|academy|goal ruled out|disallowed goal)\b",
+    r"lionesses|loan watch|supporters groups|academy|goal ruled out|disallowed goal)\b",
     re.I,
 )
 FIRST_TEAM = re.compile(r"\b(?:premier league|men(?:'s)? first team|epl first team)\b", re.I)
@@ -300,6 +301,16 @@ def _article(client: httpx.Client, url: str, *, hosts: set[str]) -> tuple[str, _
     return final, page
 
 
+def _article_text(page: _Page) -> str:
+    for node in page.structured:
+        if node.get("articleBody") and (text := _plain(node["articleBody"])):
+            return text
+    body = [value for tag, value, scoped in page.blocks if scoped and tag == "p"]
+    if not body and page.structured:
+        body = [value for tag, value, _ in page.blocks if tag == "p"]
+    return "\n".join(body)[:MAX_TEXT]
+
+
 def _united_body(html: str) -> Iterator[str]:
     pattern = r'<script[^>]*>self\.__next_f\.push\(\[1,("(?:[^"\\]|\\.)*")\]\)</script>'
     for match in re.finditer(pattern, html):
@@ -503,7 +514,7 @@ def _preview_parts(page: _Page, away: WebClub) -> tuple[str, str] | None:
         reverse=True,
     )
     away_start = re.compile(
-        r"^(?:(?:as for|for|meanwhile|on the other hand)[, ]+)?(?:the )?(?:"
+        r"^(?:(?:as for|for|meanwhile|in contrast|on the other hand)[, ]+)?(?:the )?(?:"
         + "|".join(map(re.escape, labels))
         + r"|visitors|away side)\b",
         re.I,
@@ -596,36 +607,35 @@ def fetch_source(
                 attempted[item.club] += 1
                 text = item.text
                 published = item.published
-                if not STRONG_SIGNAL.search(text[:1600]) or host(url) == "link.chelseafc.com":
+                syndicated = source.adapter == "pulselive" and item.publisher_id != source.source_id
+                needs_article = (
+                    not STRONG_SIGNAL.search(text[:1600]) or host(url) == "link.chelseafc.com"
+                )
+                # A club teaser can announce an injury update without giving the verdict.
+                if needs_article or (syndicated and len(text) < TEASER_CHARS):
                     hosts = (
                         set(clubs[item.club].official_hosts)
-                        if source.adapter == "pulselive" and item.publisher_id != source.source_id
+                        if syndicated
                         else {host(source.url), host(url)}
                     )
-                    url, page = _article(client, item.url, hosts=hosts)
-                    if title := page.metadata.get("og:title"):
+                    try:
+                        url, page = _article(client, item.url, hosts=hosts)
+                    except (ValueError, httpx.HTTPError):
+                        if needs_article:
+                            raise
+                        report.skipped_articles += 1
+                    else:
+                        title = page.metadata.get("og:title", "")
                         if NOISE.search(title) and not FIRST_TEAM.search(title):
                             continue
-                    if source.adapter == "pulselive" and item.publisher_id != source.source_id:
-                        if not ARTICLE.search(urlsplit(url).path):
+                        if syndicated and not ARTICLE.search(urlsplit(url).path):
                             continue
-                    published = _published(page) or published
-                    body = [value for tag, value, scoped in page.blocks if scoped and tag == "p"]
-                    if not body:
-                        body = (
-                            [value for tag, value, _ in page.blocks if tag == "p"]
-                            if page.structured
-                            else []
-                        )
-                    structured = next(
-                        (
-                            _plain(node["articleBody"])
-                            for node in page.structured
-                            if node.get("articleBody")
-                        ),
-                        "",
-                    )
-                    text = structured or "\n".join(body)[:MAX_TEXT]
+                        published = _published(page) or published
+                        article = _article_text(page)
+                        if needs_article or (
+                            len(article) > len(text) and STRONG_SIGNAL.search(article)
+                        ):
+                            text = article
                 headline = f"{item.title} {unquote(urlsplit(url).path).replace('-', ' ')}"
                 # Broad discovery cues are cheap, but an incidental aside in a preview,
                 # opinion column or commercial article isn't a team-news observation.
