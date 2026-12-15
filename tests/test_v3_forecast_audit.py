@@ -12,6 +12,7 @@ from fpl.artifacts.prospective_points import artifact_bytes
 from fpl.jobs.audit_v3_forecast import main
 from fpl.validate.v3_forecast_audit import audit_forecast
 from tests.test_prospective_points_artifact import HASH, _artifact
+from tests.test_v3_market_comparison import forecast
 
 type Data = dict[str, Any]
 
@@ -82,12 +83,12 @@ def test_direct_engine_evidence_is_per_fixture() -> None:
     }
     blob, data = pair(
         **{
-            "player_components.model": "model-A",
+            "player_components.model": "comet_v3_full_engine",
             "football_environment.provenance": json.dumps(provenance),
         }
     )
     result = audit(blob, data)
-    assert result["player_model"] == "model-A"
+    assert result["player_model"] == "comet_v3_full_engine"
     assert result["fixture_engines"] == {"10": "football_engine_v3", "11": "unknown"}
 
 
@@ -300,4 +301,55 @@ def test_nonfinite_embedded_diagnostics_cannot_match(value: object) -> None:
     }
     blob, data = pair(**{"football_environment.provenance": json.dumps(provenance)})
     with pytest.raises(ValueError, match="finite"):
+        audit(blob, data)
+
+
+@pytest.mark.parametrize("legacy", [True, False])
+@pytest.mark.parametrize("defect", ["none", "config", "lambda", "cs"])
+def test_engine_diagnostics_must_agree_with_contract_and_sides(legacy: bool, defect: str) -> None:
+    lines = forecast().splitlines()
+    manifest = json.loads(lines[0])
+    modes = manifest["component_modes"]
+    provenance = json.loads(modes["football_environment.provenance"])
+    engine = provenance["football_engine_v3"]
+    if legacy:
+        for record in engine["fixtures"].values():
+            del record["score_evidence"]
+    if defect == "config":
+        engine["config_sha256"] = "b" * 64
+    elif defect != "none":
+        engine["fixtures"]["10"][defect + "_away"] = 0.1
+    modes["football_environment.provenance"] = json.dumps(provenance)
+    lines[0] = json.dumps(manifest).encode()
+    blob = b"\n".join(lines)
+    _, data = pair()
+    data["original"]["artifact_sha256"] = hashlib.sha256(blob).hexdigest()
+    data["copy"]["rows"] = []
+    if not legacy and defect != "none":
+        with pytest.raises(ValueError, match="V3 score evidence"):
+            audit(blob, data)
+        return
+    report = audit(blob, data)
+    assert report["status"] == "incomplete"  # The synthetic market fixture has no player roster.
+    expected = "football_engine_v3" if defect == "none" else "unknown"
+    assert report["fixture_engines"]["10"] == expected
+    if legacy and defect in {"lambda", "cs"}:
+        assert report["fixture_engines"]["11"] == "football_engine_v3"
+
+
+@pytest.mark.parametrize("field", ["football_environment.primary", "player_components.model"])
+def test_explicit_legacy_conflict_without_contract_keeps_copy_matched(field: str) -> None:
+    record = {"lambda_home": 1.2, "lambda_away": 0.9}
+    provenance = {"football_engine_v3": {"config_sha256": HASH, "fixtures": {"10": record}}}
+    blob, data = pair(**{field: "other", "football_environment.provenance": json.dumps(provenance)})
+    report = audit(blob, data)
+    assert report["status"] == "matched"
+    assert report["fixture_engines"]["10"] == "unknown"
+
+
+def test_null_score_evidence_is_an_input_error() -> None:
+    record = {"lambda_home": 1.2, "lambda_away": 0.9, "score_evidence": None}
+    provenance = {"football_engine_v3": {"config_sha256": HASH, "fixtures": {"10": record}}}
+    blob, data = pair(**{"football_environment.provenance": json.dumps(provenance)})
+    with pytest.raises(ValueError, match="V3 score evidence"):
         audit(blob, data)

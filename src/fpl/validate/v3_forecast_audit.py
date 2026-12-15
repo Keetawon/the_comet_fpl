@@ -11,7 +11,8 @@ from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
 
-from fpl.artifacts.prospective_points import ProspectivePointsArtifact
+from fpl.artifacts.prospective_points import ForecastTeamFixtureRow, ProspectivePointsArtifact
+from fpl.artifacts.v3_score_evidence import read_score_evidence
 from fpl.validate.v3_evidence_input import read_evidence_forecast, unique_fields, utc_instant
 
 type Identifier = Annotated[str, Field(pattern=r"^\S+$")]
@@ -87,6 +88,30 @@ class Comparison(_Evidence):
     copied: ForecastCopy = Field(alias="copy")
 
 
+def _consistent_sides(record: dict[str, Any], sides: list[ForecastTeamFixtureRow]) -> bool:
+    """Legacy diagnostics round to five decimal places and may omit clean sheets."""
+    if len(sides) != 2 or sides[0].was_home == sides[1].was_home:
+        return False
+    for team, opponent in (sides, sides[::-1]):
+        name = "home" if team.was_home else "away"
+        if (
+            team.opponent_team_id != opponent.team_id
+            or team.gw != opponent.gw
+            or team.kickoff_time != opponent.kickoff_time
+        ):
+            return False
+        for field, expected in (
+            (f"lambda_{name}", team.lambda_for),
+            (f"cs_{name}", team.probability_clean_sheet),
+        ):
+            if field in record and (
+                type(record[field]) not in (float, int)
+                or not math.isclose(record[field], expected, rel_tol=0, abs_tol=5e-6 + 1e-12)
+            ):
+                return False
+    return True
+
+
 def _engines(artifact: ProspectivePointsArtifact) -> dict[str, str]:
     """Only the V3 adapter's per-match output directly witnesses that engine."""
     modes = artifact.manifest.component_modes
@@ -96,13 +121,45 @@ def _engines(artifact: ProspectivePointsArtifact) -> dict[str, str]:
     raw = modes.get("football_environment.provenance")
     if not raw:
         return engines
-    provenance = json.loads(raw, object_pairs_hook=unique_fields)
+    # A present key, including null, opts into the full V3.1 contract.
+    has_scores = False
+
+    def inspect_fields(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
+        nonlocal has_scores
+        fields = unique_fields(pairs)
+        has_scores |= "score_evidence" in fields
+        return fields
+
+    provenance = json.loads(raw, object_pairs_hook=inspect_fields)
+    if has_scores:
+        scores = read_score_evidence(artifact)
+        if not scores:
+            raise ValueError("misplaced V3 score evidence in fixture diagnostics")
+        engines.update({str(f): score.engine for f, score in scores.items()})
+        return engines
+
+    if (
+        modes.get("football_environment.primary", "sdp_v2") != "sdp_v2"
+        or modes.get("player_components.model", "comet_v3_full_engine") != "comet_v3_full_engine"
+    ):
+        return engines
     v3 = provenance.get("football_engine_v3") if isinstance(provenance, dict) else None
     if not isinstance(v3, dict) or not isinstance(v3.get("fixtures"), dict):
         return engines
     digest = v3.get("config_sha256")
     if not isinstance(digest, str) or not re.fullmatch("[0-9a-f]{64}", digest):
         return engines
+    contract = artifact.manifest.contracts.get("player_components")
+    if contract and (
+        contract.sha256 != digest
+        or contract.name != "comet_v3_full_engine"
+        or contract.version != "1"
+        or modes.get("player_components.model") != contract.name
+    ):
+        return engines
+    sides: dict[str, list[ForecastTeamFixtureRow]] = defaultdict(list)
+    for side in artifact.team_fixture_rows:
+        sides[str(side.fixture)].append(side)
     for fixture in engines:
         record = v3["fixtures"].get(fixture)
         if isinstance(record, dict) and all(
@@ -112,6 +169,10 @@ def _engines(artifact: ProspectivePointsArtifact) -> dict[str, str]:
             and value >= 0
             for value in (record.get("lambda_home"), record.get("lambda_away"))
         ):
+            if artifact.manifest.schema_version > 1 and not _consistent_sides(
+                record, sides[fixture]
+            ):
+                continue
             engines[fixture] = "football_engine_v3"
     return engines
 
