@@ -4383,6 +4383,20 @@ def _validate_directory(
             raise DashboardJsonError("players.json has invalid decision evidence") from exc
     _validate_player_actual_generation(documents)
     _validate_team_actual_generation(documents)
+    if any(
+        isinstance(team, dict) and "matchup" in team
+        for team in documents[FIXTURE_MATRIX_FILENAME]["teams"]
+    ):
+        from fpl.publish.v31_matchup_copy import validate_matchups
+        from fpl.validate.v3_evidence_input import unique_fields
+
+        try:
+            json.loads(
+                (directory / FIXTURE_MATRIX_FILENAME).read_bytes(), object_pairs_hook=unique_fields
+            )
+            validate_matchups(documents, manifest)
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+            raise DashboardJsonError("fixture_matrix.json has invalid matchup evidence") from exc
     provisional_files = _PROVISIONAL_READ_MODEL_FILENAMES & documents.keys()
     if provisional_files and provisional_files != _PROVISIONAL_READ_MODEL_FILENAMES:
         raise DashboardJsonError("provisional player/team read models must be present as a pair")
