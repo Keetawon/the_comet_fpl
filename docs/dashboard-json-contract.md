@@ -248,6 +248,18 @@ the ledger's not-yet-persisted fixture-level player probabilities are all passed
 
 ## fixture_matrix.json — one object per (run_id, season, team_code)
 
+The optional [V3.1 venue comparison](comet-v3-1-matchups.md) is present as `matchup` on
+all 20 club rows of an enriched primary run. Its independent schema version is 1.
+The object repeats season, run ID, cutoff and permanent club code and records EPL,
+bootstrap time, evidence SHA-256, latest included official GW and count of revised
+kickoffs. Both `home` and `away` hold `attack` and `defence`. Each unit reports games,
+goals, average tied rank, tier, four group counts including unclassified, and five
+measures. Each measure records mean, measured games, paired games, reference games,
+mean difference against peers, and the mean and measured count by historical tier.
+Missing ranks, averages and gaps are null. An absent extension leaves the original
+fixture matrix and matchups usable. The local builder alone writes these aggregates.
+No form, environment, ease index or scoring calculation consumes them.
+
 The population is every club with rows in `fact_forecast_team_fixture` for that vintage; a
 legacy schema-1 vintage with no fixture transport contributes zero team objects.
 

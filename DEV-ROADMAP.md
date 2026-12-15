@@ -4,6 +4,12 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**15 December 2026 · Comet V3.1 local matchup preview.** The [matchup guide](docs/comet-v3-1-matchups.md)
+covers the optional copy builder and the existing GW Matchups tab. It separates attack
+and defence by venue, uses historical pre-deadline strength and shows measured games.
+The comparison is descriptive. Flank ratings are withheld because the available source
+counts did not reconcile. No prediction, scheduled package or historical verdict changes.
+
 **15 December 2026 · Comet V3.1 local player preview.** The [player decisions guide](docs/comet-v3-1-player-decisions.md)
 covers the opt-in builder and the active Players page. It makes original adjusted and
 if-available estimates comparable with measured recent minutes. The former Player Analytics
