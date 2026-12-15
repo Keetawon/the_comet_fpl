@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { ChevronDown, Columns2, Search } from "lucide-react";
 import { Popover } from "radix-ui";
 import type { DecisionWeek, PlayerDecision, PlayerRecord } from "@/data/types";
-import { availabilityLabel, currentAvailability } from "@/lib/availability";
+import { AVAILABILITY_LABEL, availabilityLabel, currentAvailability } from "@/lib/availability";
 import { useLanguage } from "@/lib/i18n";
 import { eligibleDecision, sumDecisionWeeks, type DecisionRun, type XpBasis } from "@/lib/playerDecisions";
 import { Button } from "./ui/button";
@@ -21,9 +21,22 @@ const ukDate = new Intl.DateTimeFormat("en-CA", {
   timeZone: "Europe/London", year: "numeric", month: "2-digit", day: "2-digit",
 });
 
+function instant(value: string) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)$/.test(value)) return NaN;
+  const time = Date.parse(value);
+  // Date.parse silently rolls some impossible calendar dates into the next month.
+  const day = value.slice(0, 10);
+  return Number.isFinite(time) && new Date(day).toISOString().startsWith(day) ? time : NaN;
+}
+
 function utc(value: string) {
-  if (!/(?:Z|[+-]\d\d:\d\d)$/.test(value) || !Number.isFinite(Date.parse(value))) return "–";
-  return new Date(value).toISOString().replace("T", " ").replace(/(\.000)?Z$/, " UTC");
+  const time = instant(value);
+  if (!Number.isFinite(time)) return "–";
+  return new Date(time).toISOString().replace("T", " ").replace(/(\.000)?Z$/, " UTC");
+}
+
+function knownChance(chance: number | null) {
+  return chance != null && Number.isFinite(chance) && chance >= 0 && chance <= 100;
 }
 
 function name(p: PlayerRecord) {
@@ -80,14 +93,24 @@ function Picker({ label, players, selected, exclude, onSelect }: {
 function Evidence({ player, decision }: { player: PlayerRecord; decision: PlayerDecision }) {
   const { tx } = useLanguage();
   const current = currentAvailability(player);
-  const changed = current && (current.status !== player.availability_status
-    || current.chance_of_playing_next_round !== player.chance_of_playing);
   const labels: Record<string, string> = {
     a: "พร้อม", d: "รอเช็ก", i: "บาดเจ็บ", s: "ติดโทษแบน", u: "ไม่พร้อม", n: "ลงไม่ได้", x: "ยังไม่ประกาศ",
   };
+  const elapsed = current ? instant(current.captured_at) - instant(decision.bootstrap_known_at) : NaN;
+  const timing = !Number.isFinite(elapsed) ? tx("Capture time unverified", "ยืนยันเวลาเก็บข้อมูลไม่ได้")
+    : elapsed < 0 ? tx("Earlier than original input", "ก่อนข้อมูลเดิม")
+    : elapsed === 0 ? tx("Same capture time", "เวลาเดียวกับข้อมูลเดิม")
+    : tx("Later than original input", "หลังข้อมูลเดิม");
+  const sameWeek = current?.next_gw === decision.next_gw;
+  const statusChanged = current?.status && player.availability_status
+    && Object.hasOwn(AVAILABILITY_LABEL, current.status) && Object.hasOwn(AVAILABILITY_LABEL, player.availability_status)
+    && current.status !== player.availability_status;
+  const chanceChanged = sameWeek && knownChance(current.chance_of_playing_next_round)
+    && knownChance(player.chance_of_playing) && current.chance_of_playing_next_round !== player.chance_of_playing;
+  const changed = elapsed > 0 && (statusChanged || chanceChanged);
   function flag(status: string | null, chance: number | null) {
     return tx(availabilityLabel(status), status ? labels[status] ?? status : "–")
-      + " · " + (chance == null ? "–" : `${chance}%`);
+      + " · " + (!knownChance(chance) ? "–" : `${chance}%`);
   }
   const notice = {
     injury: tx("Injury", "บาดเจ็บ"), suspension: tx("Suspension", "ติดโทษแบน"),
@@ -99,10 +122,13 @@ function Evidence({ player, decision }: { player: PlayerRecord; decision: Player
     <p>{decision.notice_kind
       ? `${notice[decision.notice_kind]} · ${decision.notice_date}`
       : tx("No verified notice date", "ไม่มีวันที่ประกาศที่ยืนยันได้")}</p>
-    <p className="border-t pt-2 font-medium">{tx("Latest FPL report", "รายงาน FPL ล่าสุด")}
-      {changed && <span className="text-amber-800 dark:text-amber-300">{tx(" · Flag changed", " · สถานะหรือโอกาสเปลี่ยน")}</span>}</p>
+    <p className="border-t pt-2 font-medium">{tx("FPL report", "รายงาน FPL")}
+      {changed && <span className="text-amber-800 dark:text-amber-300">{sameWeek
+        ? tx(" · Flag changed", " · สถานะหรือโอกาสเปลี่ยน") : tx(" · Status changed", " · สถานะเปลี่ยน")}</span>}</p>
     {current ? <>
-      <p>GW{current.next_gw ?? "–"} · {flag(current.status, current.chance_of_playing_next_round)}</p>
+      <p className="text-muted-foreground">{timing}</p>
+      <p>{current.next_gw == null ? tx("GW unknown", "ไม่ทราบ GW")
+        : `GW${current.next_gw}${sameWeek ? "" : tx(" · Different GW", " · คนละ GW")}`} · {flag(current.status, current.chance_of_playing_next_round)}</p>
       <p className="text-muted-foreground">{tx("Captured", "เก็บข้อมูล")} {utc(current.captured_at)}</p>
       {current.news && <p>{current.news}</p>}
       {current.news_added && <p>{tx("News added", "เพิ่มข่าว")} {utc(current.news_added)}</p>}
@@ -216,15 +242,15 @@ function Scores({ players, run, span, basis }: {
       </p>)}
     </div>
     <details className="border-t">
-      <summary className={summary}>{tx("Forecast inputs and latest FPL news", "ข้อมูลตอนคาดการณ์และข่าว FPL ล่าสุด")}</summary>
+      <summary className={summary}>{tx("Forecast inputs and FPL news", "ข้อมูลตอนคาดการณ์และข่าว FPL")}</summary>
       <div className="mb-3 flex flex-wrap gap-x-4 text-muted-foreground">
         <span>{tx("Forecast cutoff", "ตัดข้อมูล")} {utc(run.as_of)}</span>
         <span>{tx("Recorded", "บันทึก")} {utc(a.recorded_at)}</span>
         <span>{tx("FPL bootstrap", "ข้อมูล FPL")} {utc(a.bootstrap_known_at)}</span>
       </div>
       <div className={columns}>{players.map((p, i) => <Evidence key={p.code} player={p} decision={evidence[i]} />)}</div>
-      <p className="pt-2 text-muted-foreground">{tx("Percentages are reported chances of playing in the stated GW. Latest news leaves both estimates unchanged.",
-        "เปอร์เซ็นต์คือโอกาสลงเล่นที่รายงานสำหรับ GW ที่ระบุ ข่าวล่าสุดไม่เปลี่ยนทั้งสองค่า")}</p>
+      <p className="pt-2 text-muted-foreground">{tx("Percentages are reported chances of playing in the stated GW. Reports leave both estimates unchanged.",
+        "เปอร์เซ็นต์คือโอกาสลงเล่นที่รายงานสำหรับ GW ที่ระบุ รายงานไม่เปลี่ยนทั้งสองค่า")}</p>
     </details>
     <details className="border-t">
       <summary className={summary}>{tx("Weekly xP and fixtures", "xP และโปรแกรมรายสัปดาห์")}</summary>

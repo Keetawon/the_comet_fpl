@@ -66,7 +66,7 @@ it("compares same-name players by code, shows the change of leader and dated evi
   await user.click(screen.getByRole("radio", { name: "3 GWs" }));
   expect(screen.getByText("GW1–3")).toBeVisible();
   expect(screen.getByText("B +1.00 xP")).toBeVisible();
-  await user.click(screen.getByText("Forecast inputs and latest FPL news"));
+  await user.click(screen.getByText("Forecast inputs and FPL news"));
   expect(screen.getByText(/doubtful.*50%/)).toBeVisible();
   expect(screen.getAllByText(/Report amended/)[0]).toBeVisible();
   for (const time of ["17:30", "19:00", "12:00", "10:00"]) {
@@ -185,4 +185,63 @@ it("shows the original reported chance and price next to scores without substitu
   expect(table.queryByText("Club matches")).toBeNull();
   expect(table.queryByText(/#1/)).toBeNull();
   expect(table.getByRole("columnheader", { name: /A.*Twin.*#1/ })).toBeVisible();
+});
+
+it("compares only dated, known fields and scopes a chance change to the original GW", async () => {
+  const original = forecast(1, .5);
+  const b = { ...forecast(2), current_availability: null };
+  const report = { ...original.current_availability!, next_gw: 1, status: "d", chance_of_playing_next_round: 75 };
+  const { user, rerender } = await pair([{ ...original, current_availability: report }, b]);
+  await user.click(screen.getByText("Forecast inputs and FPL news"));
+  expect(screen.getByText(/Flag changed/)).toBeVisible();
+  expect(screen.getByText(/No current report/)).toBeVisible();
+  function update(fields: Partial<typeof original.current_availability>, player = original) {
+    rerender(view([{ ...player, current_availability: { ...report, ...fields } }, b]));
+    expect(screen.getByText("B +1.00 xP")).toBeVisible();
+    expect(screen.getByText("A +2.00 xP")).toBeVisible();
+    expect(screen.getByText("Report amended")).toBeVisible();
+  }
+  update({ chance_of_playing_next_round: null });
+  expect(screen.queryByText(/(Flag|Status) changed/)).toBeNull();
+  update({ chance_of_playing_next_round: 101 });
+  expect(screen.queryByText(/(Flag|Status) changed/)).toBeNull();
+  update({ status: null, chance_of_playing_next_round: 50 });
+  expect(screen.queryByText(/(Flag|Status) changed/)).toBeNull();
+  update({}, { ...original, chance_of_playing: null });
+  expect(screen.queryByText(/(Flag|Status) changed/)).toBeNull();
+  update({ status: "a", chance_of_playing_next_round: null, captured_at: "2026-08-21T12:01:00Z" });
+  expect(screen.getByText("Later than original input")).toBeVisible();
+  expect(screen.getByText(/Flag changed/)).toBeVisible();
+  update({ status: null, chance_of_playing_next_round: 0 });
+  expect(screen.getByText(/Flag changed/)).toBeVisible();
+  update({ next_gw: 2 });
+  expect(screen.getByText(/Different GW/)).toBeVisible();
+  expect(screen.queryByText(/(Flag|Status) changed/)).toBeNull();
+  update({ next_gw: null });
+  expect(screen.getByText(/GW unknown/)).toBeVisible();
+  expect(screen.queryByText(/(Flag|Status) changed/)).toBeNull();
+  update({ next_gw: 2, status: "a" });
+  expect(screen.getByText(/Status changed/)).toBeVisible();
+  expect(screen.queryByText(/Flag changed/)).toBeNull();
+});
+
+it("keeps older, simultaneous and unverified captures visible without claiming changes", async () => {
+  const a = forecast(1, .5);
+  const b = { ...forecast(2), current_availability: null };
+  const { user, rerender } = await pair([a, b]);
+  await user.click(screen.getByText("Forecast inputs and FPL news"));
+  for (const [captured_at, label] of [
+    ["2026-08-21T11:59:59Z", "Earlier than original input"],
+    ["2026-08-21T13:00:00+01:00", "Same capture time"],
+    ["2026-08-21T23:00:00", "Capture time unverified"],
+    ["2026-09-31T12:00:00Z", "Capture time unverified"],
+    ["bad", "Capture time unverified"],
+  ]) {
+    rerender(view([{ ...a, current_availability: { ...a.current_availability!, next_gw: 1, captured_at } }, b]));
+    expect(screen.queryByText(/(Flag|Status) changed/)).toBeNull();
+    expect(screen.getByText(new RegExp(label))).toBeVisible();
+    expect(screen.getByText("Report amended")).toBeVisible();
+    expect(screen.getByText(/Original GW1.*50%/)).toBeVisible();
+    expect(screen.getByText(/^GW1.*available.*100%/)).toBeVisible();
+  }
 });
