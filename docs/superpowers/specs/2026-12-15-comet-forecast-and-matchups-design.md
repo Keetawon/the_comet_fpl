@@ -1,6 +1,6 @@
 # Comet forecast and matchup requirements
 
-15 December 2026 · Owner chose staged delivery in the V3 family. The [V3.1 evidence increment](../../comet-v3-1.md) covers the copy audit and independent price comparisons. The later display choices and experiments remain proposals.
+15 December 2026 · Owner chose staged delivery in the V3 family. The [V3.1 evidence increment](../../comet-v3-1.md) covers the copy audit and independent price comparisons. The [V3.1 input increment](../../comet-v3-1-inputs.md) adds offline checks for penalty attribution and fixture-specific availability. The optional research settings are off. Changes to the scheduled forecast, dashboard and eligibility model remain proposals.
 
 **Recommendation.** Use the current forecast to shortlist players. Check minutes and availability before committing to a transfer, a start or the captaincy. The reviewed export has no finalized opening gameweek for the current V3 player engine. Its accuracy for those decisions remains unproven.
 

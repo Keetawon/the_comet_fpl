@@ -51,6 +51,8 @@ Of 140 finalized fixtures, 120 had a retained match-event record. Those records 
 
 ## Proposed correction and regression checks
 
+**Implementation update, December 15.** The [V3.1 input guide](comet-v3-1-inputs.md) describes the offline report and the two opt-in corrections that follow from this review. The original attribution and attempt conventions remain the default. The penalty constants and future calibration still need independent evidence.
+
 1. Resolve verified event versions known by the forecast cutoff. Require unique season, fixture, side, permanent club and player, with goal counts matching the official histories. Prefer witnessed scorers. Label any fallback explicitly. A correction arriving later cannot alter an earlier forecast.
 2. Reconcile scored, saved, off-target and post attempts to independent evidence. Do not silently replace missing data with zero. Check whether the 0.78 and 0.785 assumptions match the relevant provider definitions.
 3. Pin the observed fixture as a regression case. With event evidence available, the penalty goes to code 122806 and the regular goal stays with 517052. Before the event's known time, the test must not use it. Add multiple takers, a shootout exclusion, a missing feed and a saved attempt that hits a post.

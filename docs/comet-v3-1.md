@@ -1,6 +1,6 @@
 # Comet V3.1 · Forecast evidence and independent comparisons
 
-V3.1 adds offline checks to the V3 forecasting system. The existing forecast settings, xP calculations, dashboard and scheduled commands stay unchanged. The [penalty check](comet-v3-1-penalties.md) is a separate observation about the inputs and future research. None of these checks establish forecast accuracy.
+V3.1 adds offline checks to the V3 forecasting system. The existing forecast settings, xP calculations, dashboard and scheduled commands stay unchanged. The [input guide](comet-v3-1-inputs.md) covers two more offline commands, separate opt-in penalty corrections and the fixture availability review. The [penalty analysis](comet-v3-1-penalties.md) explains the original evidence. These checks establish input consistency where evidence is available. Forecast accuracy remains an open question.
 
 ## 1. Check a copied forecast
 

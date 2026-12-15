@@ -1,7 +1,9 @@
 # THE COMET FPL
 
 [Comet V3.1 forecast checks](docs/comet-v3-1.md) cover the offline copy audit, optional score
-probabilities and independent market comparisons. See also the [penalty attribution review](docs/comet-v3-1-penalties.md).
+probabilities and independent market comparisons. The [V3.1 input guide](docs/comet-v3-1-inputs.md)
+explains how to verify penalty takers and attempts, read availability by fixture and compare
+home and away matchups. See also the [penalty attribution review](docs/comet-v3-1-penalties.md).
 
 Start here for the active V2 workspace. Open
 [THE-COMET.code-workspace](THE-COMET.code-workspace) in your editor; it hides generated
