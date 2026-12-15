@@ -298,3 +298,36 @@ def test_late_null_minutes(con: duckdb.DuckDBPyConnection) -> None:
     assert late.taker_reason == late.attempt_reason == "incomplete_live_history"
     assert late.corrected_attempts is None
     assert late.verified_penalty_goals is None
+
+
+@pytest.mark.parametrize("conflict", ["past", "cutoff", "future", "null", "unknown_player"])
+def test_live_history_conflict(con: duckdb.DuckDBPyConnection, conflict: str) -> None:
+    history = case(con, extra={"attPenPost": 1}, misses=1)
+    kickoff = history["kickoff_time"][0]
+    if conflict == "null":
+        con.execute("ALTER TABLE mart_fact_player_fixture_live ALTER kickoff_time DROP NOT NULL")
+    sql = """INSERT INTO mart_fact_player_fixture_live
+            (season,gw,fixture,kickoff_time,code,position,team_id,opponent_team_id,was_home,
+             minutes,known_at,capture_id)
+        VALUES (?,10,98,?,?,'DEF',2,1,false,90,?,?)"""
+    con.execute(sql, [SEASON, kickoff, 9, BEFORE, "original"])
+    revised = {
+        "past": BEFORE,
+        "cutoff": LATER,
+        "future": LATER + timedelta(hours=1),
+        "null": None,
+        "unknown_player": kickoff,
+    }[conflict]
+    code = 100 if conflict == "unknown_player" else 9
+    con.execute(sql, [SEASON, revised, code, LATER, "revision"])
+    earlier = resolve(con, history)
+    assert earlier[KEY].verified_penalty_goals == {MCGINN: 1}
+    assert earlier[KEY].corrected_attempts == 2
+    late = resolve(con, history, LATER)
+    assert set(late) == {KEY, (SEASON, 98, 1)}
+    for decision in late.values():
+        assert decision.taker_reason == decision.attempt_reason == "incomplete_live_history"
+        assert decision.verified_penalty_goals is None
+        assert decision.corrected_attempts is None
+    con.execute("DELETE FROM mart_fact_player_fixture_live WHERE known_at>?", [AT])
+    assert resolve(con, history) == earlier

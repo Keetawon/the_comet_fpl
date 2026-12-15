@@ -51,7 +51,7 @@ class _Sources:
     match_id: int
     resolved_at: datetime
     corroborated: bool
-    incomplete: bool = False
+    live: list[tuple[int, datetime | None, bool]] = field(default_factory=list)
     staged: list[Row] = field(default_factory=list)
     raw: dict[str, list[Row]] = field(default_factory=lambda: defaultdict(list))
 
@@ -100,22 +100,22 @@ def _load(
     }
     if not sources:
         return sources
-    # load_player_history drops NULL minutes after selecting the latest live revision.
-    incomplete = con.execute(
+    # A discarded live revision can leave an archive row in load_player_history.
+    # Rank all known revisions, exposing only identity and past minutes availability.
+    latest = con.execute(
         """
-        WITH latest AS (
-            SELECT fixture,kickoff_time,minutes FROM mart_fact_player_fixture_live
-            WHERE season=? AND known_at<=? AND fixture IN (SELECT unnest(?))
-            QUALIFY row_number() OVER (
-                PARTITION BY season,fixture,code ORDER BY known_at DESC,capture_id DESC
-            )=1
-        )
-        SELECT DISTINCT fixture FROM latest WHERE kickoff_time<? AND minutes IS NULL
+        SELECT fixture,code,kickoff_time,
+               CASE WHEN kickoff_time<? THEN minutes IS NOT NULL ELSE false END
+        FROM mart_fact_player_fixture_live
+        WHERE season=? AND known_at<=? AND fixture IN (SELECT unnest(?))
+        QUALIFY row_number() OVER (
+            PARTITION BY season,fixture,code ORDER BY known_at DESC,capture_id DESC
+        )=1
     """,
-        [season, cutoff, list(sources), cutoff],
+        [cutoff, season, cutoff, list(sources)],
     ).fetchall()
-    for (fixture,) in incomplete:
-        sources[fixture].incomplete = True
+    for fixture, code, kickoff, has_minutes in latest:
+        sources[fixture].live.append((code, kickoff, has_minutes))
     matches = {s.match_id: s for s in sources.values()}
     staged = con.execute(
         """
@@ -289,12 +289,16 @@ def _fixture(source: _Sources | None, rows: list[Row]) -> dict[int, PenaltyDecis
 
     if not source or not source.corroborated:
         return unresolved("missing_or_uncorroborated_crosswalk")
-    if source.incomplete:
-        return unresolved("incomplete_live_history")
     try:
         clubs = _clubs(rows)
     except ValueError:
         return unresolved("invalid_history")
+    players = {row["code"] for row in rows}
+    if any(
+        kickoff != rows[0]["kickoff_time"] or code not in players or not has_minutes
+        for code, kickoff, has_minutes in source.live
+    ):
+        return unresolved("incomplete_live_history")
     try:
         stats = _stats(source, clubs, rows)
     except (KeyError, ValueError, TypeError, AttributeError):
