@@ -212,6 +212,9 @@ def validate_decisions(documents: Documents, manifest: Data) -> None:
         run = _one(manifest["runs"], run_id)
         calendar = _calendar(documents, run)
         cutoff = utc_instant(run["as_of"])
+        exported = utc_instant(manifest["source"]["export_created_at"])
+        generated = utc_instant(manifest["generated_at"])
+        club_games: dict[int, int | None] = {}
         stamps: set[tuple[datetime, datetime]] = set()
         horizons = {
             row["code"]: row["horizons"]
@@ -226,7 +229,7 @@ def validate_decisions(documents: Documents, manifest: Data) -> None:
             stamps.add((known, recorded))
             if (
                 len(stamps) != 1
-                or not known <= cutoff <= recorded <= utc_instant(manifest["generated_at"])
+                or not known <= cutoff <= recorded <= exported <= generated
                 or utc_instant(player["as_of"]) != cutoff
                 or player["season"] != run["season"]
                 or type(player["team_code"]) is not int
@@ -234,6 +237,9 @@ def validate_decisions(documents: Documents, manifest: Data) -> None:
                 or d.next_gw != run["gw_from"]
             ):
                 raise ValueError("inconsistent player run or timing")
+            games = d.recent.games if d.recent else None
+            if club_games.setdefault(player["team_code"], games) != games:
+                raise ValueError("different recent fixture windows for teammates")
             if d.recent:
                 d.recent.check()
             _validate_weeks(player, d, run, calendar.get(player["team_code"], {}))
@@ -326,7 +332,13 @@ def _verify_bi(
         contracts=m.model_dump(mode="json")["contracts"],
     )
     recorded: datetime = run["created_at"]
-    if not m.as_of <= recorded <= utc_instant(source["created_at"]):
+    if not (
+        m.live_inputs.bootstrap_known_at
+        <= m.as_of
+        <= recorded
+        <= utc_instant(source["created_at"])
+        <= utc_instant(manifest["generated_at"])
+    ):
         raise ValueError("invalid BI recording time")
 
     clubs: dict[int, int] = {}

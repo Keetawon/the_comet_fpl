@@ -483,6 +483,57 @@ def test_validator(inputs: dict[str, Path], fault: str) -> None:
         validate_dashboard_json(out)
 
 
+@pytest.mark.parametrize("other_games", [None, 2, 1])
+def test_teammate_window(inputs: dict[str, Path], other_games: int | None) -> None:
+    build_decision_copy(**inputs)
+    out = inputs["output"]
+    doc = json.loads((out / "players.json").read_bytes())
+    p, q = doc["players"]
+    p["decision"]["recent"] = {
+        "games": 1,
+        "minutes_games": 1,
+        "starts_games": 0,
+        "minutes": 67,
+        "starts": None,
+        "sixty": 1,
+    }
+    if other_games is not None:
+        q["decision"]["recent"] = {
+            "games": other_games,
+            "minutes_games": 0,
+            "starts_games": 1,
+            "minutes": None,
+            "starts": 0,
+            "sixty": None,
+        }
+    seal(out, doc)
+    if other_games == 1:
+        validate_dashboard_json(out)
+    else:
+        with pytest.raises(DashboardJsonError, match="invalid decision evidence"):
+            validate_dashboard_json(out)
+
+
+@pytest.mark.parametrize(
+    "exported",
+    [
+        "2026-08-21T17:59:59Z",  # recorded at 18:00
+        "2026-08-21T20:00:01Z",  # generated at 20:00
+        "2026-08-21T18:30:00",  # no UTC offset
+    ],
+)
+def test_export_timing(inputs: dict[str, Path], exported: str) -> None:
+    build_decision_copy(**inputs)
+    out = inputs["output"]
+    path = out / "manifest.json"
+    m = json.loads(path.read_bytes())
+    m["source"]["export_created_at"] = exported
+    m["content_sha256"] = _manifest_content_sha256(m)
+    path.write_text(json.dumps(m))
+    with pytest.raises(DashboardJsonError, match="invalid decision evidence"):
+        validate_dashboard_json(out)
+
+
 def test_failed_install(inputs: dict[str, Path], monkeypatch: pytest.MonkeyPatch) -> None:
     def reject(*args: object) -> None:
         raise OSError("simulated install failure")
