@@ -382,11 +382,22 @@ describe("PlayersPage", () => {
     expect(first()).toHaveTextContent("Alpha");
     await user.click(screen.getByRole("radio", { name: "Away" }));
     expect(screen.getByText(/Raw xP only.*venue/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Compare players" }));
+    expect(screen.getByText(/Select both venues to compare/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Player A" })).toBeNull();
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByRole("radio", { name: "Adjusted" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Player A" }));
+    await user.keyboard("Alpha{Enter}");
+    await user.click(screen.getByRole("button", { name: "Player B" }));
+    await user.keyboard("Beta{Enter}");
+    expect(screen.getByText("B +0.88 xP")).toBeVisible();
+    expect(screen.getByText("A +0.16 xP")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Explain with AI" })).toBeDisabled();
     await user.click(screen.getByRole("combobox", { name: "Forecast vintage" }));
     await user.click(screen.getByRole("option", { name: /run-b/ }));
     expect(screen.getByText(/Raw xP only.*forecast/)).toBeVisible();
+    expect(screen.getByText(/Comparison needs V3 weekly estimates/)).toBeVisible();
     expect(screen.queryByRole("radio", { name: "Adjusted" })).toBeNull();
   });
 

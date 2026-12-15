@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SortingState } from "@tanstack/table-core";
 import { LoaderCircle, RotateCcw, UserRoundSearch } from "lucide-react";
+import { PlayerDecisionComparison } from "@/components/PlayerDecisionComparison";
 import { DecisionBasis } from "@/components/DecisionBasis";
 import { eligibleDecision, sumDecisionWeeks, type DecisionRun, type XpBasis } from "@/lib/playerDecisions";
 import { DifficultyLegend } from "@/components/DifficultyLegend";
@@ -560,6 +561,8 @@ export function PlayersPage() {
     managerSquad,
   ]);
 
+  const comparisonPlayers = useMemo(() => rows.map(row => row.player), [rows]);
+
   const managerIdValid =
     /^\d{1,10}$/.test(managerId.trim()) && Number(managerId.trim()) > 0;
 
@@ -817,6 +820,14 @@ export function PlayersPage() {
         </p>
       </div>
 
+
+      <PlayerDecisionComparison
+        key={managerSquad ? "private" : "public"}
+        players={comparisonPlayers}
+        selectedRun={selectedRun}
+        xpBasis={xpBasis}
+        venueOnly={enriched && filters?.venue !== "all"}
+      />
 
       <FilterPanel>
         <div className="flex flex-col gap-2">
