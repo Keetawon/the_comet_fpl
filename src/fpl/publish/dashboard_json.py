@@ -4317,6 +4317,17 @@ def _validate_directory(
             raise DashboardJsonError(f"{filename} does not match the manifest SHA-256")
         document = _strict_json_loads(payload.decode("utf-8"))
         if (
+            filename == PLAYERS_FILENAME
+            and isinstance(document.get("players"), list)
+            and any(isinstance(row, dict) and "decision" in row for row in document["players"])
+        ):
+            from fpl.validate.v3_evidence_input import unique_fields
+
+            try:
+                json.loads(payload, object_pairs_hook=unique_fields)
+            except ValueError as exc:
+                raise DashboardJsonError("players.json has duplicate evidence fields") from exc
+        if (
             document.get("schema") != _FILE_SCHEMA[filename]
             or document.get("json_schema_version") != _FILE_JSON_SCHEMA_VERSION[filename]
         ):
@@ -4363,6 +4374,13 @@ def _validate_directory(
             validate_current_price(player, exported_at=manifest["generated_at"])
         except (ValueError, TypeError) as exc:
             raise DashboardJsonError(f"players.json current price: {exc}") from exc
+    if any("decision" in player for player in documents[PLAYERS_FILENAME]["players"]):
+        from fpl.publish.v31_player_decisions import validate_decisions
+
+        try:
+            validate_decisions(documents, manifest)
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+            raise DashboardJsonError("players.json has invalid decision evidence") from exc
     _validate_player_actual_generation(documents)
     _validate_team_actual_generation(documents)
     provisional_files = _PROVISIONAL_READ_MODEL_FILENAMES & documents.keys()
