@@ -7,7 +7,7 @@ import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -167,6 +167,32 @@ def _penalty_result(
         taker_reason,
         post_reason,
     )
+
+
+def _player_position(raw: object) -> str | None:
+    position = str(raw)
+    if position == "GKP":
+        return "GK"
+    return position if position in ("GK", "DEF", "MID", "FWD") else None
+
+
+def _matches_team_pair(history: list[dict[str, Any]], matches: list[tuple[Any, ...]]) -> bool:
+    """The resolver has already checked both clubs, kickoff and scores against SDP."""
+    if len(matches) != 2:
+        return False
+    clubs = {r["was_home"]: r["team_code"] for r in history}
+    scores = {
+        home: sum(r["goals_scored"] if r["was_home"] == home else r["own_goals"] for r in history)
+        for home in (True, False)
+    }
+    kickoff = history[0]["kickoff_time"].timestamp()
+    return {
+        (ko, team, opponent, home, gf, ga)
+        for _, _, _, ko, team, opponent, home, gf, ga, _ in matches
+    } == {
+        (kickoff, clubs[home], clubs[not home], home, scores[home], scores[not home])
+        for home in (True, False)
+    }
 
 
 def _bisect_latest_before(sorted_ts: list[float], target_ts: float) -> float | None:
@@ -460,18 +486,27 @@ def build_v3_runtime(
     # scorers. Leave FPL misses on the player path and update team attempts once
     # before either the attacking or opposing side reads them.
     verified: dict[SideKey, dict[int, int]] = {}
+    witnesses: dict[int, list[dict[str, Any]]] = defaultdict(list)
     if audit is not None:
         decisions = resolve_v3_penalty_evidence(
             con, season=season, as_of=cutoff_utc, player_history=player_history
         )
+        for row in player_history.filter(pl.col("season") == season).iter_rows(named=True):
+            if row["kickoff_time"].timestamp() < cutoff_ts:
+                witnesses[row["fixture"]].append(row)
         for key, evidence in decisions.items():
             result = _penalty_result(audit.policy, evidence, measured.get(key))
-            audit.sides[key] = result
             if result.takers_applied and evidence.verified_penalty_goals is not None:
-                verified[key] = evidence.verified_penalty_goals
-            if result.posts_applied and evidence.corrected_attempts is not None:
-                old = sdp_team_map[key]
-                sdp_team_map[key] = (old[0], evidence.corrected_attempts, *old[2:])
+                eligible = {
+                    row["code"]
+                    for row in witnesses[key[1]]
+                    if row["team_code"] == key[2] and _player_position(row["position"]) is not None
+                }
+                if evidence.verified_penalty_goals.keys() <= eligible:
+                    verified[key] = evidence.verified_penalty_goals
+                else:
+                    result = replace(result, takers_applied=False, taker_reason="ineligible_taker")
+            audit.sides[key] = result
 
     player_obs_list: list[PlayerHistoryObs] = []
     player_obs_by_code: dict[int, list[PlayerHistoryObs]] = defaultdict(list)
@@ -495,9 +530,8 @@ def build_v3_runtime(
         if ko_ts_f >= cutoff_ts:
             continue
 
-        pos_raw = str(r["position"])
-        pos_norm = "GK" if pos_raw in ("GK", "GKP") else pos_raw
-        if pos_norm not in ("GK", "DEF", "MID", "FWD"):
+        pos_norm = _player_position(r["position"])
+        if pos_norm is None:
             continue
 
         mins_i = int(r["minutes"] or 0)
@@ -624,6 +658,23 @@ def build_v3_runtime(
         """,
         [cutoff_utc, cutoff_utc, cutoff_utc, cutoff_utc, cutoff_utc],
     ).fetchall()
+
+    if audit is not None:
+        pairs: dict[int, list[tuple[Any, ...]]] = defaultdict(list)
+        for match in team_match_rows:
+            if match[0] == season:
+                pairs[match[2]].append(match)
+        for key, result in audit.sides.items():
+            corrected = result.evidence.corrected_attempts
+            if not result.posts_applied or corrected is None:
+                continue
+            if not _matches_team_pair(witnesses[key[1]], pairs[key[1]]):
+                audit.sides[key] = replace(
+                    result, posts_applied=False, post_reason="team_match_mismatch"
+                )
+                continue
+            old = sdp_team_map[key]
+            sdp_team_map[key] = (old[0], corrected, *old[2:])
 
     # Compute strictly prior rolling missing-starter impact per (season, fixture, team_code)
     hist_missing: dict[tuple[str, int, int], tuple[float, float]] = {}

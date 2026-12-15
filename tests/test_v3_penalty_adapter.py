@@ -195,3 +195,38 @@ def test_invalid(db: duckdb.DuckDBPyConnection) -> None:
         run(db, frame, "bad")
     with pytest.raises(ValueError, match="aware"):
         run(db, frame, "both", AT.replace(tzinfo=None))
+
+
+def test_unsupported_taker_preserves_allocation(db: duckdb.DuckDBPyConnection) -> None:
+    frame = history(db).with_columns(
+        position=pl.when(pl.col("code") == MCGINN).then(pl.lit("UNK")).otherwise(pl.col("position"))
+    )
+    runtime, sides = run(db, frame, "both")
+    assert runtime.v31_penalty_audit
+    result = runtime.v31_penalty_audit.sides[KEY]
+    assert not result.takers_applied and result.taker_reason == "ineligible_taker"
+    assert MCGINN not in runtime.player_obs_by_code
+    assert runtime.player_obs_by_code[JACKSON][0].est_pen_goals == 1
+    assert result.posts_applied and sides[7].pen_attempts == 2
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        "UPDATE mart_dim_team SET team_code=2 WHERE team_id=1",
+        "UPDATE mart_fact_team_match SET was_home=NOT was_home",
+        "UPDATE mart_fact_team_match SET kickoff_time=kickoff_time+INTERVAL 1 SECOND",
+        "UPDATE mart_fact_team_match SET goals_against=4 WHERE was_home",
+        "DELETE FROM mart_fact_team_match WHERE was_home",
+    ],
+)
+def test_post_requires_reciprocal_match(db: duckdb.DuckDBPyConnection, mutation: str) -> None:
+    frame = history(db)
+    db.execute(mutation)
+    _, default_sides = run(db, frame)
+    runtime, sides = run(db, frame, "both")
+    assert runtime.v31_penalty_audit
+    result = runtime.v31_penalty_audit.sides[KEY]
+    assert result.takers_applied
+    assert not result.posts_applied and result.post_reason == "team_match_mismatch"
+    assert sides == default_sides
