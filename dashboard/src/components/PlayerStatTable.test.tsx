@@ -7,6 +7,23 @@ import sample from "@/data/samplePlayers.json";
 import type { PlayerRecord } from "@/data/types";
 import { PlayerStatTable } from "./PlayerStatTable";
 
+it("sorts unavailable raw totals after measured zero in both directions on Players", async () => {
+  const user = userEvent.setup();
+  const base = sample.players[0] as PlayerRecord;
+  const rows = [null, 0, 4].map((totalXp, i) => ({
+    player: { ...base, code: i + 1, web_name: ["Missing", "Zero", "Positive"][i] },
+    filtered: [], form: null, totalXp,
+  }));
+  render(<PlayerStatTable fullscreenLabel="Players" formHeading="Form" view="overall" colorSource="opponent"
+    formColumnProfile="players" gwFrom={1} gwTo={2} opponentIndexOf={() => null}
+    xpBasis="raw" showGwFromXp rows={rows} />);
+  const order = () => screen.getAllByRole("button", { name: "Expand fixtures" })
+    .map(button => button.closest("tr")!.textContent!.match(/Missing|Zero|Positive/)?.[0]);
+  expect(order()).toEqual(["Positive", "Zero", "Missing"]);
+  await user.click(screen.getByRole("button", { name: "xP GW1-2" }));
+  expect(order()).toEqual(["Zero", "Positive", "Missing"]);
+});
+
 it("shows a weekly score once alongside both opponents, preserves blanks and exposes no raw leg score", () => {
   const player = sample.players[0] as PlayerRecord;
   const filtered = [1, 2].map(fixture => ({ ...player.fixtures[0], fixture, gw: 1, expected_points: 6.25 }));

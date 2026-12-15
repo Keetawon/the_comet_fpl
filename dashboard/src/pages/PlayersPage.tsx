@@ -808,8 +808,8 @@ export function PlayersPage() {
         />
         <p className="mt-1 text-xs text-muted-foreground">
           {xpBasis !== "raw" ? tx(
-            "Each GW shows one xP total across all fixtures. Colours follow the selected source. GA probabilities are unadjusted. A dash means no estimate.",
-            "แต่ละ GW แสดง xP รวมทุกนัดเพียงครั้งเดียว สีอิงตามแหล่งที่เลือก ความน่าจะเป็น GA ไม่ได้ปรับตามความพร้อม ขีดหมายถึงไม่มีค่าประมาณ",
+            "Each GW shows one xP total across all fixtures. Colours follow the selected source. Published whole-gameweek GA probabilities stay the same when you switch xP basis. A dash means no estimate.",
+            "แต่ละ GW แสดง xP รวมทุกนัดเพียงครั้งเดียว สีอิงตามแหล่งที่เลือก ความน่าจะเป็น GA ที่เผยแพร่ครอบคลุมทั้ง GW และไม่เปลี่ยนตามวิธีแสดง xP ขีดหมายถึงไม่มีค่าประมาณ",
           ) : tx(
             "Observed form columns follow Overall, Attack, or Defense. Chip headline is fixture xP; its colour follows the selected source (under Opponent strength: the opponent's overall strength, their defence strength in Attack, or their attack strength in Defense). GW columns are the pivot -- one per gameweek, two chips in a double gameweek.",
             "สลับแท็บ 'ภาพรวม / เกมรุก / เกมรับ' เพื่อส่องสถิติจริงตามมุมที่อยากเจาะ ตัวเลขบนป้ายโปรแกรมด้านขวาคือแต้มคาดการณ์ (xP) รายนัด ส่วนสีป้ายบอกความยากของคู่แข่งในนัดนั้น (ถ้ามีเกมเบิ้ล DGW จะโชว์ 2 ป้ายซ้อนกันให้เห็นชัดๆ)",

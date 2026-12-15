@@ -356,6 +356,7 @@ describe("PlayersPage", () => {
     render(<PlayersPage />);
     const first = () => screen.getAllByRole("button", { name: "Expand fixtures" })[0].closest("tr")!;
     expect(await screen.findByRole("radio", { name: "Adjusted" })).toBeChecked();
+    expect(screen.getByText(/Published whole-gameweek GA probabilities stay the same when you switch xP basis/)).toBeVisible();
     expect(screen.getByRole("radiogroup", { name: /V3 player engine/ })).toHaveTextContent("V3.1 xP");
     expect(first()).toHaveTextContent("Beta");
     const fiveWeekHeader = screen.getByRole("columnheader", { name: "5GW Adjusted xP" });
@@ -2177,6 +2178,28 @@ describe("PlayersPage", () => {
     expect(order()).toEqual(["Blank xP", "Double xP", "High xP", "Missing xP"]);
   });
 
+  it("keeps unavailable totals after measured zero when switching to a venue filter", async () => {
+    const user = userEvent.setup();
+    const base = playersWithActuals[0];
+    const names = ["Missing", "Zero", "Positive"];
+    const players = names.map((web_name, i) => ({
+      ...base, code: i + 1, web_name,
+      fixtures: [{ ...base.fixtures[0], gw: 1, was_home: i !== 0, expected_points: i === 1 ? 0 : 4 }],
+    }));
+    vi.mocked(loadPlayers).mockResolvedValueOnce({ players, manifest: null });
+    render(<PlayersPage />);
+    const header = await screen.findByRole("columnheader", { name: "xP GW1-5" });
+    await user.click(within(header).getByRole("button"));
+    await user.click(screen.getByRole("radio", { name: "Home" }));
+    const order = () => screen.getAllByRole("button", { name: "Expand fixtures" })
+      .map(button => names.find(name => button.closest("tr")!.textContent!.includes(name)));
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    expect(order()).toEqual(["Positive", "Zero", "Missing"]);
+    await user.click(within(header).getByRole("button"));
+    expect(header).toHaveAttribute("aria-sort", "ascending");
+    expect(order()).toEqual(["Zero", "Positive", "Missing"]);
+  });
+
   it("shows stored GA probabilities after horizon xP, sorts them and follows Forecast From", async () => {
     const user = userEvent.setup();
     const players: PlayerRecord[] = playersWithActuals.map((player, index) => ({
@@ -2196,13 +2219,15 @@ describe("PlayersPage", () => {
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent?.trim());
     expect(headers.slice(headers.indexOf("xP GW1-5") + 1, headers.indexOf("xP GW1-5") + 3))
-      .toEqual(["GA≥2 GW1", "Avg_GA≥2 5GWs"]);
+      .toEqual(["GA≥2 GW1 Published", "Avg_GA≥2 5GWs Published"]);
+    expect(screen.getByText("Published GA probabilities cover whole gameweeks and stay the same across xP bases.")).toBeVisible();
+    expect(screen.getAllByTitle(/Published whole-gameweek probabilities.*xP basis/)).toHaveLength(2);
     const alpha = () => within(screen.getByText("Alpha").closest("tr")!);
     expect(alpha().getByText("42.0%")).toBeInTheDocument();
     expect(alpha().getByText("12.3%")).toBeInTheDocument();
     const legacy = within(screen.getByText("Beta").closest("tr")!);
     expect(legacy.getAllByTitle("Probability unavailable for this forecast or filter")).toHaveLength(2);
-    const header = screen.getByRole("columnheader", { name: "GA≥2 GW1" });
+    const header = screen.getByRole("columnheader", { name: "GA≥2 GW1 Published" });
     await user.click(within(header).getByRole("button"));
     expect(header).not.toHaveAttribute("aria-sort", "none");
     const body = header.closest("table")!.querySelector("tbody")!;
@@ -2212,7 +2237,7 @@ describe("PlayersPage", () => {
 
     await user.click(screen.getByRole("combobox", { name: "From gameweek" }));
     await user.click(screen.getByRole("option", { name: "GW2" }));
-    expect(screen.getByRole("columnheader", { name: "GA≥2 GW2" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "GA≥2 GW2 Published" })).toBeInTheDocument();
     expect(alpha().getByText("0.0%")).toBeInTheDocument();
     expect(alpha().getByText("20.0%")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Actual from" })).toHaveTextContent("2026-27 GW1");

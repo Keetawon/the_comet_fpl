@@ -983,6 +983,10 @@ export function PlayerStatTable({
           },
         ]
       : [];
+    const probabilityNote = tx(
+      "Published whole-gameweek probabilities stay the same when you switch xP basis.",
+      "ความน่าจะเป็นที่เผยแพร่ครอบคลุมทั้ง GW และไม่เปลี่ยนตามวิธีแสดง xP",
+    );
     const involvementColumns: LegacyColumnDef<PlayerStatRow>[] = showGwFromXp
       ? ([
           ["goalInvolvementProbability", `GA≥2 GW${gwFrom}`,
@@ -991,7 +995,13 @@ export function PlayerStatTable({
             `Average of the five separate gameweek probabilities from GW${gwFrom} to GW${gwFrom + 4}, including blanks; not a cumulative five-gameweek probability`],
         ] as const).map(([key, label, description]) => ({
           id: key,
-          header: () => <span title={`${description}. Availability is not applied. Unavailable for older forecasts, incomplete windows or a venue filter.`}>{label}</span>,
+          header: () => (
+            <span title={`${description}. ${probabilityNote} Unavailable for older forecasts, incomplete windows or a venue filter.`}>
+              {label}{formColumnProfile === "players" && (
+                <>{" "}<span className="block text-[10px] leading-3 text-muted-foreground">{tx("Published", "ค่าที่เผยแพร่")}</span></>
+              )}
+            </span>
+          ),
           accessorFn: (row) => row[key] ?? undefined,
           sortUndefined: "last" as const,
           cell: ({ row }) => {
@@ -1009,8 +1019,8 @@ export function PlayerStatTable({
             {
               id: "totalXp",
               header: `${xpLabel} GW${gwFrom}-${gwTo}`,
-              accessorFn: (row) => weekly ? row.totalXp ?? undefined : row.totalXp,
-              ...(weekly ? { sortUndefined: "last" as const } : {}),
+              accessorFn: (row) => formColumnProfile === "players" || weekly ? row.totalXp ?? undefined : row.totalXp,
+              ...(formColumnProfile === "players" || weekly ? { sortUndefined: "last" as const } : {}),
               cell: ({ row }) => (
                 <span className="tabular-nums font-semibold">
                   {row.original.totalXp == null ? "–" : row.original.totalXp.toFixed(weekly ? 2 : 1)}
@@ -1180,6 +1190,10 @@ export function PlayerStatTable({
               {showGwFromXp && <strong>{basisLabel} xP</strong>}
               <span className="font-medium text-foreground">Observed stats</span>
               <span>{formScopeLabel}</span>
+              {formColumnProfile === "players" && showGwFromXp && (
+                <span>{tx("Published GA probabilities cover whole gameweeks and stay the same across xP bases.",
+                  "ความน่าจะเป็น GA ที่เผยแพร่ครอบคลุมทั้ง GW และไม่เปลี่ยนตามวิธีแสดง xP")}</span>
+              )}
             </p>
           )}
           <div
