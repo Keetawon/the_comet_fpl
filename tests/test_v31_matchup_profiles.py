@@ -209,6 +209,8 @@ def test_away_attack_matches_home_defence_with_distinct_reference_games() -> Non
     defence = p[1]["home"]["defence"]["measures"][XG]
     attack = p[2]["away"]["attack"]["measures"][XG]
     assert attack["by_tier"]["weak"] == defence["by_tier"]["strong"] == {"mean": 3, "measured": 1}
+    assert attack["paired"] == defence["paired"] == 1
+    assert attack["references"] == defence["references"] == 1
     assert defence["peer_gap"] == 2
     assert attack["peer_gap"] == 1
     validate_profiles(p)

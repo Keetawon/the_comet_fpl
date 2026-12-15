@@ -57,6 +57,34 @@ it("selects distinct fixtures in a double gameweek and withholds unavailable tie
 });
 
 it.each([
+  [-0.005, "-0.01"], [-0.004999, "0.00"], [0, "0.00"], [0.004999, "0.00"], [0.005, "+0.01"],
+] as const)("displays %s without a sign if it rounds to zero", (gap, expected) => {
+  const [match] = previews();
+  const home = match.home.team.matchup!;
+  home.last_final_gw = match.away.team.matchup!.last_final_gw = 1;
+  const unit = home.home.attack;
+  unit.games = unit.groups.unclassified = 1;
+  unit.measures.expected_goals = {
+    ...unit.measures.expected_goals, mean: 1, measured: 1, paired: 1, references: 1, peer_gap: gap,
+  };
+  render(<VenueMatchup matches={[match]} />);
+  expect(screen.getAllByText(expected)).toHaveLength(2);
+  expect(unit.measures.expected_goals.peer_gap).toBe(gap);
+});
+
+it.each([
+  ["2024-02-29T00:00:00.000001+00:00", true],
+  ["2024-02-30T00:00:00.000001+00:00", false],
+  ["2023-02-29T00:00:00Z", false],
+])("requires a calendar-valid capture time %s", (stamp, valid) => {
+  const [match] = previews();
+  match.home.team.matchup!.bootstrap_known_at = stamp;
+  match.away.team.matchup!.bootstrap_known_at = stamp;
+  render(<VenueMatchup matches={[match]} />);
+  expect(!!screen.queryByRole("region")).toBe(valid);
+});
+
+it.each([
   { run_id: "other" }, { team_code: 4 }, { season: "2025-26" }, { competition: "CUP" },
   { schema_version: 2 }, { source_sha256: "other" }, { last_final_gw: 1 }, { revised_kickoffs: 1 },
   { as_of: "2026-08-14T12:00:00.123455Z" }, { bootstrap_known_at: "2026-08-14T12:00:01Z" },

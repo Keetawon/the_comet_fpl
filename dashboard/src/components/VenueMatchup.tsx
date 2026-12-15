@@ -21,6 +21,11 @@ function useLabels() {
   return { tx, tier, metric };
 }
 
+function formatGap(value: number) {
+  if (Math.abs(value) < 0.005) return "0.00";
+  return (value > 0 ? "+" : "") + value.toFixed(2);
+}
+
 function Average({ sample, games }: { sample: VenueSample; games: number }) {
   return <div className="flex flex-wrap items-baseline justify-center gap-x-2">
     <span className="font-semibold">{sample.mean?.toFixed(2) ?? "—"}</span>
@@ -56,7 +61,7 @@ function Comparison({ sides, peers = false }: { sides: Side[]; peers?: boolean }
         {sides.map(({ unit, name }) => {
           const m = unit.measures[key];
           return <td key={name} className="px-1 pb-1.5 @min-[405px]:py-2">{peers
-            ? <><span className="font-semibold">{m.peer_gap === null ? "—" : (m.peer_gap > 0 ? "+" : "") + m.peer_gap.toFixed(2)}</span>
+            ? <><span className="font-semibold">{m.peer_gap === null ? "—" : formatGap(m.peer_gap)}</span>
               <p className="text-xs text-muted-foreground">{tx(`${m.paired} paired · ${m.references} references`, `เทียบได้ ${m.paired} นัด · อ้างอิง ${m.references} นัด`)}</p></>
             : <Average sample={m} games={unit.games} />}</td>;
         })}

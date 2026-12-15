@@ -18,6 +18,7 @@ from fpl.artifacts.prospective_points import ForecastArtifactManifest
 from fpl.ingest.pl_sdp import SdpSchemaError, parse_team_stats
 from fpl.publish.v31_matchup_profiles import MEASURES, Historical, Side, tier_labels
 from fpl.publish.v31_player_history import Instant, _capture, _state, _Team
+from fpl.transform.competitive_participation import uint
 from fpl.validate.v3_evidence_input import is_primary_v3, unique_fields
 
 type Metrics = dict[str, float | None]
@@ -26,13 +27,18 @@ type Evidence = list[tuple[str, ...]]
 
 @dataclass(frozen=True)
 class MatchupSources:
-    clubs: tuple[int, ...]
+    team_codes: dict[int, int]
+    fixture_teams: dict[int, tuple[int, int]]
     sides: tuple[Side, ...]
     historical: Historical
     source_sha256: str
     last_final_gw: int | None
     revised_kickoffs: int
     kickoffs: dict[int, datetime]
+
+    @property
+    def clubs(self) -> tuple[int, ...]:
+        return tuple(sorted(self.team_codes.values()))
 
 
 class _Event(BaseModel):
@@ -184,10 +190,15 @@ def _measurements(
         raw = text.encode()
         if len(raw) != size or hashlib.sha256(raw).hexdigest() != digest:
             raise ValueError("invalid SDP digest or length")
+        body = json.loads(raw, object_pairs_hook=unique_fields)
+        if (
+            isinstance(body, dict)
+            and "matchId" in body
+            and uint(body["matchId"], "stats match") != match
+        ):
+            raise ValueError("stats match id mismatch")
         try:
-            parsed = parse_team_stats(
-                json.loads(raw, object_pairs_hook=unique_fields), match_id=match
-            )
+            parsed = parse_team_stats(body, match_id=match)
         except SdpSchemaError as error:
             raise ValueError("invalid SDP side data") from error
         staged = {r[6]: r for r in rows}
@@ -227,7 +238,7 @@ class _Header(BaseModel):
     season: str
     schema_version: Literal["1"] = "1"
     captured_at: Instant
-    fixtures_endpoint: str | None = None
+    fixtures_endpoint: Literal["rolled-over", "stale", "unknown"] = "unknown"
 
 
 def _archived(directory: Path, stamp: datetime, season: str) -> tuple[_Snapshot, str]:
@@ -379,7 +390,8 @@ def read_matchup_sources(
     historical, revised = _history(archive, current, manifest, evidence)
     sha = hashlib.sha256(json.dumps(evidence, separators=(",", ":")).encode()).hexdigest()
     return MatchupSources(
-        tuple(sorted(current.clubs.values())),
+        current.clubs,
+        {g.id: (g.team_h, g.team_a) for g in current.games.values()},
         sides,
         historical,
         sha,

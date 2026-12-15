@@ -8,8 +8,11 @@ export const metrics: VenueMetric[] = [
 
 // The publisher writes UTC to microsecond precision. Date.parse alone loses the last three digits.
 function micros(value: string): number {
-  const match = typeof value === "string" && /T\d\d:\d\d:\d\d(?:\.(\d{1,6}))?(?:Z|\+00:00)$/.exec(value);
-  return match ? Date.parse(value) * 1000 + Number((match[1] ?? "").padEnd(6, "0").slice(3)) : NaN;
+  const match = typeof value === "string" && /^(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)(?:\.(\d{1,6}))?(?:Z|\+00:00)$/.exec(value);
+  if (!match) return NaN;
+  const seconds = Date.parse(match[1] + "Z");
+  if (!Number.isFinite(seconds) || new Date(seconds).toISOString().slice(0, 19) !== match[1]) return NaN;
+  return seconds * 1000 + Number((match[2] ?? "").padEnd(6, "0"));
 }
 
 export function sameVenueRun(teams: readonly TeamRecord[]) {

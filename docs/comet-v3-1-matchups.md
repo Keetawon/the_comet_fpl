@@ -48,4 +48,6 @@ Only the selected run gains one optional `matchup` object per team in `fixture_m
 
 ## Verification
 
+The archive records when the download starts. For this check I also matched all fourteen selected files to the Git commits that added them. Those commits followed the recorded starts by three to four seconds, with at least 140 minutes left before each deadline. The reader does not require this extra proof. If a download starts close to a deadline, verify when it finished before treating it as pre-deadline evidence.
+
 The independent comparison used the hashed December 15 public sidecar, the recorded official results and the fourteen dated pre-deadline fixture archives. It checks 280 team records, 1,400 observations including missing values, 5,040 aggregate values and counts, 200 upcoming comparisons and 1,000 metric rows. These checks establish that the display agrees with the sources. They cannot establish future accuracy.

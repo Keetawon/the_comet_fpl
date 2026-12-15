@@ -48,36 +48,42 @@ def game(**changes: Any) -> Row:
     }
 
 
-def stats(con: duckdb.DuckDBPyConnection, name: str, hour: int, **changes: Any) -> None:
-    raw = json.dumps(
-        [
-            {
-                "side": "Home",
-                "team": {"id": 101},
-                "stats": {
-                    "goals": 2,
-                    "expectedGoals": 1.2,
-                    "totalScoringAtt": 10,
-                    "attemptsIbox": 10,
-                    "attemptsObox": 1,
-                    "touchesInOppBox": 20,
-                    **changes,
-                },
+def stats(
+    con: duckdb.DuckDBPyConnection,
+    name: str,
+    hour: int,
+    *,
+    envelope: Row | None = None,
+    **changes: Any,
+) -> None:
+    sides = [
+        {
+            "side": "Home",
+            "team": {"id": 101},
+            "stats": {
+                "goals": 2,
+                "expectedGoals": 1.2,
+                "totalScoringAtt": 10,
+                "attemptsIbox": 10,
+                "attemptsObox": 1,
+                "touchesInOppBox": 20,
+                **changes,
             },
-            {
-                "side": "Away",
-                "team": {"id": 105},
-                "stats": {
-                    "goals": 0,
-                    "expectedGoals": 0,
-                    "totalScoringAtt": 1,
-                    "attemptsIbox": 0,
-                    "attemptsObox": 1,
-                    "penAreaEntries": 0,
-                },
+        },
+        {
+            "side": "Away",
+            "team": {"id": 105},
+            "stats": {
+                "goals": 0,
+                "expectedGoals": 0,
+                "totalScoringAtt": 1,
+                "attemptsIbox": 0,
+                "attemptsObox": 1,
+                "penAreaEntries": 0,
             },
-        ]
-    )
+        },
+    ]
+    raw = json.dumps(sides if envelope is None else {**envelope, "stats": sides})
     con.execute(
         """INSERT INTO raw_pl_sdp_payload VALUES
     (?, 'pl_sdp','match_stats','/test','{}','2026-27',77,?,200,?,?,?)""",
@@ -98,6 +104,7 @@ def source(
     data: Row | None = None,
     change: str = "",
     duplicate: bool = False,
+    envelope: Row | None = None,
     goals: int = 2,
 ) -> tuple[Path, ForecastArtifactManifest, Path]:
     db = root / "test.db"
@@ -121,7 +128,7 @@ def source(
             [NOW],
         )
         stats(con, "old", -1, penAreaEntries=3)
-        stats(con, "known", 1, goals=goals)
+        stats(con, "known", 1, goals=goals, envelope=envelope)
         stats(con, "later", 1 if duplicate else 2, expectedGoals=5)
         stage_team_stats(con)
         if change:
@@ -156,6 +163,19 @@ def source(
         ),
         root / "daily",
     )
+
+
+@pytest.mark.parametrize("match_id", [77, "77"])
+def test_matching_envelope(tmp_path: Path, match_id: int | str) -> None:
+    args = source(tmp_path, envelope={"matchId": match_id})
+    assert read_matchup_sources(*args).sides[0].measures["expected_goals"] == 1.2
+
+
+@pytest.mark.parametrize("match_id", [999, None, "77x", 77.0, True])
+def test_invalid_envelope(tmp_path: Path, match_id: object) -> None:
+    args = source(tmp_path, envelope={"matchId": match_id})
+    with pytest.raises(ValueError, match="stats match"):
+        read_matchup_sources(*args)
 
 
 def test_database_guards(tmp_path: Path) -> None:
@@ -226,23 +246,35 @@ def test_no_feed(tmp_path: Path, change: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "options",
+    ("options", "error"),
     [
-        {"change": "UPDATE raw_pl_sdp_payload SET sha256='bad' WHERE payload_id='known'"},
-        {"change": "UPDATE raw_pl_sdp_payload SET byte_count=2 WHERE payload_id='known'"},
-        {"change": "UPDATE stg_pl_sdp_team_match_stats SET expected_goals=7"},
-        {"change": "UPDATE stg_pl_sdp_team_match_stats SET sdp_team_id=100"},
-        {"change": "UPDATE stg_pl_sdp_team_match_stats SET known_at='2026-09-29'"},
-        {"change": "UPDATE snapshot_payload SET sha256='bad'"},
-        {"duplicate": True},
-        {"goals": 3},
-        {"games": [game(), game()]},
-        {"games": [game(team_h=5, team_a=1)]},
+        (
+            {"change": "UPDATE raw_pl_sdp_payload SET sha256='bad' WHERE payload_id='known'"},
+            "digest or length",
+        ),
+        (
+            {"change": "UPDATE raw_pl_sdp_payload SET byte_count=2 WHERE payload_id='known'"},
+            "digest or length",
+        ),
+        (
+            {"change": "UPDATE stg_pl_sdp_team_match_stats SET expected_goals=7"},
+            "staged measurement",
+        ),
+        ({"change": "UPDATE stg_pl_sdp_team_match_stats SET sdp_team_id=100"}, "SDP club"),
+        (
+            {"change": "UPDATE stg_pl_sdp_team_match_stats SET known_at='2026-09-29'"},
+            "inconsistent SDP match version",
+        ),
+        ({"change": "UPDATE snapshot_payload SET sha256='bad'"}, "invalid capture payload"),
+        ({"duplicate": True}, "ambiguous or inconsistent SDP match"),
+        ({"goals": 3}, "SDP club, score"),
+        ({"games": [game(), game()]}, "duplicate fixture identity"),
+        ({"games": [game(team_h=5, team_a=1)]}, "SDP club, score"),
     ],
 )
-def test_contradictions(tmp_path: Path, options: Row) -> None:
+def test_contradictions(tmp_path: Path, options: Row, error: str) -> None:
     args = source(tmp_path, **options)
-    with pytest.raises(ValueError, match=r".+"):
+    with pytest.raises(ValueError, match=error):
         read_matchup_sources(*args)
 
 
@@ -373,17 +405,32 @@ def test_no_historical_fill(tmp_path: Path, case: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "case",
-    ["club", "venue", "digest", "timestamp", "bad_deadline", "duplicate_next", "early_score"],
+    ("case", "error"),
+    [
+        ("club", "historical club identity"),
+        ("venue", "historical fixture identity"),
+        ("digest", "archived checksum mismatch"),
+        ("timestamp", "invalid archived timestamp"),
+        ("bad_deadline", "historical deadline disagrees"),
+        ("duplicate_next", "ambiguous bootstrap identity"),
+        ("early_score", "finished fixture predates"),
+        ("invalid_endpoint", "fixtures_endpoint"),
+        ("null_endpoint", "fixtures_endpoint"),
+    ],
 )
-def test_invalid_archive(tmp_path: Path, case: str) -> None:
+def test_invalid_archive(tmp_path: Path, case: str, error: str) -> None:
     args = source(tmp_path)
     directory = archive(args[2], DEADLINE - timedelta(seconds=1), case=case)
     if case == "digest":
         (directory / "bootstrap-static.json.gz").write_bytes(b"bad")
+    if case in ("invalid_endpoint", "null_endpoint"):
+        path = directory / "manifest.json"
+        header = json.loads(path.read_bytes())
+        header["fixtures_endpoint"] = "rolled_over" if case == "invalid_endpoint" else None
+        path.write_text(json.dumps(header))
     if case == "timestamp":
         (directory / "manifest.json").write_text(
             json.dumps({"season": "2026-27", "captured_at": NOW.isoformat()})
         )
-    with pytest.raises(ValueError, match=r".+"):
+    with pytest.raises(ValueError, match=error):
         read_matchup_sources(*args)

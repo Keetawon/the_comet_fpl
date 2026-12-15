@@ -47,22 +47,45 @@ def seal(directory: Path, name: str, doc: Data) -> None:
 
 @pytest.fixture(scope="module")
 def original(tmp_path_factory: pytest.TempPathFactory) -> Paths:
-    root = tmp_path_factory.mktemp("sample")
+    return _sample(tmp_path_factory.mktemp("sample"))
+
+
+def _sample(root: Path, fault: str = "") -> Paths:
     paths = _sources(root, 75)
     build_decision_copy(**paths)
     a = read_evidence_forecast(paths["forecast"].read_bytes())
     live = a.manifest.live_inputs
     old = derive_run_id(a.manifest, digest(paths["forecast"]))
     db = root / "twenty.db"
-    raw = capture_payload("bootstrap-static", bootstrap())
+    data = bootstrap()
     kickoff = "2026-08-10T13:00:00Z"
+    games = [game(event=1, kickoff_time=kickoff)]
+    if fault == "permuted":
+        data["teams"][4]["code"], data["teams"][5]["code"] = 106, 105
+        games = []
+    elif fault in ("final", "reversed"):
+        games = [game(id=1, event=1, kickoff_time=kickoff, team_h=5, team_a=6)]
+        if fault == "reversed":
+            games[0].update(
+                team_h=6, team_a=5, finished=False, team_h_score=None, team_a_score=None
+            )
+    elif fault == "player":
+        a = replace(a, rows=tuple(row.model_copy(update={"team_id": 6}) for row in a.rows))
+    elif fault == "leg":
+        a = replace(
+            a,
+            player_fixture_rows=tuple(
+                row.model_copy(update={"team_id": 7}) for row in a.player_fixture_rows
+            ),
+        )
+    raw = capture_payload("bootstrap-static", data)
     with duckdb.connect(str(db)) as con:
         apply_schema(con)
         for name, kind in sdp_metric_columns(include_mirrors=False).items():
             con.execute(f"ALTER TABLE stg_pl_sdp_team_match_stats ADD COLUMN {name} {kind}")
         write_capture(
             con,
-            [raw, capture_payload("fixtures", [game(event=1, kickoff_time=kickoff)])],
+            [raw, capture_payload("fixtures", games)],
             season=a.manifest.season,
             gw=1,
             mode="synthetic",
@@ -130,6 +153,56 @@ def build(**paths: Path) -> Data:
     from fpl.publish.v31_matchup_copy import build_matchup_copy
 
     return build_matchup_copy(**paths)
+
+
+@pytest.mark.parametrize(
+    ("fault", "error"),
+    [
+        ("permuted", "forecast club"),
+        ("final", "finalized forecast fixture"),
+        ("reversed", "forecast fixture identity"),
+        ("player", "player club"),
+        ("leg", "player club"),
+    ],
+)
+def test_original_capture_identity(tmp_path: Path, fault: str, error: str) -> None:
+    paths = _sample(tmp_path, fault)
+    paths.pop("decisions")
+    paths["output"] = tmp_path / "out"
+    with pytest.raises(ValueError, match=error):
+        build(**paths)
+    assert not paths["output"].exists()
+
+
+def test_preserves_pre_enriched_run(inputs: Paths) -> None:
+    selected = build(**inputs)["run_id"]
+    source = inputs["dashboard"]
+    other = "0" * 64
+    enriched = read(inputs["output"], MATRIX)["teams"]
+    for team in enriched:
+        team["run_id"] = team["matchup"]["run_id"] = other
+        team["matchup"]["source_sha256"] = "b" * 64
+    manifest = read(source, "manifest.json")
+    manifest["runs"].insert(0, dict(manifest["runs"][0], run_id=other))
+    manifest["run_ids"].insert(0, other)
+    (source / "manifest.json").write_text(json.dumps(manifest))
+    for name in ("team_forecast_vs_actual.json", "player_forecast_vs_actual.json"):
+        doc = read(source, name)
+        doc["runs"].insert(0, dict(doc["runs"][0], run_id=other))
+        seal(source, name, doc)
+    for name in ("players.json", "player_horizons.json"):
+        doc = read(source, name)
+        doc["players"] = [dict(player, run_id=other) for player in doc["players"]] + doc["players"]
+        seal(source, name, doc)
+    matrix = read(source, MATRIX)
+    matrix["teams"] = enriched + matrix["teams"]
+    seal(source, MATRIX, matrix)
+    validate_dashboard_json(source)
+    inputs["output"] = source.parent / "both"
+    assert build(**inputs)["run_id"] == selected
+    teams = read(inputs["output"], MATRIX)["teams"]
+    assert [t for t in teams if t["run_id"] == other] == enriched
+    assert sum(t["matchup"]["run_id"] == selected for t in teams) == 20
 
 
 @pytest.mark.parametrize("decisions", [False, True])

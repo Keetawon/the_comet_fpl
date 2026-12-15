@@ -157,26 +157,23 @@ def validate_matchups(documents: Documents, manifest: Data) -> None:
                 raise ValueError("different player and matchup captures")
 
 
-def _forecast(calendar: Calendar, a: ProspectivePointsArtifact) -> None:
-    clubs: dict[int, int] = {}
-    for side in a.team_fixture_rows:
-        if (
-            side.team_code is None
-            or side.team_code not in calendar
-            or clubs.setdefault(side.team_id, side.team_code) != side.team_code
-        ):
-            raise ValueError("unknown or ambiguous forecast club")
+def _forecast(calendar: Calendar, a: ProspectivePointsArtifact, sources: MatchupSources) -> None:
+    clubs = sources.team_codes
     remaining = {
         (club, fixture): leg for club, legs in calendar.items() for fixture, leg in legs.items()
     }
-    if len(set(clubs.values())) != len(clubs) or not remaining:
-        raise ValueError("ambiguous or missing team fixtures")
+    if not remaining:
+        raise ValueError("missing team fixtures")
     for side in a.team_fixture_rows:
-        leg = (
-            remaining.pop((side.team_code, side.fixture), None)
-            if side.team_code is not None
-            else None
-        )
+        if side.team_code is None or clubs.get(side.team_id) != side.team_code:
+            raise ValueError("unknown or ambiguous forecast club")
+        if side.fixture in sources.kickoffs:
+            raise ValueError("already finalized forecast fixture")
+        pairing = (side.team_id, side.opponent_team_id)
+        captured = sources.fixture_teams.get(side.fixture)
+        if captured is not None and captured != (pairing if side.was_home else pairing[::-1]):
+            raise ValueError("conflicting forecast fixture identity")
+        leg = remaining.pop((side.team_code, side.fixture), None)
         if (
             leg is None
             or side.opponent_team_id not in clubs
@@ -195,6 +192,19 @@ def _forecast(calendar: Calendar, a: ProspectivePointsArtifact) -> None:
         )
     if remaining:
         raise ValueError("unexpected forecast fixtures")
+    for row in a.rows:
+        if row.team_code is None or clubs.get(row.team_id) != row.team_code:
+            raise ValueError("inconsistent forecast player club")
+    for player in a.player_fixture_rows:
+        if player.team_code is None or clubs.get(player.team_id) != player.team_code:
+            raise ValueError("inconsistent forecast player club")
+        fixture = calendar[player.team_code].get(player.fixture)
+        if (
+            not fixture
+            or clubs.get(player.opponent_team_id) != fixture["opponent_team_code"]
+            or player.was_home != fixture["was_home"]
+        ):
+            raise ValueError("conflicting player forecast fixture identity")
 
 
 def _actuals(teams: list[Data], season: str, sources: MatchupSources) -> None:
@@ -249,13 +259,13 @@ def _attach(directory: Path, manifest: Data, forecast: Path, database: Path, arc
     if len(roster) != m.roster_size or any(roster.get(r.code) != r.team_code for r in a.rows):
         raise ValueError("different forecast roster or club")
     calendar = _calendar(docs, run)
-    _forecast(calendar, a)
     teams = [t for t in docs[_MATRIX]["teams"] if t["run_id"] == run_id]
     if any("matchup" in t for t in teams):
         raise ValueError("run already enriched")
     evidence = read_matchup_sources(database, m, archive)
     if set(evidence.clubs) != calendar.keys():
         raise ValueError("different original clubs")
+    _forecast(calendar, a, evidence)
     _actuals(docs["team_actuals.json"]["teams"], m.season, evidence)
     profiles = venue_profiles(evidence.clubs, evidence.sides, evidence.historical)
     for team in teams:
