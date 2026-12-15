@@ -159,6 +159,7 @@ def test_copy_keeps_forecast_values(original: Paths, inputs: Paths, decisions: b
 @pytest.mark.parametrize(
     "fault",
     [
+        "empty_schedule",
         "missing",
         "rank",
         "mixed",
@@ -179,7 +180,10 @@ def test_schema(inputs: Paths, fault: str) -> None:
     doc = read(out, MATRIX)
     t = doc["teams"][0]
     profile = t["matchup"]
-    if fault == "missing":
+    if fault == "empty_schedule":
+        for team in doc["teams"]:
+            team["fixtures"] = []
+    elif fault == "missing":
         del t["matchup"]
     elif fault == "rank":
         profile["home"]["attack"]["rank"] = 1

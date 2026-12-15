@@ -69,6 +69,8 @@ def _fixtures(calendar: Calendar) -> None:
             ):
                 raise ValueError("invalid fixture identity")
             pairs[fixture].append((club, leg))
+    if not pairs:
+        raise ValueError("missing team fixtures")
     for pair in pairs.values():
         (club, a), (other, b) = pair
         _match(a, opponent_team_code=other, gw=b["gw"], was_home=not b["was_home"])
