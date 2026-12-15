@@ -1,5 +1,8 @@
 # THE COMET FPL
 
+[Comet V3.1 forecast checks](docs/comet-v3-1.md) cover the offline copy audit, optional score
+probabilities and independent market comparisons. See also the [penalty attribution review](docs/comet-v3-1-penalties.md).
+
 Start here for the active V2 workspace. Open
 [THE-COMET.code-workspace](THE-COMET.code-workspace) in your editor; it hides generated
 caches and local data without deleting them. On the owner machine the entry path is

@@ -1,6 +1,6 @@
 # Comet forecast and matchup requirements
 
-15 December 2026 · Draft for owner review · No implementation or research run authorized by this document
+15 December 2026 · Owner chose staged delivery in the V3 family. The [V3.1 evidence increment](../../comet-v3-1.md) covers the copy audit and independent price comparisons. The later display choices and experiments remain proposals.
 
 **Recommendation.** Use the current forecast to shortlist players. Check minutes and availability before committing to a transfer, a start or the captaincy. The reviewed export has no finalized opening gameweek for the current V3 player engine. Its accuracy for those decisions remains unproven.
 
@@ -8,7 +8,7 @@ The first release should explain where the points come from and measure the fore
 
 ## Decision and intended users
 
-The owner wants all four decisions covered, delivered in stages by a lower-cost coding model. A separate future availability experiment is in scope for design. The first release must help a manager answer these questions using the same selected forecast.
+The owner wants all four decisions covered, delivered in stages using Astra at reduced reasoning effort. A separate future availability experiment is in scope for design. The first release must help a manager answer these questions using the same selected forecast.
 
 | Decision | What the manager needs | Completion example |
 | --- | --- | --- |
@@ -110,7 +110,7 @@ Target the operational code lineage at `.worktrees/sdp_test`, reviewed at `9f353
 
 Python owns validated data, coverage, temporal joins, score calculations and new published fields. The browser selects, filters and displays approved facts. Never multiply flags in the browser or reconstruct probabilities from means. Preserve existing static export validation, privacy and public/local access rules, Thai and English labels, responsive use, captures and private squad restrictions. Suppress optional AI when a selection cannot be represented safely. No new external data service is needed.
 
-Use a lower-cost coding model for one approved increment at a time. Start with deterministic fixtures and reviewable tests. Keep implementation choices such as component names and layout with the builder. Require changed files, tests and results, evidence that old outputs remain compatible, remaining assumptions and any blocked checks at every handoff. Test hosted and local views, legacy data, language switching, missing states, mobile widths and private data isolation. Run focused tests and the repository and dashboard gates before claiming completion. Resolve failures or report existing failures separately. Do not deploy, publish, schedule, merge, change live defaults or run the experiment from this brief.
+Use Astra at reduced reasoning effort for one approved increment at a time. Start with deterministic fixtures and reviewable tests. Keep implementation choices such as component names and layout with the builder. Require changed files, tests and results, evidence that old outputs remain compatible, remaining assumptions and any blocked checks at every handoff. Test hosted and local views, legacy data, language switching, missing states, mobile widths and private data isolation. Run focused tests and the repository and dashboard gates before claiming completion. Resolve failures or report existing failures separately. Do not deploy, publish, schedule, merge, change live defaults or run the experiment from this brief.
 
 ## Evidence appendix
 
