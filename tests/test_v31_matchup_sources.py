@@ -196,6 +196,7 @@ def test_late_change_and_bad_partition(tmp_path: Path) -> None:
     assert set(result.clubs) == set(range(101, 121))
     assert not result.historical
     assert len(result.sides) == 2
+    assert result.kickoffs == {61: datetime(2026, 9, 28, tzinfo=UTC)}
     home, away = sorted(result.sides, key=lambda s: s.club)
     assert home.home and home.club == 101 and home.goals == away.conceded == 2
     assert not away.home and away.club == 105 and away.goals == home.conceded == 0
@@ -270,6 +271,9 @@ def archive(root: Path, stamp: datetime, *, case: str = "") -> Path:
         for i in range(1, 21)
         for shift in range(1, 4)
     ]
+    if case == "early_score":
+        data["events"].append({"id": 2, "name": "GW2", "deadline_time": "2026-08-08T00:00:00Z"})
+        games[0]["event"] = 2
     if case != "missing":
         games.append(
             game(
@@ -287,7 +291,9 @@ def archive(root: Path, stamp: datetime, *, case: str = "") -> Path:
                 "schema_version": "1",
                 "season": "2026-27",
                 "captured_at": stamp.isoformat(),
-                "fixtures_endpoint": "stale" if case == "rollover" else "rolled-over",
+                "fixtures_endpoint": {"rollover": "stale", "unknown": "unknown"}.get(
+                    case, "rolled-over"
+                ),
             }
         )
     )
@@ -305,8 +311,36 @@ def archive(root: Path, stamp: datetime, *, case: str = "") -> Path:
 
 def test_early_revision(tmp_path: Path) -> None:
     args = source(tmp_path, games=[game(kickoff_time="2026-09-26T00:00:00Z")])
-    archive(args[2], DEADLINE - timedelta(seconds=1))
     with pytest.raises(ValueError, match="deadline"):
+        read_matchup_sources(*args)
+
+
+@pytest.mark.parametrize("absent", [True, False])
+def test_missing_opener(tmp_path: Path, absent: bool) -> None:
+    data = bootstrap()
+    if absent:
+        data["events"].pop(0)
+    else:
+        data["events"][0]["deadline_time"] = None
+    args = source(tmp_path, data=data, games=[game(event=1, kickoff_time="2025-09-01T00:00:00Z")])
+    assert not read_matchup_sources(*args).sides
+
+
+def test_mismatched_season(tmp_path: Path) -> None:
+    data = bootstrap()
+    data["events"][0]["deadline_time"] = "2025-08-01T00:00:00Z"
+    args = source(tmp_path, data=data)
+    with pytest.raises(ValueError, match="season"):
+        read_matchup_sources(*args)
+
+
+def test_duplicate_stamp(tmp_path: Path) -> None:
+    args = source(tmp_path)
+    directory = archive(args[2], DEADLINE - timedelta(seconds=1))
+    duplicate = args[2] / "2026-09-25" / directory.name
+    duplicate.mkdir(parents=True)
+    (duplicate / "manifest.json").write_bytes((directory / "manifest.json").read_bytes())
+    with pytest.raises(ValueError, match="timestamp"):
         read_matchup_sources(*args)
 
 
@@ -319,13 +353,14 @@ def test_original_deadline_after_delay(tmp_path: Path) -> None:
     archive(args[2], DEADLINE, case="older")
     result = read_matchup_sources(*args)
     assert result.revised_kickoffs == 1
+    assert result.kickoffs == {61: datetime(2026, 9, 28, tzinfo=UTC)}
     assert result.historical[61, 101, True, "attack"] == "strong"
     assert result.historical[61, 105, False, "defence"] == "normal"
     assert result.source_sha256 != original.source_sha256
 
 
 @pytest.mark.parametrize(
-    "case", ["stale", "missing", "rescheduled", "equal", "deadline", "rollover"]
+    "case", ["stale", "missing", "rescheduled", "equal", "deadline", "rollover", "unknown"]
 )
 def test_no_historical_fill(tmp_path: Path, case: str) -> None:
     data = bootstrap()
@@ -338,7 +373,8 @@ def test_no_historical_fill(tmp_path: Path, case: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "case", ["club", "venue", "digest", "timestamp", "bad_deadline", "duplicate_next"]
+    "case",
+    ["club", "venue", "digest", "timestamp", "bad_deadline", "duplicate_next", "early_score"],
 )
 def test_invalid_archive(tmp_path: Path, case: str) -> None:
     args = source(tmp_path)

@@ -32,6 +32,7 @@ class MatchupSources:
     source_sha256: str
     last_final_gw: int | None
     revised_kickoffs: int
+    kickoffs: dict[int, datetime]
 
 
 class _Event(BaseModel):
@@ -62,9 +63,10 @@ class _Snapshot:
     events: dict[int, _Event]
     games: dict[int, _Game]
     sides: list[Side]
+    kickoffs: dict[int, datetime]
 
 
-def _snapshot(bootstrap: bytes, fixtures: bytes, stamp: datetime) -> _Snapshot:
+def _snapshot(bootstrap: bytes, fixtures: bytes, stamp: datetime, season: str) -> _Snapshot:
     data = _Bootstrap.model_validate(
         json.loads(bootstrap, object_pairs_hook=unique_fields), strict=True
     )
@@ -86,13 +88,15 @@ def _snapshot(bootstrap: bytes, fixtures: bytes, stamp: datetime) -> _Snapshot:
         raise ValueError("duplicate fixture identity")
     sides: list[Side] = []
     first = events.get(1)
+    # The fixtures endpoint can still describe last season after bootstrap rolls over.
+    if first is None or first.deadline_time is None:
+        return _Snapshot(clubs, events, {}, [], {})
+    year = first.deadline_time.year
+    if season != f"{year}-{(year + 1) % 100:02d}":
+        raise ValueError("opening deadline disagrees with season")
+    kickoffs = {}
     for g in rows:
-        if (
-            first
-            and first.deadline_time
-            and g.kickoff_time
-            and g.kickoff_time < first.deadline_time
-        ):
+        if g.kickoff_time and g.kickoff_time < first.deadline_time:
             raise ValueError("fixture precedes the season opening deadline")
         if g.team_h == g.team_a or g.team_h not in clubs or g.team_a not in clubs:
             raise ValueError("invalid fixture clubs")
@@ -105,6 +109,10 @@ def _snapshot(bootstrap: bytes, fixtures: bytes, stamp: datetime) -> _Snapshot:
             or g.team_a_score is None
         ):
             continue
+        event = events.get(g.event)
+        if event and event.deadline_time and g.kickoff_time < event.deadline_time:
+            raise ValueError("finished fixture predates its event deadline")
+        kickoffs[g.id] = g.kickoff_time
         home, away = clubs[g.team_h], clubs[g.team_a]
         sides.extend(
             (
@@ -112,7 +120,7 @@ def _snapshot(bootstrap: bytes, fixtures: bytes, stamp: datetime) -> _Snapshot:
                 Side(g.id, g.event, away, home, False, g.team_a_score, g.team_h_score, {}),
             )
         )
-    return _Snapshot(clubs, events, games, sides)
+    return _Snapshot(clubs, events, games, sides, kickoffs)
 
 
 # Limit both raw and staged versions before bringing any observations into Python.
@@ -222,7 +230,7 @@ class _Header(BaseModel):
     fixtures_endpoint: str | None = None
 
 
-def _archived(directory: Path, stamp: datetime) -> tuple[_Snapshot, str]:
+def _archived(directory: Path, stamp: datetime, season: str) -> tuple[_Snapshot, str]:
     checksums: dict[str, str] = {}
     sums = (directory / "SHA256SUMS").read_bytes()
     prefix = f"snapshots/daily/{directory.parent.name}/{directory.name}/"
@@ -243,7 +251,9 @@ def _archived(directory: Path, stamp: datetime) -> tuple[_Snapshot, str]:
             raise ValueError("archived checksum mismatch")
         return gzip.decompress(raw)
 
-    snapshot = _snapshot(payload("bootstrap-static.json.gz"), payload("fixtures.json.gz"), stamp)
+    snapshot = _snapshot(
+        payload("bootstrap-static.json.gz"), payload("fixtures.json.gz"), stamp, season
+    )
     return snapshot, hashlib.sha256(sums).hexdigest()
 
 
@@ -261,6 +271,8 @@ def _history(
         if directory.is_dir() and re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{6}Z", directory.name):
             stamp = datetime.strptime(directory.name, "%Y-%m-%dT%H%M%SZ").replace(tzinfo=UTC)
             if stamp < manifest.as_of:
+                if directory.parent.name != stamp.date().isoformat():
+                    raise ValueError("invalid archive timestamp directory")
                 directories.append((stamp, directory))
     directories.sort(reverse=True)
     for gw in sorted(by_week):
@@ -281,12 +293,14 @@ def _history(
             )
             if header.season != manifest.season:
                 continue
-            if header.captured_at != stamp or directory.parent.name != stamp.date().isoformat():
+            if header.captured_at != stamp:
                 raise ValueError("invalid archived timestamp")
-            if header.fixtures_endpoint == "stale":
-                evidence.append((str(gw), directory.name, hashlib.sha256(raw).hexdigest(), "stale"))
+            if header.fixtures_endpoint != "rolled-over":
+                evidence.append(
+                    (str(gw), directory.name, hashlib.sha256(raw).hexdigest(), "unavailable")
+                )
                 break
-            old, sums = _archived(directory, stamp)
+            old, sums = _archived(directory, stamp, manifest.season)
             evidence.append((str(gw), directory.name, hashlib.sha256(raw).hexdigest(), sums))
             if old.clubs != current.clubs:
                 raise ValueError("historical club identity changed")
@@ -345,7 +359,9 @@ def read_matchup_sources(
         con.execute("SET TimeZone='UTC'")
         payloads = _capture(con, manifest)
         fixtures = payloads["fixtures", ""]
-        current = _snapshot(payloads["bootstrap-static", ""], fixtures, live.bootstrap_known_at)
+        current = _snapshot(
+            payloads["bootstrap-static", ""], fixtures, live.bootstrap_known_at, manifest.season
+        )
         sides = _measurements(con, manifest, current.sides)
     if _state(database) != state:
         raise ValueError("database changed during read")
@@ -369,4 +385,5 @@ def read_matchup_sources(
         sha,
         max((s.gw for s in sides), default=None),
         revised,
+        current.kickoffs,
     )
