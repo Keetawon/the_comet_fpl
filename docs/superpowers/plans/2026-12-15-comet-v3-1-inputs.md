@@ -60,4 +60,4 @@
 ## Controller verification
 
 - [x] Use the retained forecast database read-only and the saved forecast with original bootstrap bytes. Reconcile penalty decisions against the witnessed case and missed attempts. Verify eligibility and carry-forward examples. Do not fit or score a candidate.
-- [ ] Check compatibility and run the Python test suite, Ruff and strict mypy. Distinguish known baseline failures. Record exact limitations and offline usage. Review the full branch and leave the work isolated.
+- [x] Check compatibility and run the Python test suite, Ruff and strict mypy. Distinguish known baseline failures. Record exact limitations and offline usage. Review the full branch and leave the work isolated.

@@ -109,7 +109,11 @@ The count excludes fixtures on the notice date. It includes a notice already pas
 
 For an attacker at home, compare the club's home creation against the visitor's away concessions. For a defender, compare the club's home concessions against the visitor's away creation. An opponent can have a strong attack and a weak defence.
 
-For each unit and venue, rank clubs by goals per match. More goals scored rank higher for attack. Fewer goals conceded rank higher for defence. Average tied ranks. Classify ranks up to seven as strong, 14 and above as weak and the remainder as normal. Historical opponent labels use each match's own deadline. Show the full sample first. One or two games in a comparable tier are a small sample. Zero games means no comparison.
+For each unit and venue, rank clubs by goals per match. More goals scored rank higher for attack. Fewer goals conceded rank higher for defence. Average tied ranks. Classify ranks up to seven as strong, 14 and above as weak and the remainder as normal. Historical labels come from a hash-checked daily FPL capture before each deadline. Each club needs three earlier finalized games at that venue before ranking the league. In this sample GW1–6 remains unclassified. The venue record uses GW1–14 and the tier comparison uses GW7–14.
+
+I reproduced all 320 assigned attack and defence labels and all 240 blank labels from the original captures. At the GW13 and GW14 deadlines, the retained forecast database still marked the previous ten fixtures provisional. The daily captures had already recorded them as final. Reconstructing from that database alone would change one GW13 label and six GW14 labels. These are separate scouting inputs. They cannot establish which earlier results a forecast consumed.
+
+Show the full sample first. One or two games in a comparable tier are a small sample. Zero games means no comparison.
 
 For the 100 team fixtures in GW16–20, the median comparable history was **one game** for either unit. Against the opponent’s defensive tier, the club had no venue match in 34 cases and only one or two in another 57. Against the opponent’s attacking tier, those counts were 15 and 76. Each unit had just nine cases with at least three matches. Keep these splits descriptive. The forecast already reflects opponent and venue, so a second untested difficulty adjustment could double-count that information.
 
