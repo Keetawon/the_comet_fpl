@@ -31,6 +31,7 @@ from fpl.models.player_engine_v3 import (
     PlayerV3Hyperparameters,
     RosterPlayerTarget,
 )
+from fpl.storage.v3_penalty_evidence import PenaltyDecision, SideKey, resolve_v3_penalty_evidence
 
 SEASON_ORDER: tuple[str, ...] = (
     "2021-22",
@@ -109,6 +110,22 @@ def load_v3_engine_config(config_directory: Path) -> tuple[V3EngineProductionCon
 
 
 @dataclass(frozen=True, slots=True)
+class V31PenaltyResult:
+    evidence: PenaltyDecision
+    takers_applied: bool
+    posts_applied: bool
+    taker_reason: str
+    post_reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class V31PenaltyAudit:
+    policy: str
+    sides: dict[SideKey, V31PenaltyResult]
+    version: int = 1
+
+
+@dataclass(frozen=True, slots=True)
 class V3PreparedRuntime:
     config: V3EngineProductionConfig
     config_sha256: str
@@ -120,6 +137,36 @@ class V3PreparedRuntime:
     prior_setpieces: dict[int, tuple[int | None, int | None, int | None]]
     live_setpieces: dict[int, tuple[int | None, int | None, int | None]]
     player_obs_by_code: dict[int, list[PlayerHistoryObs]]
+    v31_penalty_audit: V31PenaltyAudit | None = None
+
+
+def _penalty_result(
+    policy: str,
+    evidence: PenaltyDecision,
+    baseline: tuple[float | None, float | None] | None,
+) -> V31PenaltyResult:
+    goals, attempts = baseline or (None, None)
+    goal_match = goals is not None and goals == evidence.baseline_goals
+    attempt_match = goal_match and attempts is not None and attempts == evidence.baseline_attempts
+    taker_reason = evidence.taker_reason
+    post_reason = evidence.attempt_reason
+    takers = evidence.verified_penalty_goals is not None
+    posts = evidence.corrected_attempts is not None
+    if policy == "posts":
+        taker_reason = "disabled"
+    elif takers and not goal_match:
+        taker_reason = "baseline_mismatch"
+    if policy == "takers":
+        post_reason = "disabled"
+    elif posts and not attempt_match:
+        post_reason = "baseline_mismatch"
+    return V31PenaltyResult(
+        evidence,
+        policy != "posts" and takers and goal_match,
+        policy != "takers" and posts and attempt_match,
+        taker_reason,
+        post_reason,
+    )
 
 
 def _bisect_latest_before(sorted_ts: list[float], target_ts: float) -> float | None:
@@ -141,8 +188,16 @@ def build_v3_runtime(
     player_history: pl.DataFrame,
     bootstrap_data: dict[str, Any],
     team_map: Mapping[int, int],
+    v31_penalty_policy: str = "off",
 ) -> V3PreparedRuntime:
     """Fit FootballEngineV3 and PlayerEngineV3 strictly on cutoff-eligible rows (< as_of)."""
+    if v31_penalty_policy not in ("off", "takers", "posts", "both"):
+        raise ValueError("invalid v31_penalty_policy")
+    audit = None
+    if v31_penalty_policy != "off":
+        if as_of.utcoffset() is None:
+            raise ValueError("v31_penalty_policy requires an aware cutoff")
+        audit = V31PenaltyAudit(v31_penalty_policy, {})
     cutoff_utc = as_of.astimezone(UTC)
     cutoff_ts = cutoff_utc.timestamp()
     target_szn_idx = _season_idx(season)
@@ -233,8 +288,18 @@ def build_v3_runtime(
     comp_kickoffs_by_club = {tc: sorted(ts_vals) for tc, ts_vals in comp_ts_set.items()}
 
     # 2. Load cutoff-known SDP team extras (penalties, red cards, box touches, SOT, xG)
+    # Only research runs need unrounded measurements. Never authorize a replacement
+    # from the heuristic's coalesced zero, or from cancelling invalid miss counts.
+    measures = columns = ""
+    if audit is not None:
+        measures = """
+            , MAX(m.value_numeric) FILTER (WHERE m.provider_field='attPenGoal') AS measured_g
+            , CASE WHEN bool_and(m.value_numeric IS NOT NULL AND m.value_numeric >= 0
+                                 AND m.value_numeric = floor(m.value_numeric))
+                   THEN sum(m.value_numeric) END AS measured_att"""
+        columns = ", pen.measured_g, pen.measured_att"
     sdp_stats_rows = con.execute(
-        """
+        f"""
         WITH cw AS (
             SELECT season, fixture, sdp_match_id
             FROM stg_pl_sdp_fixture_crosswalk
@@ -258,7 +323,7 @@ def build_v3_runtime(
                    SUM(
                        CASE WHEN m.provider_field IN ('attPenGoal', 'attPenMiss', 'attPenTarget')
                             THEN COALESCE(m.value_numeric, 0) ELSE 0 END
-                   ) AS pen_att
+                   ) AS pen_att{measures}
             FROM stg_pl_sdp_team_match_metric m
             WHERE m.provider_field IN ('attPenGoal', 'attPenMiss', 'attPenTarget')
             GROUP BY 1, 2, 3
@@ -268,7 +333,7 @@ def build_v3_runtime(
                COALESCE(st.red_cards, 0),
                COALESCE(st.touches_in_opposition_box, 20),
                COALESCE(st.shots_on_target, 4),
-               st.expected_goals
+               st.expected_goals{columns}
         FROM cw
         JOIN st ON cw.sdp_match_id = st.sdp_match_id
         LEFT JOIN pen
@@ -280,9 +345,13 @@ def build_v3_runtime(
     ).fetchall()
 
     sdp_team_map: dict[tuple[str, int, int], tuple[int, int, int, int, int, float | None]] = {}
-    for s_v, fix_v, tc_v, pg_v, pa_v, rc_v, bt_v, sot_v, xg_v in sdp_stats_rows:
+    measured: dict[SideKey, tuple[float | None, float | None]] = {}
+    for s_v, fix_v, tc_v, pg_v, pa_v, rc_v, bt_v, sot_v, xg_v, *extra in sdp_stats_rows:
         if tc_v is not None:
-            sdp_team_map[(str(s_v), int(fix_v), int(tc_v))] = (
+            key = (str(s_v), int(fix_v), int(tc_v))
+            if audit is not None and s_v == season:
+                measured[key] = (extra[0], extra[1])
+            sdp_team_map[key] = (
                 round(float(pg_v)),
                 round(float(pa_v)),
                 round(float(rc_v)),
@@ -387,6 +456,23 @@ def build_v3_runtime(
             rem -= give
             idx_c += 1
 
+    # A verified side replaces the entire allocation, including zeros for other
+    # scorers. Leave FPL misses on the player path and update team attempts once
+    # before either the attacking or opposing side reads them.
+    verified: dict[SideKey, dict[int, int]] = {}
+    if audit is not None:
+        decisions = resolve_v3_penalty_evidence(
+            con, season=season, as_of=cutoff_utc, player_history=player_history
+        )
+        for key, evidence in decisions.items():
+            result = _penalty_result(audit.policy, evidence, measured.get(key))
+            audit.sides[key] = result
+            if result.takers_applied and evidence.verified_penalty_goals is not None:
+                verified[key] = evidence.verified_penalty_goals
+            if result.posts_applied and evidence.corrected_attempts is not None:
+                old = sdp_team_map[key]
+                sdp_team_map[key] = (old[0], evidence.corrected_attempts, *old[2:])
+
     player_obs_list: list[PlayerHistoryObs] = []
     player_obs_by_code: dict[int, list[PlayerHistoryObs]] = defaultdict(list)
     # Also compute lightweight PIT missing key players per historical (season, fixture, team_code)
@@ -418,6 +504,8 @@ def build_v3_runtime(
         starts_raw = r["starts"]
         starts_i = int(starts_raw) if starts_raw is not None else (1 if mins_i >= 60 else 0)
         est_pg = pen_goal_alloc.get((s_str, fix_i, code_i), 0)
+        if audit is not None and (allocation := verified.get((s_str, fix_i, tc_i))) is not None:
+            est_pg = allocation.get(code_i, 0)
         pm_i = int(r["penalties_missed"] or 0)
         pen_att_i = est_pg + pm_i
         xg_raw = r["expected_goals"]
@@ -675,6 +763,7 @@ def build_v3_runtime(
         prior_setpieces=prior_sp,
         live_setpieces=live_sp,
         player_obs_by_code=dict(player_obs_by_code),
+        v31_penalty_audit=audit,
     )
 
 
