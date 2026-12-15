@@ -176,6 +176,7 @@ def _schedule(a: ProspectivePointsArtifact, year: int) -> None:
         raise ValueError("forecast roster code mismatch")
     if len(sides) != 2 * a.manifest.fixture_count:
         raise ValueError("missing forecast fixture sides")
+    slots: set[tuple[int, datetime]] = set()
     for s in sides.values():
         other = sides.get((s.fixture, s.opponent_team_id))
         day = s.kickoff_time.astimezone(_LONDON).date()
@@ -191,6 +192,10 @@ def _schedule(a: ProspectivePointsArtifact, year: int) -> None:
             or clubs.setdefault(s.team_id, s.team_code) != s.team_code
         ):
             raise ValueError("forecast fixture side or kickoff mismatch")
+        slot = (s.team_code, s.kickoff_time)
+        if slot in slots:
+            raise ValueError("forecast has simultaneous fixtures for the same club")
+        slots.add(slot)
     if len(set(clubs.values())) != len(clubs):
         raise ValueError("conflicting club codes")
     for leg in a.player_fixture_rows:
@@ -372,6 +377,9 @@ def audit_availability(
         changed = any(leg["input_changed"] for leg in legs)
         if legs and row.availability_multiplier < 1:
             affected.add(row.code)
+        conditional_basis = "stored" if row.availability_multiplier else "no_available_trials"
+        if not complete:
+            conditional_basis = "missing_coverage"
         rows.append(
             {
                 "code": row.code,
@@ -380,10 +388,8 @@ def audit_availability(
                 "schedule": "missing" if not complete else "scheduled" if legs else "blank",
                 "raw_xp": row.expected_points,
                 "adjusted_xp": row.availability_adjusted_expected_points,
-                "if_available_xp": row.expected_points if row.availability_multiplier else None,
-                "conditional_basis": "stored"
-                if row.availability_multiplier
-                else "no_available_trials",
+                "if_available_xp": row.expected_points if conditional_basis == "stored" else None,
+                "conditional_basis": conditional_basis,
                 "availability_status": row.availability_status,
                 "chance_of_playing": row.chance_of_playing,
                 "availability_multiplier": row.availability_multiplier,

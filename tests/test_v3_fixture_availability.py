@@ -277,6 +277,22 @@ def test_midnight_london_and_missing_calendar_leg() -> None:
     first, second, *_ = audit_availability(f, b)["rows"]
     assert first["legs"][0]["date_relation"] == "on"
     assert second["schedule"] == "missing"
+    assert second["raw_xp"] == second["adjusted_xp"] == pytest.approx(0.8)
+    assert second["if_available_xp"] is None
+    assert second["conditional_basis"] == "missing_coverage"
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_same_club_cannot_play_simultaneous_fixtures(reverse: bool) -> None:
+    f, b = sample()
+    f = f.replace(b"2026-08-25T19:00:00", b"2026-08-22T14:00:00")
+    v = version()
+    decisions = v["decisions"]
+    decisions[1]["kickoff"] = decisions[0]["kickoff"]
+    if reverse:
+        decisions.reverse()
+    with pytest.raises(ValueError, match="simultaneous"):
+        audit_availability(f, b, proof(f, v))
 
 
 def test_invalid_source_and_roster() -> None:
