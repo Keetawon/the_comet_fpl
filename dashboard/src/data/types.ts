@@ -288,7 +288,39 @@ export interface PlayerGoalInvolvement {
   gameweeks: { gw: number; probability_ge_2: number; mean_next_5: number | null }[];
 }
 
+/** Optional V3 primary forecast evidence. All xP values are stored weekly means. */
+export interface DecisionWeek {
+  gw: number;
+  schedule: "scheduled" | "blank" | "missing";
+  raw_xp: number;
+  if_available_xp: number | null;
+  adjusted_xp: number;
+  input_role: "next_round" | "carried_forward";
+  legs: { fixture: number; date_relation: "unknown" | "before" | "on" | "after" }[];
+}
+
+export interface PlayerDecision {
+  schema_version: 1;
+  player_model: "comet_v3_full_engine";
+  forecast_role: "primary";
+  recorded_at: string;
+  bootstrap_known_at: string;
+  next_gw: number;
+  notice_kind: "injury" | "suspension" | "parent_club" | null;
+  notice_date: string | null;
+  recent: {
+    games: number;
+    minutes_games: number;
+    starts_games: number;
+    minutes: number | null;
+    starts: number | null;
+    sixty: number | null;
+  } | null;
+  weeks: DecisionWeek[];
+}
+
 export interface PlayerRecord {
+  decision?: PlayerDecision;
   run_id: string;
   as_of: string;
   season: string;

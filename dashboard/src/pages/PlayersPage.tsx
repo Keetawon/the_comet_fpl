@@ -9,6 +9,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SortingState } from "@tanstack/table-core";
 import { LoaderCircle, RotateCcw, UserRoundSearch } from "lucide-react";
+import { DecisionBasis } from "@/components/DecisionBasis";
+import { eligibleDecision, sumDecisionWeeks, type DecisionRun, type XpBasis } from "@/lib/playerDecisions";
 import { DifficultyLegend } from "@/components/DifficultyLegend";
 import { FilterBar, type FilterState } from "@/components/FilterBar";
 import { FilterPanel } from "@/components/FilterPanel";
@@ -172,7 +174,7 @@ type PageState =
       teams: TeamRecord[];
       plans: NextGwPlan[];
       manifest: DashboardManifest | null;
-      manifestRuns: { run_id: string; season: string; gw_from: number; gw_to: number }[];
+      manifestRuns: DecisionRun[];
       easeVersion: string;
       gwFrom: number;
       gwTo: number;
@@ -185,6 +187,7 @@ export function PlayersPage() {
   const managerImportEnabled = !hostedStatic || publicManagerImportUrl() !== null;
   const [state, setState] = useState<PageState>({ status: "loading" });
   const [runId, setRunId] = useState<string | null>(null);
+  const [preferredBasis, setPreferredBasis] = useState<Exclude<XpBasis, "raw">>("adjusted");
   const [colorSource, setColorSource] = useState<ColorSource>("opponent");
   const [filters, setFilters] = useState<FilterState | null>(null);
   const [playerFilters, setPlayerFilters] = useState<PlayerFilters>(INITIAL_PLAYER_FILTERS);
@@ -213,15 +216,13 @@ export function PlayersPage() {
         if (cancelled) return;
         // The manifest owns run bounds when present. Without it, the validated horizon
         // vectors are authoritative: fixture arrays omit blank weeks and may be empty.
-        const horizonRuns = new Map<
-          string,
-          { run_id: string; season: string; gw_from: number; gw_to: number }
-        >();
+        const horizonRuns = new Map<string, DecisionRun>();
         for (const player of horizonsData.players) {
           const first = player.horizons[0];
           const last = player.horizons.at(-1);
           if (!first || !last || horizonRuns.has(player.run_id)) continue;
           horizonRuns.set(player.run_id, {
+            as_of: playersData.players.find(p => p.run_id === player.run_id && p.season === player.season)?.as_of ?? "",
             run_id: player.run_id,
             season: player.season,
             gw_from: first.gw_to,
@@ -321,6 +322,14 @@ export function PlayersPage() {
     const activeRunId = runId ?? state.defaultRunId;
     return state.manifestRuns.find((run) => run.run_id === activeRunId) ?? null;
   }, [state, runId]);
+
+  // Choose a single basis for the run before applying any player or private squad filter.
+  const decisions = useMemo(() => new Map(runPlayers.map(player =>
+    [player, eligibleDecision(player, selectedRun)])), [runPlayers, selectedRun]);
+  const enriched = [...decisions.values()].some(Boolean);
+  const xpBasis: XpBasis = enriched && filters?.venue === "all" ? preferredBasis : "raw";
+  const basisLabel = xpBasis === "adjusted" ? tx("Adjusted", "ปรับแล้ว")
+    : xpBasis === "conditional" ? tx("If available", "ถ้าพร้อมลงเล่น") : tx("Raw", "ดิบ");
 
   const rollingActualSeasons = useMemo(() => {
     if (selectedRun == null) return [];
@@ -451,6 +460,9 @@ export function PlayersPage() {
       const fiveGwXp = fiveGwEndXp != null && beforeFiveGwXp != null &&
         Number.isFinite(fiveGwEndXp) && Number.isFinite(beforeFiveGwXp)
         ? fiveGwEndXp - beforeFiveGwXp : null;
+      const decision = decisions.get(player) ?? null;
+      const rangeXp = (to: number, raw: number | null) => xpBasis === "raw"
+        ? raw : sumDecisionWeeks(decision, filters.gwFrom, to)[xpBasis];
       const selectedActuals = latestPlayerActualDetails(
         rollingActualsByCode.get(player.code) ?? [],
         selectedActualGameweeks,
@@ -465,8 +477,10 @@ export function PlayersPage() {
         // Suppress the shared detail row's retired prior-season form anchor on this page.
         player: { ...player, form: null },
         filtered,
-        gwFromXp: gwFromHorizon?.xp ?? filteredGwFromXp,
+        decisionWeeks: decision?.weeks,
+        gwFromXp: rangeXp(filters.gwFrom, gwFromHorizon?.xp ?? filteredGwFromXp),
         fiveGwXp,
+        decisionFiveGwXp: rangeXp(fiveGwEnd, fiveGwXp),
         goalInvolvementProbability: involvement?.probability_ge_2 ?? null,
         goalInvolvementMean5: involvement?.mean_next_5 ?? null,
         bpsPerAppearance:
@@ -514,7 +528,7 @@ export function PlayersPage() {
           rollingActualsByCode.get(player.code) ?? [],
           expandedActualGameweeks,
         ),
-        totalXp: horizon?.xp ?? (xpValues.length ? xpValues.reduce((a, b) => a + b, 0) : null),
+        totalXp: rangeXp(filters.gwTo, horizon?.xp ?? (xpValues.length ? xpValues.reduce((a, b) => a + b, 0) : null)),
         horizon,
         form:
           actualRange == null
@@ -531,6 +545,8 @@ export function PlayersPage() {
       );
   }, [
     runPlayers,
+    decisions,
+    xpBasis,
     filters,
     playerFilters,
     playerMultiFilters,
@@ -637,6 +653,7 @@ export function PlayersPage() {
         ? "The My squad filter was cleared because the forecast vintage changed. Fetch the squad again to verify all 15 players."
         : null,
     );
+    setPreferredBasis("adjusted");
     setRunId(nextRunId);
   };
   const clearFilters = () => {
@@ -674,14 +691,20 @@ export function PlayersPage() {
     insightFact(
       "coverage.filtered_players",
       "coverage",
-      `${rows.length} players match the visible filters; ${rows.length - rankedRows.length} have no xP value in this scope.`,
+      tx(
+        `${rows.length} players match the visible filters. ${rows.length - rankedRows.length} have no ${basisLabel} xP value in this scope.`,
+        `พบนักเตะ ${rows.length} คน ไม่มีค่า xP (${basisLabel}) ในช่วงนี้ ${rows.length - rankedRows.length} คน`,
+      ),
       ["players.json", "player_horizons.json"],
     ),
     ...(topXp ? [
       insightFact(
         "rank.highest_xp",
         "rank",
-        `${topXp.player.web_name} has the highest visible xP total at ${topXp.totalXp.toFixed(3)} from GW${filters?.gwFrom ?? selectedRun?.gw_from} through GW${filters?.gwTo ?? selectedRun?.gw_to}.`,
+        tx(
+          `${topXp.player.web_name} has the highest visible ${basisLabel} xP total at ${topXp.totalXp.toFixed(3)} from GW${filters?.gwFrom} through GW${filters?.gwTo}.`,
+          `${topXp.player.web_name} มี xP (${basisLabel}) รวมสูงสุดในตาราง ${topXp.totalXp.toFixed(3)} ช่วง GW${filters?.gwFrom}–${filters?.gwTo}`,
+        ),
         ["players.json", "player_horizons.json"],
       ),
     ] : []),
@@ -713,7 +736,9 @@ export function PlayersPage() {
     ] : []),
   ];
   const insightCaveats = [
-    "xP totals sum already-published player-fixture values or select an exact cumulative endpoint.",
+    xpBasis === "raw"
+      ? "Raw xP totals sum already-published player-fixture values or select an exact cumulative endpoint."
+      : tx("Only complete ranges of stored weekly estimates are ranked.", "จัดอันดับเฉพาะช่วงที่มีค่าคาดการณ์ครบทุก GW"),
     "Overlapping cumulative probability columns are intentionally kept out of this dense table; Player analytics exposes the exact published blank/haul endpoints.",
     "Current FPL availability is separate reporting context; forecast status facts and raw xP retain the selected vintage.",
     "Actual endpoints use exact ended season/GW keys from the forecast season and its immediate predecessor.",
@@ -771,6 +796,8 @@ export function PlayersPage() {
         </div>
       </div>
 
+      <DecisionBasis basis={xpBasis} venueOnly={enriched && filters?.venue !== "all"} onChange={setPreferredBasis} />
+
       <div className="rounded-lg border bg-card p-2">
         <DifficultyLegend
           colorSource={colorSource}
@@ -780,7 +807,10 @@ export function PlayersPage() {
           view={filters?.view ?? "overall"}
         />
         <p className="mt-1 text-xs text-muted-foreground">
-          {tx(
+          {xpBasis !== "raw" ? tx(
+            "Each GW shows one xP total across all fixtures. Colours follow the selected source. GA probabilities are unadjusted. A dash means no estimate.",
+            "แต่ละ GW แสดง xP รวมทุกนัดเพียงครั้งเดียว สีอิงตามแหล่งที่เลือก ความน่าจะเป็น GA ไม่ได้ปรับตามความพร้อม ขีดหมายถึงไม่มีค่าประมาณ",
+          ) : tx(
             "Observed form columns follow Overall, Attack, or Defense. Chip headline is fixture xP; its colour follows the selected source (under Opponent strength: the opponent's overall strength, their defence strength in Attack, or their attack strength in Defense). GW columns are the pivot -- one per gameweek, two chips in a double gameweek.",
             "สลับแท็บ 'ภาพรวม / เกมรุก / เกมรับ' เพื่อส่องสถิติจริงตามมุมที่อยากเจาะ ตัวเลขบนป้ายโปรแกรมด้านขวาคือแต้มคาดการณ์ (xP) รายนัด ส่วนสีป้ายบอกความยากของคู่แข่งในนัดนั้น (ถ้ามีเกมเบิ้ล DGW จะโชว์ 2 ป้ายซ้อนกันให้เห็นชัดๆ)",
           )}
@@ -1004,6 +1034,7 @@ export function PlayersPage() {
           pageSize={25}
           priceSource="current"
           rows={rows}
+          xpBasis={xpBasis}
           view={filters.view}
           colorSource={colorSource}
           gwFrom={filters.gwFrom}
@@ -1067,13 +1098,17 @@ export function PlayersPage() {
           }),
           unavailableReason: managerSquad
             ? "AI explanation is unavailable while the private My squad filter is active. Deterministic facts remain available."
-            : minutesPerGameInsightUnavailableReason ??
+            : xpBasis !== "raw"
+              ? tx("AI explanation is unavailable for V3 weekly estimates. The summary uses the selected xP basis.",
+                "AI ยังไม่รองรับค่ารายสัปดาห์ของ V3 สรุปนี้ใช้ xP ตามที่เลือก")
+              : minutesPerGameInsightUnavailableReason ??
               currentPriceInsightUnavailableReason ??
               unavailablePlayerInsightReason ??
               provisionalInsightUnavailableReason ??
               multiSelectInsightUnavailableReason,
           localScopeKey: JSON.stringify({
             runId: activeRunId,
+            xpBasis,
             filters,
             playerFilters,
             playerMultiFilters,

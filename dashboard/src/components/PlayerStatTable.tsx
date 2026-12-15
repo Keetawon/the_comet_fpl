@@ -33,13 +33,16 @@ import {
 import { FixtureChip } from "@/components/FixtureTicker";
 import { PlayerPhoto, TeamBadge } from "@/components/Avatars";
 import { DecisionTableFullscreen } from "@/components/DecisionTableFullscreen";
-import { NULL_BUCKET_CLASS } from "@/lib/difficulty";
+import { useLanguage } from "@/lib/i18n";
+import type { XpBasis } from "@/lib/playerDecisions";
+import { BUCKET_CLASSES, NULL_BUCKET_CLASS } from "@/lib/difficulty";
 import type { ColorSource, ViewMode } from "@/lib/difficulty";
 import { playerChipBucket, playerChipMetric } from "@/lib/playerChips";
 import { currentAvailability } from "@/lib/availability";
 import { playerPrice, playerPriceTitle, type PlayerPriceSource } from "@/lib/playerPrice";
 import { AvailabilityBadge } from "@/components/AvailabilityBadge";
 import type {
+  DecisionWeek,
   PlayerFixture,
   PlayerFormWindow,
   PlayerHorizon,
@@ -54,7 +57,10 @@ export interface PlayerStatRow {
   player: PlayerRecord;
   /** Venue/GW-filtered fixtures, sorted by (gw, kickoff). */
   filtered: PlayerFixture[];
-  /** Exact or strictly summed raw xP for the selected forecast-start GW. */
+  /** Only validated evidence from the selected run. Keep the raw price ratio separate. */
+  decisionWeeks?: DecisionWeek[];
+  decisionFiveGwXp?: number | null;
+  /** xP on the selected basis for the forecast-start GW. */
   gwFromXp?: number | null;
   /** Players-only raw xP for five complete GWs from Forecast From, across both venues. */
   fiveGwXp?: number | null;
@@ -120,6 +126,7 @@ export interface PlayerStatTableProps {
   formColumnProfile?: "legacy" | "players";
   /** Players-only sortable xP for the selected Forecast From GW. */
   showGwFromXp?: boolean;
+  xpBasis?: XpBasis;
   /** Players shows actual history; other routes retain the forecast-fixture expansion. */
   expandedRowMode?: "forecast" | "historical";
   initialSorting?: SortingState;
@@ -354,6 +361,28 @@ const HISTORICAL_DETAIL_COLUMNS: readonly HistoricalDetailColumn[] = [
   },
 ];
 
+function DecisionDetail({ row, gw }: { row: PlayerStatRow; gw: number }) {
+  const { tx } = useLanguage();
+  const week = row.decisionWeeks?.find(w => w.gw === gw);
+  const { availability_status, chance_of_playing, availability_multiplier } = row.player;
+  if (!week || week.schedule === "missing") {
+    return <p className="text-xs">GW{gw} · {tx("Missing weekly evidence", "ข้อมูลรายสัปดาห์ไม่ครบ")}</p>;
+  }
+  return (
+    <div className="flex flex-wrap gap-x-3 gap-y-1 text-xs whitespace-normal tabular-nums">
+      <strong>V3 GW{gw}</strong>
+      <span>{tx("If available", "ถ้าพร้อมลงเล่น")} {fmt(week.if_available_xp, 2)} xP</span>
+      <span>{tx("Adjusted", "ปรับแล้ว")} {fmt(week.adjusted_xp, 2)} xP</span>
+      <span>{tx("Original flag", "สถานะตอนคาดการณ์")} {availability_status} · {chance_of_playing == null ? "–" : `${chance_of_playing}%`}
+        {week.input_role === "carried_forward" && tx(" (carried forward)", " (ใช้สถานะเดิม)")}</span>
+      {week.schedule === "blank" && <span>{tx("Blank gameweek", "ไม่มีนัดใน GW นี้")}</span>}
+      {availability_multiplier === 0 && (
+        <span>{tx("No available trials. Raw audit xP", "ไม่มีรอบจำลองที่พร้อมลงเล่น ค่า xP ดิบที่บันทึกไว้")} {fmt(week.raw_xp, 2)}</span>
+      )}
+    </div>
+  );
+}
+
 function GwCell({
   fixtures,
   gw,
@@ -450,6 +479,7 @@ export function PlayerStatTable({
   formScopeLabel,
   formColumnProfile = "legacy",
   showGwFromXp = false,
+  xpBasis = "raw",
   expandedRowMode = "forecast",
   initialSorting = DEFAULT_SORTING,
   pageSize = 50,
@@ -462,6 +492,11 @@ export function PlayerStatTable({
   summaryNote,
   emptyMessage = "No players match the current filters.",
 }: PlayerStatTableProps) {
+  const { tx } = useLanguage();
+  const weekly = xpBasis !== "raw";
+  const basisLabel = xpBasis === "adjusted" ? tx("Adjusted", "ปรับแล้ว")
+    : xpBasis === "conditional" ? tx("If available", "ถ้าพร้อมลงเล่น") : tx("Raw", "ดิบ");
+  const xpLabel = weekly ? `${basisLabel} xP` : "xP";
   const formScopeId = useId();
   const [sorting, setSorting] = useState<SortingState>(initialSorting);
   const [expanded, setExpanded] = useState<ExpandedState>({});
@@ -476,12 +511,14 @@ export function PlayerStatTable({
           : VIEW_SPECIFIC_FORM_COLUMN_IDS;
     setSorting((current) =>
       current.some(
-        ({ id }) => VIEW_SPECIFIC_FORM_COLUMN_IDS.has(id) && !visibleViewColumns.has(id),
+        ({ id }) => (VIEW_SPECIFIC_FORM_COLUMN_IDS.has(id) && !visibleViewColumns.has(id))
+          || (id === "decisionFiveGwXp" && !weekly)
+          || (id === "totalXp" && showGwFromXp && gwFrom === gwTo),
       )
         ? [...initialSorting]
         : current,
     );
-  }, [formColumnProfile, initialSorting, view]);
+  }, [formColumnProfile, initialSorting, view, weekly, showGwFromXp, gwFrom, gwTo]);
 
   const columns = useMemo<LegacyColumnDef<PlayerStatRow>[]>(() => {
     const formStat = (
@@ -591,15 +628,39 @@ export function PlayerStatTable({
       id: `gw-${gw}`,
       header: `GW${gw}`,
       enableSorting: false,
-      cell: ({ row }) => (
-        <GwCell
+      cell: ({ row }) => {
+        if (weekly) {
+          const week = row.original.decisionWeeks?.find(w => w.gw === gw);
+          const missing = !week || week.schedule === "missing";
+          const value = missing ? null : xpBasis === "adjusted" ? week.adjusted_xp : week.if_available_xp;
+          return (
+            <span className="inline-flex flex-col items-stretch gap-0.5 text-center text-[11px] tabular-nums">
+              <span className="font-semibold" title={`${xpLabel} GW${gw}`}>
+                {missing ? tx("Missing", "ข้อมูลขาด")
+                  : week.schedule === "blank" ? `${tx("Blank", "ไม่มีนัด")} ${fmt(value, 2)}`
+                  : fmt(value, 2)}
+              </span>
+              {row.original.filtered.filter(f => f.gw === gw).map(f => {
+                const bucket = playerChipBucket(f, view, colorSource, opponentIndexOf(f.opponent_team_code));
+                const venue = f.was_home == null ? "" : f.was_home ? "(H)" : "(A)";
+                return (
+                  <span key={f.fixture} data-testid="chip" data-gw={gw} data-bucket={bucket ?? "null"}
+                    className={`rounded px-1 py-0.5 ${bucket ? BUCKET_CLASSES[bucket] : NULL_BUCKET_CLASS}`}>
+                    {f.opponent_short_name} {venue}{colorSource === "fdr" ? ` FDR ${f.team_official_fdr ?? "–"}` : ""}
+                  </span>
+                );
+              })}
+            </span>
+          );
+        }
+        return <GwCell
           fixtures={row.original.filtered}
           gw={gw}
           view={view}
           colorSource={colorSource}
           opponentIndexOf={opponentIndexOf}
-        />
-      ),
+        />;
+      },
     }));
     const commonFormColumns = [
       formStat("appearances", "App"),
@@ -897,9 +958,9 @@ export function PlayerStatTable({
             id: "gwFromXp",
             header: () => (
               <span
-                title={`Raw published xP for the selected Forecast From gameweek, GW${gwFrom}; double-gameweek legs are summed and the availability overlay is not applied`}
+                title={weekly ? `${xpLabel} GW${gwFrom}` : `Raw published xP for the selected Forecast From gameweek, GW${gwFrom}; double-gameweek legs are summed and the availability overlay is not applied`}
               >
-                xP GW{gwFrom}
+                {xpLabel} GW{gwFrom}
               </span>
             ),
             accessorFn: (row) => row.gwFromXp ?? undefined,
@@ -910,12 +971,12 @@ export function PlayerStatTable({
                 <span
                   className="tabular-nums font-semibold"
                   title={
-                    value == null
+                    weekly ? `${xpLabel} GW${gwFrom} · ${fmt(value, 2)}` : value == null
                       ? `Published xP for GW${gwFrom} is unavailable`
                       : `Published xP for GW${gwFrom}: ${value.toFixed(1)}`
                   }
                 >
-                  {value == null ? "–" : value.toFixed(1)}
+                  {value == null ? "–" : value.toFixed(weekly ? 2 : 1)}
                 </span>
               );
             },
@@ -947,11 +1008,12 @@ export function PlayerStatTable({
         : [
             {
               id: "totalXp",
-              header: `xP GW${gwFrom}-${gwTo}`,
-              accessorFn: (row) => row.totalXp,
+              header: `${xpLabel} GW${gwFrom}-${gwTo}`,
+              accessorFn: (row) => weekly ? row.totalXp ?? undefined : row.totalXp,
+              ...(weekly ? { sortUndefined: "last" as const } : {}),
               cell: ({ row }) => (
                 <span className="tabular-nums font-semibold">
-                  {row.original.totalXp == null ? "–" : row.original.totalXp.toFixed(1)}
+                  {row.original.totalXp == null ? "–" : row.original.totalXp.toFixed(weekly ? 2 : 1)}
                 </span>
               ),
             },
@@ -1029,12 +1091,24 @@ export function PlayerStatTable({
       ...visibleFormColumns,
       ...gwFromXpColumns,
       ...totalXpColumns,
+      ...(weekly ? [{
+        id: "decisionFiveGwXp",
+        header: `5GW ${xpLabel}`,
+        accessorFn: (row: PlayerStatRow) => row.decisionFiveGwXp ?? undefined,
+        sortUndefined: "last" as const,
+        sortDescFirst: true,
+        cell: ({ row }: { row: { original: PlayerStatRow } }) => (
+          <span className="tabular-nums" title={`${xpLabel} GW${gwFrom}–${gwFrom + 4}`}>
+            {fmt(row.original.decisionFiveGwXp, 2)}
+          </span>
+        ),
+      }] : []),
       ...involvementColumns,
       ...(formColumnProfile === "players" ? [{
         id: "fiveGwXpPerCost",
         header: () => (
           <span title={`Published xP for GW${gwFrom}–${gwFrom + 4} divided by current FPL price in £m. Both venues; independent of Forecast To and venue filters. Requires all five GWs.`}>
-            5GW xP/£m
+            {weekly ? `${tx("Raw", "ดิบ")} ` : ""}5GW xP/£m
           </span>
         ),
         accessorFn: (row: PlayerStatRow) => fiveGwXpPerCost(row, priceSource),
@@ -1062,6 +1136,10 @@ export function PlayerStatTable({
     formHeading,
     formColumnProfile,
     showGwFromXp,
+    tx,
+    weekly,
+    xpBasis,
+    xpLabel,
     nameSuffix,
     beforeFixtureColumns,
     extraColumns,
@@ -1072,6 +1150,9 @@ export function PlayerStatTable({
   const table = useLegacyTable({
     data: rows,
     columns,
+    ...(formColumnProfile === "players" ? {
+      getRowId: ({ player }: PlayerStatRow) => `${player.run_id}/${player.season}/${player.code}`,
+    } : {}),
     state: { sorting, expanded },
     onSortingChange: setSorting,
     onExpandedChange: setExpanded,
@@ -1087,7 +1168,7 @@ export function PlayerStatTable({
   const pageIndex = table.getState().pagination.pageIndex;
 
   return (
-    <DecisionTableFullscreen label={fullscreenLabel} captureContext={`${view} · GW${gwFrom}–${gwTo} · Page ${pageIndex + 1}/${Math.max(1, pageCount)} · ${rows.length} filtered players · Forecast as of ${rows[0]?.player.as_of ?? "unavailable"}. Prices: ${priceSource === "current" ? "latest captured FPL" : "forecast vintage"}. ${formScopeLabel ? `Observed: ${formScopeLabel}.` : ""} Displayed values; no new forecast.`}>
+    <DecisionTableFullscreen label={fullscreenLabel} captureContext={`${showGwFromXp ? `${basisLabel} xP · ` : ""}${view} · GW${gwFrom}–${gwTo} · Page ${pageIndex + 1}/${Math.max(1, pageCount)} · ${rows.length} filtered players · Forecast as of ${rows[0]?.player.as_of ?? "unavailable"}. Prices: ${priceSource === "current" ? "latest captured FPL" : "forecast vintage"}. ${formScopeLabel ? `Observed: ${formScopeLabel}.` : ""} Displayed values; no new forecast.`}>
       {({ isFullscreen }) => (
         <div className={`flex flex-col gap-2 ${isFullscreen ? "min-h-0 flex-1" : ""}`}>
           {formScopeLabel && (
@@ -1096,6 +1177,7 @@ export function PlayerStatTable({
               className="flex flex-wrap items-baseline gap-x-2 px-2 text-[11px] text-muted-foreground"
               title={formTitle}
             >
+              {showGwFromXp && <strong>{basisLabel} xP</strong>}
               <span className="font-medium text-foreground">Observed stats</span>
               <span>{formScopeLabel}</span>
             </p>
@@ -1168,6 +1250,7 @@ export function PlayerStatTable({
                     <TableCell colSpan={row.getVisibleCells().length} className="bg-muted/40 p-3">
                       <div className="max-w-4xl space-y-1">
                         <AvailabilityBadge player={player} details />
+                        {weekly && <DecisionDetail row={row.original} gw={gwFrom} />}
                         <p className="text-xs font-medium">
                           {player.web_name} ({player.position}, {player.team_short_name}) —
                           {expandedRowMode === "historical"
