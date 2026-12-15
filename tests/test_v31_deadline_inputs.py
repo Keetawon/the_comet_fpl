@@ -18,7 +18,7 @@ from fpl.publish.v31_deadline_inputs import load_deadline_inputs
 from fpl.storage.db import apply_schema
 from fpl.storage.ledger import derive_run_id
 from tests.test_dashboard_json import _build_source_export, _rewrite_table
-from tests.test_fixture_grain_transport import AS_OF, _artifact, _players
+from tests.test_fixture_grain_transport import AS_OF, _artifact, _fixture_inputs, _players
 
 type Data = dict[str, Any]
 DEADLINE = AS_OF + timedelta(minutes=20)
@@ -64,6 +64,8 @@ def sources(tmp_path: Path, *, fault: str = "", closed: bool = True) -> Data:
                 }
                 for i, d in [(1, DEADLINE), (2, CHECK + timedelta(days=2))]
             ]
+            if fault == "future_final" and gw == 1:
+                events[1].update(finished=True, data_checked=True)
             cap = capture_payload(
                 "bootstrap-static",
                 {
@@ -114,6 +116,16 @@ def sources(tmp_path: Path, *, fault: str = "", closed: bool = True) -> Data:
             )
         )
         f = tuple(leg for leg in a.player_fixture_rows if leg.code == 11) if gw == 1 else ()
+        if gw == 1 and fault == "incomplete_original":
+            # Build a valid one-leg artifact and matching BI export against a two-leg schedule.
+            f = f[:1]
+            r = build_artifact_rows(
+                season=SEASON,
+                gw_from=1,
+                gw_to=1,
+                players=_players()[:1],
+                fixtures=_fixture_inputs()[:1],
+            )
         s = a.team_fixture_rows if gw == 1 else ()
         m = a.manifest.model_copy(
             update={
@@ -335,6 +347,7 @@ def test_finality(tmp_path: Path, fault: str) -> None:
     first, second = x.origins
     assert first.locked and not second.locked
     assert first.eligible_count == 2 and first.created_at == DEADLINE
+    assert x.last_checked_gw == (None if fault == "unchecked" else 1)
     assert x.excluded_older == int(fault == "older")
     assert x.excluded_late == int(fault == "late")
     assert x.events[1].complete == (fault not in ("unchecked", "pending"))
@@ -402,4 +415,16 @@ def test_later_history(tmp_path: Path) -> None:
     kwargs = sources(tmp_path)
     kwargs["forecast"], kwargs["history"][-1] = kwargs["history"][-1], kwargs["forecast"]
     with pytest.raises(ValueError, match="missing, later"):
+        load_deadline_inputs(**kwargs)
+
+
+def test_future_final_event_rejected(tmp_path: Path) -> None:
+    kwargs = sources(tmp_path, closed=False, fault="future_final")
+    with pytest.raises(ValueError, match="future FPL event"):
+        load_deadline_inputs(**kwargs)
+
+
+def test_incomplete_original_double_rejected(tmp_path: Path) -> None:
+    kwargs = sources(tmp_path, closed=False, fault="incomplete_original")
+    with pytest.raises(ValueError, match="player-week schedule"):
         load_deadline_inputs(**kwargs)

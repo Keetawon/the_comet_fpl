@@ -157,6 +157,11 @@ def _snapshot(
         or events[m.gw_from].data_checked
     ):
         raise ValueError("invalid original FPL next event")
+    if any(
+        (e.finished or e.data_checked) and e.deadline_time >= live.bootstrap_known_at
+        for e in b.events
+    ):
+        raise ValueError("future FPL event marked finished or checked")
     teams = {t.id: t.code for t in b.teams}
     roster = {p.code: p for p in b.elements if p.element_type != 5}
     if (
@@ -205,6 +210,7 @@ def _snapshot(
         ],
     )
     fixtures: dict[int, Fixture] = {}
+    scheduled: dict[tuple[int, int], set[int]] = defaultdict(set)
     sides = {}
     for g in games:
         if (
@@ -226,6 +232,7 @@ def _snapshot(
             ):
                 raise ValueError("invalid original horizon fixture")
             for team, opp, home in [(g.team_h, g.team_a, True), (g.team_a, g.team_h, False)]:
+                scheduled[team, g.event].add(g.id)
                 sides[team, g.id] = (g.event, g.kickoff_time, clubs[team], opp, home)
     if (
         len(sides) != 2 * m.fixture_count
@@ -253,6 +260,8 @@ def _snapshot(
             or positions[p.element_type - 1] != r.position
         ):
             raise ValueError("forecast player and original FPL registry disagree")
+        if set(r.fixture_ids) != scheduled[r.team_id, r.gw]:
+            raise ValueError("player-week schedule differs from original club fixtures")
     for leg in a.player_fixture_rows:
         player = roster[leg.code]
         if (
