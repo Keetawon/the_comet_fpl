@@ -22,7 +22,9 @@ The provider reported 31 penalties won in 2026–27. Two lacked a matching attem
 
 ## Who is affected?
 
-For each player appearance, V3 estimates npxG as the larger of zero and total xG minus 0.785 per penalty attempt. The team model uses 0.78. These are model assumptions. The retained player xG values are rounded. The table uses the player assumption and verified takers. Non-penalty set pieces remain included.
+**At least 444 of the 466 players who appeared (95%) had no penalty attempt in this period.** We identified 19 distinct takers from 26 kicks. Even if all three unresolved penalty goals came from three other takers, there could be at most 22. For the other players, removing penalties leaves their own observed xG unchanged. Team rates and competition for chances can still affect their projected points.
+
+For at least 10 of those 19 confirmed takers, the verified penalties account for a quarter or more of their observed xG under V3's assumption. For each player appearance, V3 estimates npxG as the larger of zero and total xG minus 0.785 per penalty attempt. The team model uses 0.78. These are model assumptions. The retained player xG values are rounded. The table uses the player assumption and verified takers. Non-penalty set pieces remain included.
 
 | Player | Attempts | Total xG | Estimated npxG | Approximate penalty share |
 | --- | ---: | ---: | ---: | ---: |
