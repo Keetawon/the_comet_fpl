@@ -102,6 +102,29 @@ it("retains raw zero for audit and explains a zero after a notice without a cond
   expect(screen.getByText(/advisory/)).toBeVisible();
 });
 
+it("flags a zero multiplier after the notice even with positive raw xP", async () => {
+  const a = forecast(1, 0);
+  a.fixtures[0].expected_points = 3;
+  a.decision!.weeks[0].raw_xp = 3;
+  const { user } = await pair([a, forecast(2)]);
+  await user.click(screen.getByText("Weekly xP and fixtures"));
+  expect(screen.getByText("Raw audit 3.00")).toBeVisible();
+  expect(screen.getByText(/Zero after notice date/)).toBeVisible();
+});
+
+it("does not flag a raw zero when the multiplier is positive or the fixture falls on the notice date", async () => {
+  const a = forecast(1, .5);
+  a.fixtures.forEach(f => { f.expected_points = 0; });
+  Object.assign(a.decision!.weeks[0], { raw_xp: 0, adjusted_xp: 0, if_available_xp: 0 });
+  const b = forecast(2, 0);
+  b.decision!.notice_date = "2026-08-23";
+  b.decision!.weeks[0].legs[0].date_relation = "on";
+  const { user } = await pair([a, b]);
+  await user.click(screen.getByText("Weekly xP and fixtures"));
+  expect(screen.getByText("On notice date")).toBeVisible();
+  expect(screen.queryByText(/Zero after notice date/)).toBeNull();
+});
+
 it("clears hidden choices, never revives them", async () => {
   const { rerender } = await pair();
   rerender(view([]));
@@ -201,6 +224,16 @@ it("compares only dated, known fields and scopes a chance change to the original
     expect(screen.getByText("A +2.00 xP")).toBeVisible();
     expect(screen.getByText("Report amended")).toBeVisible();
   }
+  update({ chance_of_playing_next_round: 50 });
+  expect(screen.queryByText(/(Flag|Status) changed/)).toBeNull();
+  rerender(view([{ ...original, current_availability: {
+    ...report, chance_of_playing_next_round: 50, news: "Training update",
+  } }, b]));
+  expect(screen.getByText("Training update")).toBeVisible();
+  expect(screen.queryByText("Report amended")).toBeNull();
+  expect(screen.queryByText(/(Flag|Status) changed/)).toBeNull();
+  expect(screen.getByText("B +1.00 xP")).toBeVisible();
+  expect(screen.getByText("A +2.00 xP")).toBeVisible();
   update({ chance_of_playing_next_round: null });
   expect(screen.queryByText(/(Flag|Status) changed/)).toBeNull();
   update({ chance_of_playing_next_round: 101 });

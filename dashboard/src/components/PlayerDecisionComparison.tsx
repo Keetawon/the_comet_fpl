@@ -153,10 +153,12 @@ function Week({ player, week }: { player: PlayerRecord; week: DecisionWeek }) {
     {week.legs.map(leg => {
       const f = player.fixtures.find(item => item.fixture === leg.fixture)!;
       const date = f.kickoff_time && utc(f.kickoff_time) !== "–" ? ukDate.format(new Date(f.kickoff_time)) : null;
-      const zeroAfter = date && player.decision?.notice_date && leg.date_relation === "after" && f.expected_points === 0;
+      const notice = player.decision?.notice_date;
+      const zeroAfter = date && notice && date > notice && leg.date_relation === "after"
+        && player.availability_multiplier === 0 && week.adjusted_xp === 0;
       return <div key={leg.fixture} className="border-l-2 pl-2">
         <p>{f.opponent_short_name} ({f.was_home == null ? "–" : f.was_home ? tx("H", "เหย้า") : tx("A", "เยือน")}) · {date ?? tx("Date unknown", "ไม่ทราบวัน")}</p>
-        {zeroAfter ? <strong className="text-amber-800 dark:text-amber-300">{tx("Zero after notice date", "แต้มเป็นศูนย์หลังวันที่ระบุ")}</strong>
+        {zeroAfter ? <strong className="text-amber-800 dark:text-amber-300">{tx("Zero after notice date (×0)", "แต้มปรับแล้วเป็นศูนย์หลังวันที่ระบุ (×0)")}</strong>
           : <p className="text-muted-foreground">{relation[date && player.decision?.notice_date ? leg.date_relation : "unknown"]}</p>}
       </div>;
     })}

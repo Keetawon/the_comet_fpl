@@ -29,10 +29,11 @@ it("shows a weekly score once alongside both opponents, preserves blanks and exp
   const filtered = [1, 2].map(fixture => ({ ...player.fixtures[0], fixture, gw: 1, expected_points: 6.25 }));
   render(<PlayerStatTable fullscreenLabel="Players" formHeading="Form" view="overall" colorSource="opponent"
     gwFrom={1} gwTo={3} opponentIndexOf={() => 101} xpBasis="adjusted" showGwFromXp
-    rows={[{ player, filtered, totalXp: null, gwFromXp: 3.12, form: null,
+    rows={[{ player: { ...player, fixtures: filtered, availability_multiplier: .25, chance_of_playing: 25,
+      availability_status: "d" }, filtered, totalXp: null, gwFromXp: 3.125, form: null,
       decisionWeeks: [
-        { gw: 1, schedule: "scheduled", raw_xp: 12.5, if_available_xp: 12.5, adjusted_xp: 3.12,
-          legs: [], input_role: "next_round" },
+        { gw: 1, schedule: "scheduled", raw_xp: 12.5, if_available_xp: 12.5, adjusted_xp: 3.125,
+          legs: filtered.map(({ fixture }) => ({ fixture, date_relation: "unknown" })), input_role: "next_round" },
         { gw: 2, schedule: "blank", raw_xp: 0, if_available_xp: 0, adjusted_xp: 0,
           legs: [], input_role: "carried_forward" },
       ] }]} />);
@@ -43,7 +44,7 @@ it("shows a weekly score once alongside both opponents, preserves blanks and exp
     expect(chip.title).not.toContain("6.25");
     expect(chip.dataset.bucket).not.toBe("null");
   }
-  expect(within(chips[0].closest("td")!).getAllByText("3.12")).toHaveLength(1);
+  expect(within(chips[0].closest("td")!).getAllByText("3.13")).toHaveLength(1);
   expect(screen.getByText(/Blank.*0.00/)).toBeVisible();
   expect(screen.getByText("Missing")).toBeVisible();
 });

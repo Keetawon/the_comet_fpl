@@ -742,7 +742,7 @@ export function PlayersPage() {
     xpBasis === "raw"
       ? "Raw xP totals sum already-published player-fixture values or select an exact cumulative endpoint."
       : tx("Only complete ranges of stored weekly estimates are ranked.", "จัดอันดับเฉพาะช่วงที่มีค่าคาดการณ์ครบทุก GW"),
-    "Overlapping cumulative probability columns are intentionally kept out of this dense table; Player analytics exposes the exact published blank/haul endpoints.",
+    tx("The table omits overlapping cumulative probabilities.", "ตารางนี้ไม่แสดงความน่าจะเป็นสะสมที่มีช่วงเวลาทับซ้อนกัน"),
     "Current FPL availability is separate reporting context; forecast status facts and raw xP retain the selected vintage.",
     "Actual endpoints use exact ended season/GW keys from the forecast season and its immediate predecessor.",
     ...(selectedActualsIncludeProvisional

@@ -1687,12 +1687,13 @@ describe("PlayersPage", () => {
     expect(within(alpha).getByText("17.0")).toBeInTheDocument();
   });
 
-  it("selects the exact cumulative xP endpoint while leaving probability detail to Player analytics", async () => {
+  it("selects the exact cumulative xP endpoint without directing readers to retired analytics", async () => {
     const user = userEvent.setup();
     render(<PlayersPage />);
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Explain with AI" })).toBeInTheDocument();
     const alpha = () => screen.getByText("Alpha").closest("tr")!;
+    expect(screen.getByTestId("insight-summary-panel")).not.toHaveTextContent(/Player analytics/i);
     expect(within(alpha()).getByText("27.0")).toBeInTheDocument();
 
     await user.click(screen.getByRole("combobox", { name: "To gameweek" }));
