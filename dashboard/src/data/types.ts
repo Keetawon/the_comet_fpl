@@ -101,7 +101,41 @@ export interface FixtureScheduleOverlay {
   teams: ScheduleTeam[];
 }
 
+export type VenueTier = "weak" | "normal" | "strong";
+export type VenueMetric = "expected_goals" | "shots_inside_box" | "shots_outside_box"
+  | "touches_in_opposition_box" | "penalty_area_entries";
+export type VenueSample = { mean: number | null; measured: number };
+export interface VenueUnit {
+  games: number;
+  goals: number;
+  rank: number | null;
+  tier: VenueTier | null;
+  groups: Record<VenueTier | "unclassified", number>;
+  measures: Record<VenueMetric, VenueSample & {
+    paired: number;
+    references: number;
+    peer_gap: number | null;
+    by_tier: Record<VenueTier, VenueSample>;
+  }>;
+}
+
+export interface VenueProfile {
+  schema_version: 1;
+  competition: "EPL";
+  run_id: string;
+  season: string;
+  team_code: number;
+  as_of: string;
+  bootstrap_known_at: string;
+  source_sha256: string;
+  last_final_gw: number | null;
+  revised_kickoffs: number;
+  home: { attack: VenueUnit; defence: VenueUnit };
+  away: { attack: VenueUnit; defence: VenueUnit };
+}
+
 export interface TeamRecord {
+  matchup?: VenueProfile;
   run_id: string;
   as_of: string;
   season: string;
