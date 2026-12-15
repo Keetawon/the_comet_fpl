@@ -1565,6 +1565,7 @@ def predict_prospective_points(
     repo: Path | None = None,
     football_environment_primary: str | None = None,
     sdp_refresh_failure: str | None = None,
+    include_v3_score_evidence: bool = False,
 ) -> ProspectivePointsResult:
     """Compose prospective full-points xP for ``season`` GW ``gw_from``..``gw_to`` at ``as_of``."""
     if player_components not in {"incumbent", "trained", "v3"}:
@@ -1601,6 +1602,11 @@ def predict_prospective_points(
         and (football_environment_primary or environment_config.football_environment_primary)
         == "sdp_v2"
     )
+
+    if include_v3_score_evidence and (player_components != "v3" or not use_sdp):
+        raise ValueError(
+            "V3 score evidence requires primary V3 with sdp_v2 and v3 player components"
+        )
 
     # 0. Freshness gate: refuse to emit if the current season's most-recent-completed gameweek is
     #    not captured. Season start is a legitimate cold start and passes.
@@ -2385,6 +2391,7 @@ def predict_prospective_points(
             team_map=team_map,
             roster_players=v3_roster_dicts,
             use_sdp_football_v3=use_sdp,
+            include_v3_score_evidence=include_v3_score_evidence,
             incumbent_team_scored=team_scored,
             base_seed=base_seed,
             draws=max(draws, 1400),
@@ -3164,6 +3171,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--draws", type=int, default=DEFAULT_DRAWS)
     parser.add_argument("--top", type=int, default=20)
     parser.add_argument("--football-environment", choices=("sdp_v2", "disabled"), default=None)
+    parser.add_argument(
+        "--include-v3-score-evidence",
+        action="store_true",
+        help="preserve exact joint scores in primary V3 fixture diagnostics",
+    )
     parser.add_argument("--sdp-refresh-failure", default=None)
     parser.add_argument("--refresh-report", type=Path, default=None)
     parser.add_argument(
@@ -3173,6 +3185,18 @@ def main(argv: list[str] | None = None) -> int:
         help="atomically write the versioned JSONL artifact to this path",
     )
     args = parser.parse_args(argv)
+    if args.include_v3_score_evidence and (
+        args.player_components not in (None, "v3")
+        or args.football_environment == "disabled"
+        or args.attacking != "v3"
+        or args.assists != "coupled"
+    ):
+        parser.error(
+            "--include-v3-score-evidence requires primary V3 with sdp_v2 and coupled assists"
+        )
+
+    if args.include_v3_score_evidence and args.output is None:
+        parser.error("--include-v3-score-evidence requires --output to save fixture diagnostics")
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     as_of = datetime.fromisoformat(args.as_of) if args.as_of else GW1_2026_27_DEADLINE
@@ -3207,10 +3231,15 @@ def main(argv: list[str] | None = None) -> int:
             repo=repo,
             football_environment_primary=args.football_environment,
             sdp_refresh_failure=args.sdp_refresh_failure,
+            include_v3_score_evidence=args.include_v3_score_evidence,
         )
     except FreshnessError as exc:
         logger.error(str(exc))
         return 1
+    except ValueError as exc:
+        if not args.include_v3_score_evidence:
+            raise
+        parser.error(str(exc))
     finally:
         con.close()
 

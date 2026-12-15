@@ -16,6 +16,7 @@ import duckdb
 import polars as pl
 from pydantic import BaseModel, ConfigDict, Field
 
+from fpl.artifacts.v3_score_evidence import ScoreEvidence
 from fpl.models.football_engine_v3 import (
     FootballEngineV3,
     HistoricalMatchSide,
@@ -690,12 +691,15 @@ def predict_horizon_v3(
     base_seed: int,
     draws: int,
     max_points: int,
+    include_v3_score_evidence: bool = False,
 ) -> tuple[
     dict[tuple[int, int], tuple[float, ...]],
     dict[tuple[int, int], PlayerPredictionV3],
     dict[int, dict[str, Any]],
 ]:
     """Predict all fixtures in ``schedule`` using V3 (or incumbent env + PlayerEngineV3)."""
+    if include_v3_score_evidence and not use_sdp_football_v3:
+        raise ValueError("V3 score evidence requires the primary V3 football engine")
     # Group roster players by team_code
     by_club_roster: dict[int, list[dict[str, Any]]] = defaultdict(list)
     for p in roster_players:
@@ -792,6 +796,11 @@ def predict_horizon_v3(
                 "pen_share_home": round(mp.pen_share_home, 5),
                 "pen_share_away": round(mp.pen_share_away, 5),
             }
+            if include_v3_score_evidence:
+                evidence = ScoreEvidence.from_prediction(
+                    mp, season=season, gw=gw, fixture=fix, home_code=h_code, away_code=a_code
+                )
+                v3_fixture_diagnostics[fix]["score_evidence"] = evidence.model_dump(mode="json")
         else:
             h_inc = incumbent_team_scored[(fix, h_code)]
             a_inc = incumbent_team_scored[(fix, a_code)]
