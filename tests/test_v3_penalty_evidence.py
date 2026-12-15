@@ -331,3 +331,23 @@ def test_live_history_conflict(con: duckdb.DuckDBPyConnection, conflict: str) ->
         assert decision.corrected_attempts is None
     con.execute("DELETE FROM mart_fact_player_fixture_live WHERE known_at>?", [AT])
     assert resolve(con, history) == earlier
+
+
+@pytest.mark.parametrize(("claimed", "own_goal"), [(99, False), (3, True)])
+def test_impossible_penalty_goals(
+    con: duckdb.DuckDBPyConnection, claimed: int, own_goal: bool
+) -> None:
+    history = case(con, extra={"attPenGoal": claimed}, events=False)
+    if own_goal:
+        # The away score stays at three, but one came from the home defender.
+        history = history.with_columns(
+            pl.Series("goals_scored", [1, 0, 1, 1]),
+            pl.Series("own_goals", [1, 1, 0, 0]),
+        )
+    result = resolve(con, history)
+    assert result[SEASON, 98, 1].baseline_goals == 0
+    away = result[KEY]
+    assert away.attempt_reason == "invalid_attempt_inputs"
+    assert away.baseline_goals is None
+    assert away.baseline_attempts is None
+    assert away.corrected_attempts is None

@@ -252,9 +252,10 @@ def _attempts(
     """Only an exact official partition can corroborate sparse miss categories."""
     goals = baseline = None
     try:
-        goals = _count(stats["attPenGoal"])
-        if goals > sum(r["goals_scored"] for r in rows if r["team_code"] == team):
+        claimed = _count(stats["attPenGoal"])
+        if claimed > sum(r["goals_scored"] for r in rows if r["team_code"] == team):
             raise ValueError("penalty goals")
+        goals = claimed
         reported = sum(_count(stats[k]) for k in ("attPenTarget", "attPenMiss") if k in stats)
         baseline = goals + reported
         missed = sum(_count(r["penalties_missed"]) for r in rows if r["team_code"] == team)
