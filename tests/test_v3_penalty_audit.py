@@ -167,3 +167,49 @@ def test_concurrent_change(
     monkeypatch.setattr(hashlib, "file_digest", changed)
     assert main(args) == 2
     assert not capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ("'2026-08-21 17:30:00+00'", "live_kickoff_mismatch"),
+        ("'2026-08-22'", "live_kickoff_mismatch"),
+        ("'2026-08-18'", "live_kickoff_mismatch"),
+        ("NULL", "live_kickoff_mismatch"),
+    ],
+)
+def test_archive_overlap(
+    tmp_path: Path, change: str, reason: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = source(
+        tmp_path,
+        f"""
+        INSERT INTO mart_fact_player_fixture BY NAME
+        SELECT * EXCLUDE (capture_id,known_at) FROM mart_fact_player_fixture_live;
+        ALTER TABLE mart_fact_player_fixture_live ALTER COLUMN kickoff_time DROP NOT NULL;
+        INSERT INTO mart_fact_player_fixture_live
+        SELECT * REPLACE ({change} AS kickoff_time, 'late' AS capture_id,
+                          '2026-08-21' AS known_at)
+        FROM mart_fact_player_fixture_live WHERE code={MCGINN};
+        """,
+    )
+    assert main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert not report["fixtures"]
+    assert report["excluded"][0]["reason"] == reason
+    assert report["summary"]["attempt_increments"] == 0
+
+
+def test_archive_only_player(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    args = source(
+        tmp_path,
+        """
+        INSERT INTO mart_fact_player_fixture BY NAME
+        SELECT * EXCLUDE (capture_id,known_at) FROM mart_fact_player_fixture_live;
+        DELETE FROM mart_fact_player_fixture_live WHERE code=9;
+        """,
+    )
+    assert main(args) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert not report["fixtures"]
+    assert report["excluded"][0]["reason"] == "live_player_mismatch"

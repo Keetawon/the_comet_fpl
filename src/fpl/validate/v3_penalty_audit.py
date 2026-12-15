@@ -100,12 +100,14 @@ def _exclude(f: Row, rows: list[Row], cutoff: datetime) -> str | None:
         return "future_or_unscheduled"
     if f["finished"] is not True:
         return "provisional" if f["finished_provisional"] else "not_final"
+    if f.get("invalid_live_kickoff"):
+        return "live_kickoff_mismatch"
     if f.get("missing_minutes"):
         return "incomplete_live_history"
     if not rows:
         return "missing_history"
-    if f.get("history_count") != len(rows):
-        return "incomplete_live_history"
+    if f.get("history_codes", []) != sorted(r["code"] for r in rows):
+        return "live_player_mismatch"
     if not all((f[k] or 0) > 0 for k in ("home_code", "away_code", "team_h", "team_a")):
         return "missing_club_identity"
     if f["home_code"] == f["away_code"] or {r["was_home"] for r in rows} != {True, False}:
@@ -142,16 +144,22 @@ def _report(con: duckdb.DuckDBPyConnection, season: str, cutoff: datetime) -> Ro
     versions = con.execute(
         """
         WITH latest AS (
-            SELECT fixture,known_at,capture_id,
-                   kickoff_time<? AND minutes IS NULL AS missing
+            SELECT fixture,code,known_at,capture_id,kickoff_time,
+                   kickoff_time<? AS eligible, minutes IS NULL AS missing
             FROM mart_fact_player_fixture_live WHERE season=? AND known_at<=?
             QUALIFY row_number() OVER (
                 PARTITION BY season,fixture,code ORDER BY known_at DESC,capture_id DESC
             )=1
         )
-        SELECT fixture,count(*) AS history_count,max(known_at) AS latest_history_known_at,
-               list(DISTINCT capture_id ORDER BY capture_id) AS history_captures,
-               count(*) FILTER (WHERE missing) AS missing_minutes
+        SELECT fixture,
+               min(kickoff_time) AS first_kickoff,max(kickoff_time) AS last_kickoff,
+               count(*) FILTER (WHERE kickoff_time IS NULL) AS missing_kickoffs,
+               count(*) FILTER (WHERE eligible) AS history_count,
+               list(code ORDER BY code) FILTER (WHERE eligible) AS history_codes,
+               max(known_at) FILTER (WHERE eligible) AS latest_history_known_at,
+               list(DISTINCT capture_id ORDER BY capture_id)
+                   FILTER (WHERE eligible) AS history_captures,
+               count(*) FILTER (WHERE eligible AND missing) AS missing_minutes
         FROM latest GROUP BY fixture
     """,
         [cutoff, season, cutoff],
@@ -162,6 +170,11 @@ def _report(con: duckdb.DuckDBPyConnection, season: str, cutoff: datetime) -> Ro
             and (kickoff := schedule[version["fixture"]]["kickoff_time"])
             and kickoff < cutoff
         ):
+            # An eligible archive row can outlive a moved live kickoff in the merged history.
+            first = version.pop("first_kickoff")
+            last = version.pop("last_kickoff")
+            if version.pop("missing_kickoffs") or first != kickoff or last != kickoff:
+                version["invalid_live_kickoff"] = True
             schedule[version["fixture"]].update(version)
     included = []
     excluded = []
@@ -171,6 +184,7 @@ def _report(con: duckdb.DuckDBPyConnection, season: str, cutoff: datetime) -> Ro
             excluded.append({"fixture": fixture, "reason": "missing_fixture_version"})
             continue
         reason = _exclude(f, by_fixture[fixture], cutoff)
+        f.pop("history_codes", None)
         if reason:
             excluded.append({**f, "reason": reason})
         else:
