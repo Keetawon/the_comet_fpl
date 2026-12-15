@@ -276,6 +276,16 @@ def _reconcile(rows: list[Data], opposite: list[Data]) -> None:
             or sum(m["references"] for m in metrics) != sum(n * (n - 1) for n in counts)
         ):
             raise ValueError("opposing measurement counts disagree")
+        # Both lists use the same club order. Each eligible opponent can occur once.
+        for i, metric in enumerate(metrics):
+            paired = metric["paired"]
+            if not paired:
+                continue
+            eligible = sorted(n - 1 for j, n in enumerate(counts) if j != i and n > 1)
+            if paired > len(eligible) or not (
+                sum(eligible[:paired]) <= metric["references"] <= sum(eligible[-paired:])
+            ):
+                raise ValueError("impossible same-opponent reference counts")
 
         def total(group: list[Data]) -> float:
             return fsum(m["measured"] * m["mean"] for m in group if m["measured"])

@@ -212,3 +212,19 @@ def test_away_attack_matches_home_defence_with_distinct_reference_games() -> Non
     assert defence["peer_gap"] == 2
     assert attack["peer_gap"] == 1
     validate_profiles(p)
+
+
+@pytest.mark.parametrize("additional", [False, True])
+def test_reject_redistributed_references(additional: bool) -> None:
+    sides = game(1, 1, 4, 1) + game(2, 2, 4, 1) + game(3, 3, 4, 1)
+    if additional:
+        # Club 1 cannot use its own two away observations as a smaller reference pool.
+        sides += game(4, 5, 1, 1) + game(5, 6, 1, 1)
+    profiles = venue_profiles(CLUBS, sides, {})
+    validate_profiles(profiles)
+    metrics = [profiles[c]["home"]["attack"]["measures"][XG] for c in CLUBS]
+    assert [m["references"] for m in metrics[:3]] == [2, 2, 2]
+    metrics[0]["references"] -= 1
+    metrics[4 if additional else 1]["references"] += 1
+    with pytest.raises(ValueError, match="reference counts"):
+        validate_profiles(profiles)
