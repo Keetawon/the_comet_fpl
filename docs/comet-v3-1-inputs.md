@@ -2,6 +2,8 @@
 
 15 December 2026 · Offline tools for existing forecasts and isolated development inputs
 
+**Later checkpoint on 15 December.** Recovery preserved the original records. The next scheduled refresh completed and its 17 public files were checked against the release hashes at 09:57 UTC. See [the player comparison](comet-v3-1-player-decisions.md) for the 09:17 UTC forecast. The examples and 06:00 UTC incident record below refer to the earlier checkpoint.
+
 **Keep total xG and non-penalty xG separate.** Estimate the player's non-penalty threat from npxG and model opportunities to take penalties separately. Adding them to a rate that already includes penalty xG would count some chances twice. A player who took no penalties has the same observed xG and npxG under this convention. At least 444 of the 466 players who appeared had no kick in the reviewed sample.
 
 Both audits run locally and print JSON. Each requires the primary V3 mode. An explicit player contract must agree with the V3 engine name, version 1 and any recorded engine configuration hash. Absent optional contract fields in older artifacts do not establish independent verification. They read the original artifact and its inputs. Neither fits a model, scores predictions, changes a stored projection, updates the optimizer or contacts a provider. The optional input corrections are available only through the Python adapter. The scheduled forecast and dashboard retain their existing behavior.

@@ -424,6 +424,16 @@ BI/static publication completed successfully on 2026-08-19, and that local gener
 the populated values. The final deadline vintage must still repeat rebuild/export/republish through
 P0; the refreshed development generation does not replace the deadline artifact.
 
+### Optional V3.1 player evidence
+
+Only a separate, validated copy built with [the player decisions command](comet-v3-1-player-decisions.md) gains a `decision` member. Either every player in the selected forecast has it or none do. The remaining forecasts and all existing fields are unchanged. Do not infer the presence of this extension from the dashboard schema number.
+
+- The enclosing player supplies `run_id`, `season`, `code`, `team_code`, `as_of`, original status, chance and multiplier. The extension requires `schema_version=1`, `player_model=comet_v3_full_engine` and `forecast_role=primary`. It records `next_gw`, `bootstrap_known_at` and `recorded_at`. Source capture, cutoff, registration, BI export and dashboard generation must be chronologically ordered. An independent `current_availability` report never replaces the original input.
+- `recent` is null when there is no finalized club window. Otherwise it contains `games` (1–5), `minutes_games`, `starts_games`, `minutes`, `sixty` and `starts`. Minutes and matches of at least 60 minutes share the measured minutes denominator. Starts require explicit start records. A zero denominator requires null totals. Teammates share the same club window and can have different measured counts. The window excludes other seasons, provisional matches, appearances for other clubs and kickoffs at or after the source capture.
+- `weeks` appears in gameweek order and covers the whole run. Each week carries `gw`, `schedule` (`scheduled`, `blank`, `missing`), `raw_xp`, `if_available_xp`, `adjusted_xp`, `input_role` (`next_round` or `carried_forward`) and `legs`. Check fixture membership against the original club schedule. A missing leg leaves the recorded audit values intact and invalidates comparisons through that week. A confirmed blank contributes zero. For zero availability the conditional field is null even when the raw field is zero. Only aggregate complete weeks, once per player-week.
+- A leg contains `fixture` and `date_relation` (`before`, `on`, `after`, `unknown`). `notice_kind` and `notice_date` are both JSON null unless the original source supports a dated injury, suspension or parent-club notice. Dates are ISO calendar dates. Compare them with the kickoff date in Europe/London. This is advisory evidence only. The new field carries no free-text news, manager details or private picks.
+- Use the stored weekly values on the Players page only when both venues are selected. Price ratios and goal-involvement probabilities retain their published definitions. The browser cannot divide an adjusted double among its legs, reconstruct distributions, apply another multiplier or infer forecast minutes from the recent window. A legacy package retains the raw table.
+
 ## player_actuals.json — one object per (season, code)
 
 This normalized file carries finalized observed history without repeating it once per forecast

@@ -4,6 +4,13 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**15 December 2026 · Comet V3.1 local player preview.** The [player decisions guide](docs/comet-v3-1-player-decisions.md)
+covers the opt-in builder and the active Players page. It makes original adjusted and
+if-available estimates comparable with measured recent minutes. The former Player Analytics
+route remains retired. The [staged requirements](docs/superpowers/specs/2026-12-15-comet-forecast-and-matchups-design.md)
+separate opponent context, prospective monitoring and any future availability experiment.
+The scheduled forecast, dashboard package, optimizer and frozen evaluations are unchanged.
+
 **Prospective live data-plumbing repairs + rostered-decay default switch (2026-11-21):** the
 two confirmed P0 data defects (absent prior seasons read as "benched all season"; the
 incumbent Stage A fit never seeing finalized current-season matches) are repaired, and the

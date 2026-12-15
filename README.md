@@ -5,6 +5,10 @@ probabilities and independent market comparisons. The [V3.1 input guide](docs/co
 explains how to verify penalty takers and attempts, read availability by fixture and compare
 home and away matchups. See also the [penalty attribution review](docs/comet-v3-1-penalties.md).
 
+[Comet V3.1 player decisions](docs/comet-v3-1-player-decisions.md) explains the optional local
+Players preview. Compare two players over the same one, three or five gameweeks and see
+how the original availability report affects rankings. The live forecast stays on V3.
+
 Start here for the active V2 workspace. Open
 [THE-COMET.code-workspace](THE-COMET.code-workspace) in your editor; it hides generated
 caches and local data without deleting them. On the owner machine the entry path is
