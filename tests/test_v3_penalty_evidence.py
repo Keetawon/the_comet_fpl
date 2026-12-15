@@ -245,3 +245,56 @@ def test_post_contradicts_no_official_misses(con: duckdb.DuckDBPyConnection) -> 
 def test_no_double_count_for_saved_post(con: duckdb.DuckDBPyConnection) -> None:
     history = case(con, extra={"attPenTarget": 1, "attPenPost": 1}, misses=1)
     assert resolve(con, history)[KEY].attempt_reason == "no_change"
+
+
+def test_witness_with_unknown_attempts(con: duckdb.DuckDBPyConnection) -> None:
+    decision = resolve(con, case(con, extra={"attPenTarget": None}))[KEY]
+    assert decision.verified_penalty_goals == {MCGINN: 1}
+    assert decision.baseline_goals == 1
+    assert decision.baseline_attempts is None
+    assert decision.corrected_attempts is None
+    assert decision.attempt_reason == "invalid_attempt_inputs"
+
+
+@pytest.mark.parametrize("staged", [True, 1.0])
+def test_staged_count_type(con: duckdb.DuckDBPyConnection, staged: bool | float) -> None:
+    history = case(con, extra={"attPenPost": 1}, misses=1)
+    con.execute(
+        "UPDATE stg_pl_sdp_team_match_stats SET stats_json=? WHERE side='away'",
+        [json.dumps({"goals": 3, "attPenGoal": staged, "attPenPost": 1})],
+    )
+    decision = resolve(con, history)[KEY]
+    if isinstance(staged, bool):
+        assert decision.taker_reason == "invalid_stats"
+        assert decision.verified_penalty_goals is None
+        assert decision.corrected_attempts is None
+    else:
+        assert decision.verified_penalty_goals == {MCGINN: 1}
+        assert decision.corrected_attempts == 2
+
+
+@pytest.mark.parametrize("endpoint", ["match_stats", "match_events"])
+def test_receipt_predates_kickoff(con: duckdb.DuckDBPyConnection, endpoint: str) -> None:
+    history = case(con, extra={"attPenPost": 1}, misses=1)
+    early = history["kickoff_time"][0] - timedelta(microseconds=1)
+    con.execute("UPDATE raw_pl_sdp_payload SET fetched_at=? WHERE endpoint=?", [early, endpoint])
+    if endpoint == "match_stats":
+        con.execute("UPDATE stg_pl_sdp_team_match_stats SET known_at=?", [early])
+    decision = resolve(con, history)[KEY]
+    assert decision.verified_penalty_goals is None
+    assert decision.corrected_attempts == (2 if endpoint == "match_events" else None)
+
+
+def test_late_null_minutes(con: duckdb.DuckDBPyConnection) -> None:
+    history = case(con, extra={"attPenPost": 1}, misses=1)
+    sql = """INSERT INTO mart_fact_player_fixture_live
+            (season,gw,fixture,kickoff_time,code,position,team_id,opponent_team_id,was_home,
+             minutes,known_at,capture_id)
+        VALUES (?,10,98,?,9,'DEF',2,1,false,?,?,?)"""
+    for capture, at, minutes in (("a", BEFORE, None), ("b", AT, 90), ("c", LATER, None)):
+        con.execute(sql, [SEASON, history["kickoff_time"][0], minutes, at, capture])
+    assert resolve(con, history)[KEY].corrected_attempts == 2
+    late = resolve(con, history, LATER)[KEY]
+    assert late.taker_reason == late.attempt_reason == "incomplete_live_history"
+    assert late.corrected_attempts is None
+    assert late.verified_penalty_goals is None

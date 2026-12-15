@@ -51,6 +51,7 @@ class _Sources:
     match_id: int
     resolved_at: datetime
     corroborated: bool
+    incomplete: bool = False
     staged: list[Row] = field(default_factory=list)
     raw: dict[str, list[Row]] = field(default_factory=lambda: defaultdict(list))
 
@@ -61,11 +62,13 @@ class _Sources:
         r = rows[0]
         return Receipt(r["payload_id"], r["fetched_at"], r["sha256"])
 
-    def payload(self, endpoint: str) -> Any:
+    def payload(self, endpoint: str, kickoff: datetime) -> Any:
         rows = self.raw.get(endpoint, [])
         if len(rows) != 1:
             raise ValueError("missing" if not rows else "ambiguous")
         r = rows[0]
+        if r["fetched_at"] < kickoff:
+            raise ValueError("pre-kickoff receipt")
         if hashlib.sha256(r["body"].encode()).hexdigest() != r["sha256"]:
             raise ValueError("digest")
         return json.loads(r["body"], object_pairs_hook=_unique)
@@ -97,6 +100,22 @@ def _load(
     }
     if not sources:
         return sources
+    # load_player_history drops NULL minutes after selecting the latest live revision.
+    incomplete = con.execute(
+        """
+        WITH latest AS (
+            SELECT fixture,kickoff_time,minutes FROM mart_fact_player_fixture_live
+            WHERE season=? AND known_at<=? AND fixture IN (SELECT unnest(?))
+            QUALIFY row_number() OVER (
+                PARTITION BY season,fixture,code ORDER BY known_at DESC,capture_id DESC
+            )=1
+        )
+        SELECT DISTINCT fixture FROM latest WHERE kickoff_time<? AND minutes IS NULL
+    """,
+        [season, cutoff, list(sources), cutoff],
+    ).fetchall()
+    for (fixture,) in incomplete:
+        sources[fixture].incomplete = True
     matches = {s.match_id: s for s in sources.values()}
     staged = con.execute(
         """
@@ -153,7 +172,7 @@ def _clubs(rows: list[Row]) -> dict[str, int]:
 
 
 def _stats(source: _Sources, clubs: dict[str, int], rows: list[Row]) -> dict[str, Row]:
-    payload = source.payload("match_stats")
+    payload = source.payload("match_stats", rows[0]["kickoff_time"])
     receipt = source.receipt("match_stats")
     if not isinstance(payload, list) or len(payload) != 2 or receipt is None:
         raise ValueError("stats")
@@ -165,13 +184,19 @@ def _stats(source: _Sources, clubs: dict[str, int], rows: list[Row]) -> dict[str
         side = node["side"].lower()
         st = staged[side]
         stats = node["stats"]
+        staged_stats = json.loads(st["stats"], object_pairs_hook=_unique)
         if (
             side in result
             or st["payload_id"] != receipt.payload_id
             or st["known_at"] != receipt.fetched_at
             or uint(node["teamId"], "teamId") != clubs[side]
             or st["sdp_team_id"] != clubs[side]
-            or json.loads(st["stats"], object_pairs_hook=_unique) != stats
+            or staged_stats != stats
+            # Python treats booleans as 0/1. Neither is a measured count.
+            or any(
+                isinstance(staged_stats.get(k), bool)
+                for k in ("goals", "attPenGoal", "attPenMiss", "attPenTarget", "attPenPost")
+            )
         ):
             raise ValueError("stage mismatch")
         score = sum(
@@ -187,7 +212,7 @@ def _stats(source: _Sources, clubs: dict[str, int], rows: list[Row]) -> dict[str
 def _events(
     source: _Sources, clubs: dict[str, int], rows: list[Row], stats: dict[str, Row]
 ) -> dict[int, dict[int, int]]:
-    body = source.payload("match_events")
+    body = source.payload("match_events", rows[0]["kickoff_time"])
     regular: Counter[int] = Counter()
     own: Counter[int] = Counter()
     takers: dict[int, dict[int, int]] = {}
@@ -221,9 +246,11 @@ def _events(
     return takers
 
 
-def _attempts(stats: Row, rows: list[Row], team: int) -> tuple[int | None, int | None, str]:
+def _attempts(
+    stats: Row, rows: list[Row], team: int
+) -> tuple[int | None, int | None, int | None, str]:
     """Only an exact official partition can corroborate sparse miss categories."""
-    baseline = None
+    goals = baseline = None
     try:
         goals = _count(stats["attPenGoal"])
         if goals > sum(r["goals_scored"] for r in rows if r["team_code"] == team):
@@ -233,12 +260,12 @@ def _attempts(stats: Row, rows: list[Row], team: int) -> tuple[int | None, int |
         missed = sum(_count(r["penalties_missed"]) for r in rows if r["team_code"] == team)
         post = _count(stats["attPenPost"]) if "attPenPost" in stats else None
     except (KeyError, ValueError):
-        return baseline, None, "invalid_attempt_inputs"
+        return goals, baseline, None, "invalid_attempt_inputs"
     if reported == missed and (post is None or post <= missed):
-        return baseline, None, "no_change"
+        return goals, baseline, None, "no_change"
     if post and reported + post == missed:
-        return baseline, goals + missed, "verified_post"
-    return baseline, None, "unreconciled_misses"
+        return goals, baseline, goals + missed, "verified_post"
+    return goals, baseline, None, "unreconciled_misses"
 
 
 def _fixture(source: _Sources | None, rows: list[Row]) -> dict[int, PenaltyDecision]:
@@ -262,6 +289,8 @@ def _fixture(source: _Sources | None, rows: list[Row]) -> dict[int, PenaltyDecis
 
     if not source or not source.corroborated:
         return unresolved("missing_or_uncorroborated_crosswalk")
+    if source.incomplete:
+        return unresolved("incomplete_live_history")
     try:
         clubs = _clubs(rows)
     except ValueError:
@@ -279,8 +308,7 @@ def _fixture(source: _Sources | None, rows: list[Row]) -> dict[int, PenaltyDecis
 
     decisions = {}
     for side, team in clubs.items():
-        baseline, corrected, attempt_reason = _attempts(stats[side], rows, team)
-        goals = _count(stats[side]["attPenGoal"]) if baseline is not None else None
+        goals, baseline, corrected, attempt_reason = _attempts(stats[side], rows, team)
         decisions[team] = PenaltyDecision(
             provenance, reason, attempt_reason, takers.get(team), corrected, goals, baseline
         )
