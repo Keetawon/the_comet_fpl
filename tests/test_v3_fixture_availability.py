@@ -87,6 +87,70 @@ def sample(
     return artifact_bytes(replace(a, manifest=manifest, rows=rows)), bootstrap
 
 
+def with_player_contract(forecast: bytes, fault: str) -> bytes:
+    first, rest = forecast.split(b"\n", 1)
+    manifest = json.loads(first)
+    manifest["contracts"]["player_components"] = {
+        "name": "other_model" if fault == "name" else "comet_v3_full_engine",
+        "version": "2" if fault == "version" else "1",
+        "sha256": "a" * 64,
+    }
+    if fault != "legacy":
+        manifest["component_modes"]["football_environment.provenance"] = json.dumps(
+            {"football_engine_v3": {"config_sha256": ("b" if fault == "digest" else "a") * 64}}
+        )
+    return encode(manifest) + b"\n" + rest
+
+
+@pytest.mark.parametrize("fault", ["name", "version", "digest", "matching", "legacy"])
+def test_player_contract(tmp_path: Path, fault: str, capsys: pytest.CaptureFixture[str]) -> None:
+    f, _ = sample()
+    path = tmp_path / "forecast.jsonl"
+    path.write_bytes(with_player_contract(f, fault))
+    status = main(["--forecast", str(path)])
+    output = capsys.readouterr().out
+    if fault in {"matching", "legacy"}:
+        assert status == 0 and json.loads(output)["player_model"] == "comet_v3_full_engine"
+    else:
+        assert status == 2 and not output
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"distribution": [0, 1], "expected_points": 1, "availability_adjusted_expected_points": 1},
+        {"distribution": [1, 1e-12]},
+        {"distribution": [1 - 1e-12]},
+        {"expected_points": 1e-12},
+        {"availability_adjusted_expected_points": 1e-12},
+        {"expected_bonus": 0.25},
+    ],
+)
+def test_contradictory_blank(change: Data) -> None:
+    f, b = sample()
+    records = [json.loads(line) for line in f.splitlines()]
+    blank = next(
+        r for r in records if r["record_type"] == "forecast" and r["code"] == 22 and r["gw"] == 2
+    )
+    blank.update(change)
+    with pytest.raises(ValueError, match="blank"):
+        audit_availability(b"\n".join(map(encode, records)), b)
+
+
+def test_missing_all_player_legs_does_not_make_a_club_blank() -> None:
+    f, b = sample()
+    records = [json.loads(line) for line in f.splitlines()]
+    records[0]["player_fixture_row_count"] -= 1
+    records = [r for r in records if not (r["record_type"] == "player_fixture" and r["code"] == 22)]
+    for r in records:
+        if r["record_type"] == "forecast" and r["code"] == 22 and r["gw"] == 1:
+            r.update(fixture_ids=[], kickoff_times=[])
+    missing, blank = audit_availability(b"\n".join(map(encode, records)), b, code=22)["rows"]
+    assert missing["schedule"] == "missing" and missing["if_available_xp"] is None
+    assert missing["raw_xp"] == pytest.approx(0.8)
+    assert blank["schedule"] == "blank" and blank["if_available_xp"] == 0
+
+
 def version(**changes: object) -> Data:
     return {
         "code": 11,

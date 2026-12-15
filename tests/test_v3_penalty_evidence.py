@@ -285,8 +285,23 @@ def test_receipt_predates_kickoff(con: duckdb.DuckDBPyConnection, endpoint: str)
     assert decision.corrected_attempts == (2 if endpoint == "match_events" else None)
 
 
+def add_live_teammates(con: duckdb.DuckDBPyConnection, history: pl.DataFrame) -> None:
+    # The tests vary code 9's revisions. Every other player has a complete live row.
+    con.register("players", history)
+    con.execute(
+        """INSERT INTO mart_fact_player_fixture_live
+            (season,gw,fixture,kickoff_time,code,position,team_id,opponent_team_id,was_home,
+             minutes,goals_scored,own_goals,penalties_missed,known_at,capture_id)
+        SELECT season,10,fixture,kickoff_time,code,'MID',if(was_home,1,2),if(was_home,2,1),
+               was_home,90,goals_scored,own_goals,penalties_missed,?,'original'
+        FROM players WHERE code<>9""",
+        [BEFORE],
+    )
+
+
 def test_late_null_minutes(con: duckdb.DuckDBPyConnection) -> None:
     history = case(con, extra={"attPenPost": 1}, misses=1)
+    add_live_teammates(con, history)
     sql = """INSERT INTO mart_fact_player_fixture_live
             (season,gw,fixture,kickoff_time,code,position,team_id,opponent_team_id,was_home,
              minutes,known_at,capture_id)
@@ -306,6 +321,7 @@ def test_live_history_conflict(con: duckdb.DuckDBPyConnection, conflict: str) ->
     kickoff = history["kickoff_time"][0]
     if conflict == "null":
         con.execute("ALTER TABLE mart_fact_player_fixture_live ALTER kickoff_time DROP NOT NULL")
+    add_live_teammates(con, history)
     sql = """INSERT INTO mart_fact_player_fixture_live
             (season,gw,fixture,kickoff_time,code,position,team_id,opponent_team_id,was_home,
              minutes,known_at,capture_id)

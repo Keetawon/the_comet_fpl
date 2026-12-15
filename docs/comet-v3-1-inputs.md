@@ -4,7 +4,7 @@
 
 **Keep total xG and non-penalty xG separate.** Estimate the player's non-penalty threat from npxG and model opportunities to take penalties separately. Adding them to a rate that already includes penalty xG would count some chances twice. A player who took no penalties has the same observed xG and npxG under this convention. At least 444 of the 466 players who appeared had no kick in the reviewed sample.
 
-Both audits run locally and print JSON. They read the original artifact and its inputs. Neither fits a model, scores predictions, changes a stored projection, updates the optimizer or contacts a provider. The optional input corrections are available only through the Python adapter. The scheduled forecast and dashboard retain their existing behavior.
+Both audits run locally and print JSON. Each requires the primary V3 mode. An explicit player contract must agree with the V3 engine name, version 1 and any recorded engine configuration hash. Absent optional contract fields in older artifacts do not establish independent verification. They read the original artifact and its inputs. Neither fits a model, scores predictions, changes a stored projection, updates the optimizer or contacts a provider. The optional input corrections are available only through the Python adapter. The scheduled forecast and dashboard retain their existing behavior.
 
 **Freshness.** The December 15 refresh at 06:00 UTC failed while acquiring the database lock because of an unresolved write-ahead log. Treat the examples as a dated snapshot.
 
@@ -56,7 +56,7 @@ The optional keyword on [build_v3_runtime](../src/fpl/models/v3_production_adapt
 
 The [resolver](../src/fpl/storage/v3_penalty_evidence.py) operates only on the requested season and cutoff-known history from `load_player_history`. Supply an aware cutoff. Past kickoffs are strictly earlier. Crosswalk, raw captures and staged records must be known by the cutoff. Match statistics and events use the latest eligible successful versions. A malformed new record cannot revive an older success.
 
-A conflicting latest live kickoff, an unmatched live player or missing minutes blocks the affected fixture. The offline report requires a finalized fixture and an exact match to its live roster. The optional adapter uses the existing history scope, which can include provisional observations. Keep the two denominators separate.
+For a fixture with live history, every supplied player must have a matching live record and every live player must appear in the supplied history. A conflicting latest kickoff or missing minutes also blocks both corrections. The resolver still accepts complete, wholly archived history supplied under its separate caller contract. The offline report requires a finalized fixture and an exact match to its live roster. The optional adapter uses the existing history scope, which can include provisional observations. Keep the two denominators separate.
 
 A witnessed taker requires both club identities, regulation goal and own-goal totals, individual scorers and a measured penalty-goal total. The adapter also checks that the validated takers will reach the player engine. Each verified allocation replaces the whole side's estimate. Shootouts are excluded. Missing or contradictory evidence keeps the old estimate and records a reason.
 
@@ -75,7 +75,7 @@ Use the **original uncompressed bootstrap bytes**. Reformatting JSON changes the
 
 The manifest includes schedule capture IDs but lacks individual schedule capture times. The audit checks the saved legs against both team rows. A separate capture or ledger check is needed to establish their original knowledge time or that a run met its official deadline.
 
-Without the bootstrap, stored values remain visible but next-round applicability and suspension decisions are unverified. Use `--code` for a permanent player code. The output keeps one row per player-week, lists each leg, distinguishes blank and incomplete schedules and never splits a weekly xP value across a double.
+Without the bootstrap, stored values remain visible but next-round applicability and suspension decisions are unverified. Use `--code` for a permanent player code. The output keeps one row per player-week, lists each leg and never splits a weekly xP value across a double. A confirmed blank requires a point mass at zero, both stored means at zero and zero expected bonus. A missing player leg when the club has a fixture is incomplete coverage. Both original values remain visible and the conditional estimate stays null.
 
 | Saved value | Interpretation |
 | --- | --- |

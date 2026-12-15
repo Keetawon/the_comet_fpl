@@ -2,6 +2,8 @@
 
 import hashlib
 import json
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -11,7 +13,10 @@ import pytest
 from fpl.artifacts.prospective_points import artifact_bytes
 from fpl.jobs.audit_v3_penalties import main
 from fpl.storage.db import apply_schema
-from tests.test_fixture_grain_transport import _artifact, _manifest
+from fpl.storage.v3_penalty_evidence import resolve_v3_penalty_evidence
+from fpl.validate.prospective_player_history import load_player_history
+from tests.test_fixture_grain_transport import AS_OF, _artifact, _manifest
+from tests.test_v3_fixture_availability import with_player_contract
 from tests.test_v3_penalty_evidence import MCGINN, case
 
 
@@ -59,6 +64,40 @@ def source(
     return ["--forecast", str(forecast), "--database", str(db)]
 
 
+def test_live_penalty_audit_without_pytz(tmp_path: Path) -> None:
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """import sys
+sys.modules["pytz"] = None
+from fpl.jobs.audit_v3_penalties import main
+raise SystemExit(main(sys.argv[1:]))
+""",
+            *source(tmp_path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout)["summary"]["attempt_increments"] == 1
+
+
+@pytest.mark.parametrize("fault", ["name", "version", "digest", "matching", "legacy"])
+def test_player_contract(tmp_path: Path, fault: str, capsys: pytest.CaptureFixture[str]) -> None:
+    args = source(tmp_path)
+    path = Path(args[1])
+    path.write_bytes(with_player_contract(path.read_bytes(), fault))
+    status = main(args)
+    output = capsys.readouterr().out
+    if fault in {"matching", "legacy"}:
+        assert status == 0 and json.loads(output)["player_model"] == "comet_v3_full_engine"
+    else:
+        assert status == 2 and not output
+
+
 def test_retained(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     args = source(tmp_path)
     before = [Path(i).read_bytes() for i in args[1::2]]
@@ -88,25 +127,33 @@ def test_retained(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
 
 
 @pytest.mark.parametrize(
-    "change",
+    ("change", "reason"),
     [
-        "UPDATE mart_fact_player_fixture_live SET opponent_team_id=6",
-        "UPDATE mart_fact_player_fixture_live SET kickoff_time='2026-08-18'",
-        "DELETE FROM mart_fact_player_fixture_live WHERE was_home",
-        "DELETE FROM stg_live_team_version WHERE season='2026-27'",
-        "DELETE FROM stg_live_fixture_version",
-        "UPDATE stg_live_fixture_version SET team_h_score=NULL",
-        "UPDATE stg_live_fixture_version SET team_h_score=1",
-        "UPDATE stg_live_fixture_version SET gw=2",
-        "UPDATE mart_fact_player_fixture_live SET minutes=NULL WHERE code=9",
+        ("UPDATE mart_fact_player_fixture_live SET opponent_team_id=6", "history_mismatch"),
+        (
+            "UPDATE mart_fact_player_fixture_live SET kickoff_time='2026-08-18'",
+            "live_kickoff_mismatch",
+        ),
+        ("DELETE FROM mart_fact_player_fixture_live WHERE was_home", "invalid_sides"),
+        ("DELETE FROM stg_live_team_version WHERE season='2026-27'", "missing_club_identity"),
+        ("DELETE FROM stg_live_fixture_version", "missing_fixture_version"),
+        ("UPDATE stg_live_fixture_version SET team_h_score=NULL", "missing_or_conflicting_score"),
+        ("UPDATE stg_live_fixture_version SET team_h_score=1", "missing_or_conflicting_score"),
+        ("UPDATE stg_live_fixture_version SET gw=2", "history_mismatch"),
+        (
+            "UPDATE mart_fact_player_fixture_live SET minutes=NULL WHERE code=9",
+            "incomplete_live_history",
+        ),
     ],
 )
-def test_excluded(tmp_path: Path, change: str, capsys: pytest.CaptureFixture[str]) -> None:
+def test_excluded(
+    tmp_path: Path, change: str, reason: str, capsys: pytest.CaptureFixture[str]
+) -> None:
     assert main(source(tmp_path, change)) == 0
     report = json.loads(capsys.readouterr().out)
     assert not report["fixtures"]
     assert report["summary"]["audited_sides"] == 0
-    assert report["excluded"]
+    assert [f["reason"] for f in report["excluded"] if f["fixture"] == 98] == [reason]
 
 
 def test_unknown(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -200,15 +247,26 @@ def test_archive_overlap(
     assert report["summary"]["attempt_increments"] == 0
 
 
-def test_archive_only_player(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+@pytest.mark.parametrize("code", [9, MCGINN])
+def test_archive_only_player(tmp_path: Path, code: int, capsys: pytest.CaptureFixture[str]) -> None:
     args = source(
         tmp_path,
-        """
+        f"""
         INSERT INTO mart_fact_player_fixture BY NAME
         SELECT * EXCLUDE (capture_id,known_at) FROM mart_fact_player_fixture_live;
-        DELETE FROM mart_fact_player_fixture_live WHERE code=9;
+        DELETE FROM mart_fact_player_fixture_live WHERE code={code};
         """,
     )
+    with duckdb.connect(args[-1], read_only=True) as con:
+        history = load_player_history(con, AS_OF)
+        assert code in history["code"]
+        decisions = resolve_v3_penalty_evidence(
+            con, season="2026-27", as_of=AS_OF, player_history=history
+        )
+        away = decisions["2026-27", 98, 7]
+        assert away.verified_penalty_goals is None
+        assert away.corrected_attempts is None
+        assert away.taker_reason == away.attempt_reason == "incomplete_live_history"
     assert main(args) == 0
     report = json.loads(capsys.readouterr().out)
     assert not report["fixtures"]

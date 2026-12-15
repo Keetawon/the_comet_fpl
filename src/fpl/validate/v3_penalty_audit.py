@@ -13,7 +13,7 @@ import polars as pl
 
 from fpl.storage.v3_penalty_evidence import resolve_v3_penalty_evidence
 from fpl.validate.prospective_player_history import load_player_history
-from fpl.validate.v3_evidence_input import read_evidence_forecast
+from fpl.validate.v3_evidence_input import is_primary_v3, read_evidence_forecast
 
 type Row = dict[str, Any]
 
@@ -32,10 +32,7 @@ def _source_state(path: Path) -> tuple[int, ...]:
 def audit_penalties(forecast: bytes, database: Path) -> Row:
     manifest = read_evidence_forecast(forecast).manifest
     modes = manifest.component_modes
-    if (
-        modes.get("forecast_role") != "primary"
-        or modes.get("player_components.model") != "comet_v3_full_engine"
-    ):
+    if not is_primary_v3(manifest):
         raise AuditInputError("expected a primary V3 forecast")
     if manifest.live_inputs.bootstrap_known_at > manifest.as_of:
         raise AuditInputError("forecast bootstrap is later than the cutoff")

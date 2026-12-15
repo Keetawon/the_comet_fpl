@@ -113,8 +113,8 @@ def _load(
         )=1
     """,
         [cutoff, season, cutoff, list(sources)],
-    ).fetchall()
-    for fixture, code, kickoff, has_minutes in latest:
+    ).pl()
+    for fixture, code, kickoff, has_minutes in latest.iter_rows():
         sources[fixture].live.append((code, kickoff, has_minutes))
     matches = {s.match_id: s for s in sources.values()}
     staged = con.execute(
@@ -294,10 +294,14 @@ def _fixture(source: _Sources | None, rows: list[Row]) -> dict[int, PenaltyDecis
         clubs = _clubs(rows)
     except ValueError:
         return unresolved("invalid_history")
-    players = {row["code"] for row in rows}
-    if any(
-        kickoff != rows[0]["kickoff_time"] or code not in players or not has_minutes
-        for code, kickoff, has_minutes in source.live
+    # A wholly archived fixture is supported. Live evidence must cover every player
+    # before an overlapping archive row can contribute a goal or a miss.
+    if source.live and (
+        {code for code, _, _ in source.live} != {row["code"] for row in rows}
+        or any(
+            kickoff != rows[0]["kickoff_time"] or not has_minutes
+            for _, kickoff, has_minutes in source.live
+        )
     ):
         return unresolved("incomplete_live_history")
     try:

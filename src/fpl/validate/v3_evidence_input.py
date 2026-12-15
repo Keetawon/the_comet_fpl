@@ -59,6 +59,29 @@ def _check_embedded(value: object) -> None:
         raise ValueError("nonfinite embedded forecast number")
 
 
+def is_primary_v3(manifest: ForecastArtifactManifest) -> bool:
+    """Require primary V3 modes and corroborate any recorded player contract."""
+    modes = manifest.component_modes
+    if (
+        modes.get("forecast_role") != "primary"
+        or modes.get("player_components.model") != "comet_v3_full_engine"
+    ):
+        return False
+    contract = manifest.contracts.get("player_components")
+    if contract is None:
+        return True
+    if contract.name != modes["player_components.model"] or contract.version != "1":
+        return False
+    raw = modes.get("football_environment.provenance")
+    if raw is None:
+        return True
+    provenance = _parse(raw)
+    engine = provenance.get("football_engine_v3") if isinstance(provenance, dict) else None
+    if isinstance(engine, dict) and "config_sha256" in engine:
+        return bool(engine["config_sha256"] == contract.sha256)
+    return True
+
+
 def read_evidence_forecast(payload: bytes) -> ProspectivePointsArtifact:
     """Enforce strict JSON types, then delegate all cross-row checks to the artifact reader."""
     for index, line in enumerate(payload.decode("utf-8").splitlines()):

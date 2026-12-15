@@ -14,7 +14,12 @@ from fpl.artifacts.prospective_points import (
     ForecastArtifactRow,
     ProspectivePointsArtifact,
 )
-from fpl.validate.v3_evidence_input import read_evidence_forecast, unique_fields, utc_instant
+from fpl.validate.v3_evidence_input import (
+    is_primary_v3,
+    read_evidence_forecast,
+    unique_fields,
+    utc_instant,
+)
 
 type Data = dict[str, Any]
 Instant = Annotated[datetime, BeforeValidator(utc_instant)]
@@ -294,10 +299,7 @@ def audit_availability(
     m = a.manifest
     live = m.live_inputs
     modes = m.component_modes
-    if (
-        modes.get("forecast_role") != "primary"
-        or modes.get("player_components.model") != "comet_v3_full_engine"
-    ):
+    if not is_primary_v3(m):
         raise ValueError("requires a primary comet_v3_full_engine forecast")
     if not re.fullmatch(r"[1-9][0-9]{3}-[0-9]{2}", m.season):
         raise ValueError("invalid forecast season")
@@ -329,6 +331,19 @@ def audit_availability(
     affected = set()
     after = {"injury": 0, "suspension": 0, "parent_club": 0}
     for row in a.rows:
+        complete = set(row.fixture_ids) == expected[row.team_id, row.gw]
+        if (
+            complete
+            and not row.fixture_ids
+            and (
+                row.distribution[0] != 1
+                or any(row.distribution[1:])
+                or row.expected_points != 0
+                or row.availability_adjusted_expected_points != 0
+                or row.expected_bonus != 0
+            )
+        ):
+            raise ValueError("confirmed blank must have zero points and bonus")
         if code is not None and row.code != code:
             continue
         p = players.get(row.code)
@@ -343,7 +358,6 @@ def audit_availability(
             versions.get(row.code, []), row, calendar[row.team_id], p is not None
         )
         legs = []
-        complete = set(row.fixture_ids) == expected[row.team_id, row.gw]
         for fixture in row.fixture_ids:
             kickoff, opponent = calendar[row.team_id][fixture]
             day = kickoff.astimezone(_LONDON).date()
