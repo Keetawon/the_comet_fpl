@@ -4,7 +4,7 @@ import hashlib
 import json
 from collections import defaultdict
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -115,6 +115,7 @@ class DeadlineInputs:
     fixtures: dict[int, Fixture]
     players: dict[tuple[int, int], PlayerOutcome]  # code, fixture
     teams: dict[tuple[int, int], TeamOutcome]  # team_id, fixture
+    finalized_fixtures: dict[tuple[int, int], set[int]] = field(default_factory=dict)  # code, GW
 
 
 class _Round(BaseModel):
@@ -593,7 +594,11 @@ def _events(
 
 def _outcomes(
     export: _Export, current: _Snapshot, origins: tuple[Origin, ...], stamp: datetime
-) -> tuple[dict[tuple[int, int], PlayerOutcome], dict[tuple[int, int], TeamOutcome]]:
+) -> tuple[
+    dict[tuple[int, int], PlayerOutcome],
+    dict[tuple[int, int], TeamOutcome],
+    dict[tuple[int, int], set[int]],
+]:
     targets = {gw for o in origins for gw in range(o.gw, o.artifact.manifest.gw_to + 1)}
 
     def rows(name: str, identity: str) -> list[Data]:
@@ -624,11 +629,16 @@ def _outcomes(
         }
 
     players = {}
+    finalized: dict[tuple[int, int], set[int]] = defaultdict(set)
     actual = {(r["code"], r["fixture"]): r for r in rows("fact_player_fixture_actual", "code")}
     for r in rows("fact_finalized_player_fixture_outcome", "code"):
         key = r["code"], r["fixture"]
         if r["attached_at"] > stamp:
             raise ValueError("player outcome postdates export")
+        # The finalized ledger can cover fixtures with no player detail.
+        gw = current.fixtures[r["fixture"]].gw
+        if gw is not None:
+            finalized[r["code"], gw].add(r["fixture"])
         if key not in actual:
             continue
         points = r["points_under_rules_2026_27"]
@@ -643,7 +653,7 @@ def _outcomes(
         teams[r["team_id"], r["fixture"]] = TeamOutcome(
             **side(r, r["attached_at"]), goals_for=r["goals_for"], goals_against=r["goals_against"]
         )
-    return players, teams
+    return players, teams, dict(finalized)
 
 
 def load_deadline_inputs(
@@ -675,7 +685,7 @@ def load_deadline_inputs(
     origins, late = _choose(runs, artifacts, snapshots, anchor)
     _facts(export, artifacts)
     events = _events(export, current, clubs, clock)
-    players, outcomes = _outcomes(export, current, origins, stamp)
+    players, outcomes, finalized = _outcomes(export, current, origins, stamp)
     evidence = {
         "version": 1,
         "source": dashboard_manifest["source"],
@@ -707,4 +717,5 @@ def load_deadline_inputs(
         current.fixtures,
         players,
         outcomes,
+        finalized,
     )

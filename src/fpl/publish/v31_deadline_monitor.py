@@ -441,6 +441,7 @@ def _lead(x: DeadlineInputs, o: Origin, gw: int) -> tuple[Data, dict[int, _Score
             row.team_id in changed_clubs
             or set(ids) != original[row.team_id]
             or observed[row.code].difference(ids)
+            or x.finalized_fixtures.get((row.code, gw), set()).difference(ids)
             or changed.intersection(ids)
             or row.team_code != x.clubs.get(row.team_id)
         ):

@@ -97,6 +97,35 @@ it.each(["players", "teams"])("shows only published %s scores and clears them on
   expect(panel).not.toHaveTextContent(view === "players" ? "-1.230" : "0.327");
 });
 
+it("shows distinct position rankings for complete three and five week horizons", async () => {
+  const data = report(true);
+  const [origin] = data.origins;
+  data.origins = [origin];
+  data.primary_count = origin.eligible_count + data.excluded_late;
+  data.anchor_run_id = origin.run_id;
+  origin.deadline = origin.created_at;
+  data.bootstrap_known_at = data.as_of = origin.created_at;
+  origin.as_of = data.as_of;
+  data.last_checked_gw = 16;
+  const first = origin.leads[0];
+  origin.leads = [1, 2, 3, 4, 5].map(lead => ({
+    ...first, lead, target_gw: origin.gw + lead - 1,
+    players: { ...first.players, missing: 0, scored: 2 },
+    teams: { ...first.teams, missing: 0, scored: 2 },
+  }));
+  origin.horizons = ([3, 5] as const).map(weeks => ({
+    weeks, eligible: 2, scored: 2, missing: 0, errors: first.errors,
+    positions: origin.horizons[0].positions.map(p => p.position === "MID"
+      ? { ...p, scored: 2, spearman: weeks === 3 ? 1 : -1 } : p),
+  }));
+  mount("players", data);
+  fireEvent.click(await screen.findByText("Inspect deadlines"));
+  for (const [weeks, rank] of [[3, "+1.000"], [5, "-1.000"]]) {
+    const section = screen.getByText(`Cumulative points from GW12 · ${weeks} GW`).parentElement;
+    expect(section).toHaveTextContent(`MID 2 / 2 · ${rank}`);
+  }
+});
+
 it("labels preview and official checks in Thai", async () => {
   setLanguage("th", false);
   mount("players", report());
@@ -121,6 +150,7 @@ it.each(["coverage", "errors", "status", "shape", "extra"])("suppresses invalid 
 function anchorFields(data: DeadlineReport) {
   const origin = data.origins[1];
   return { run_id: origin.run_id, as_of: origin.as_of, created_at: origin.created_at, season: data.season,
+    component_modes: { forecast_role: "primary", "player_components.model": data.player_model },
     gw_from: origin.gw, gw_to: origin.leads[2].target_gw };
 }
 

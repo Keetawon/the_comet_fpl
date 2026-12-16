@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from fpl.artifacts.prospective_points import ForecastTeamFixtureRow
 from fpl.publish.v31_deadline_inputs import DeadlineInputs, load_deadline_inputs
 from fpl.publish.v31_deadline_monitor import deadline_monitor, validate_monitor
 from tests.test_v31_deadline_inputs import sources
@@ -37,7 +38,8 @@ def data(sample: tuple[DeadlineInputs, Data]) -> DeadlineInputs:
 
 
 def first_lead(data: DeadlineInputs) -> Data:
-    return deadline_monitor(data)["origins"][0]["leads"][0]
+    lead: Data = deadline_monitor(data)["origins"][0]["leads"][0]
+    return lead
 
 
 def test_partial_double_never_scores(
@@ -173,7 +175,8 @@ def horizon_data(data: DeadlineInputs) -> DeadlineInputs:
     # One new fixture per week, predeclared tie at the top. Code 44 has no availability.
     origin, preview = data.origins
     a = origin.artifact
-    rows, legs, sides = [], [], []
+    rows, legs = [], []
+    sides: list[ForecastTeamFixtureRow] = []
     players, fixtures, events = {}, {}, {}
     for gw in range(1, 6):
         deadline = origin.deadline + timedelta(hours=12 * (gw - 1))
@@ -361,7 +364,14 @@ def test_cannot_drop_a_fully_scored_horizon_player(data: DeadlineInputs) -> None
         validate_monitor(report, manifest)
 
 
-def test_extra_finalized_leg_withholds_selected_player(data: DeadlineInputs) -> None:
+@pytest.mark.parametrize("ledger_only", [True, False])
+def test_extra_finalized_leg_withholds_selected_player(
+    data: DeadlineInputs, tmp_path: Path, ledger_only: bool
+) -> None:
+    if ledger_only:
+        data = load_deadline_inputs(**sources(tmp_path, fault="ledger_only"))
+        assert (11, 9) not in data.players
+        assert data.finalized_fixtures[11, 1] == {1, 9}
     x = horizon_data(data)
     first, preview = x.origins
     a = first.artifact
@@ -372,7 +382,7 @@ def test_extra_finalized_leg_withholds_selected_player(data: DeadlineInputs) -> 
             update={
                 "fixture": 9,
                 "team_id": s.team_id + 2,
-                "team_code": s.team_code + 2,
+                "team_code": x.clubs[s.team_id] + 2,
                 "opponent_team_id": s.opponent_team_id + 2,
             }
         )
@@ -385,9 +395,10 @@ def test_extra_finalized_leg_withholds_selected_player(data: DeadlineInputs) -> 
         fixtures={**x.fixtures, 9: game},
         origins=(replace(first, artifact=artifact), preview),
     )
-    assert deadline_monitor(x)["origins"][0]["captain"]["code"] == 11
+    if not ledger_only:
+        assert deadline_monitor(x)["origins"][0]["captain"]["code"] == 11
     extra = replace(x.players[11, 1], team_id=7, team_code=107, opponent_team_id=8, points=10)
-    changed = replace(x, players={**x.players, (11, 9): extra})
+    changed = x if ledger_only else replace(x, players={**x.players, (11, 9): extra})
     origin = deadline_monitor(changed)["origins"][0]
     lead = origin["leads"][0]
     assert lead["players"]["changed"] == 1 and lead["players"]["scored"] == 3

@@ -1555,6 +1555,7 @@ function validateTeamRun(value: unknown, index: number): TeamForecastAccuracyRun
 
 function forecastAccuracyEnvelope(
   payload: unknown,
+  manifest: DashboardManifest | null,
   filename: string,
   schema: string,
 ): JsonObject {
@@ -1570,7 +1571,7 @@ function forecastAccuracyEnvelope(
   if (typeof envelope.has_outcomes !== "boolean" || !Array.isArray(envelope.runs)) {
     throw new Error(`invalid ${filename}: has_outcomes must be boolean and runs must be an array`);
   }
-  if (validDeadlineReport(deadline_monitor, envelope.runs)) envelope.deadline_monitor = deadline_monitor;
+  if (validDeadlineReport(deadline_monitor, envelope.runs, manifest)) envelope.deadline_monitor = deadline_monitor;
   return envelope;
 }
 
@@ -1582,6 +1583,7 @@ export async function loadPlayerForecastVsActual(): Promise<PlayerForecastVsActu
   ]);
   const envelope = forecastAccuracyEnvelope(
     payload,
+    manifest,
     filename,
     "fpl.dashboard-player-forecast-vs-actual",
   );
@@ -1600,6 +1602,7 @@ export async function loadTeamForecastVsActual(): Promise<TeamForecastVsActualDa
   ]);
   const envelope = forecastAccuracyEnvelope(
     payload,
+    manifest,
     filename,
     "fpl.dashboard-team-forecast-vs-actual",
   );

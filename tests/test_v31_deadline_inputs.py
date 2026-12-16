@@ -31,7 +31,11 @@ def sources(tmp_path: Path, *, fault: str = "", closed: bool = True) -> Data:
     db = tmp_path / "checkpoint.db"
     a = _artifact()
     teams = [{"id": i, "code": i + 100, "name": str(i), "short_name": str(i)} for i in (5, 6)]
-    games = [
+    if fault == "ledger_only":
+        teams.extend(
+            {"id": i, "code": i + 100, "name": str(i), "short_name": str(i)} for i in (7, 8)
+        )
+    games: list[Data] = [
         {
             "id": s.fixture,
             "event": 1,
@@ -51,6 +55,8 @@ def sources(tmp_path: Path, *, fault: str = "", closed: bool = True) -> Data:
         apply_schema(con)
         for gw, stamp in enumerate(stamps, 1):
             if gw == 2:
+                if fault == "ledger_only":
+                    games.append(dict(games[0], id=9, team_h=7, team_a=8))
                 for g in games:
                     g.update(finished=True, team_h_score=2, team_a_score=1)
             events = [
@@ -105,7 +111,9 @@ def sources(tmp_path: Path, *, fault: str = "", closed: bool = True) -> Data:
     bi = _build_source_export(tmp_path)
     runs: list[Data] = []
     files = []
-    weeks, legs, sides = [], [], []
+    weeks: list[Data] = []
+    legs: list[Data] = []
+    sides: list[Data] = []
     for i, gw in enumerate([1, 1, 2] if closed else [1, 1]):
         modes = {"forecast_role": "primary", "player_components.model": "comet_v3_full_engine"}
         r = (
@@ -210,7 +218,7 @@ def sources(tmp_path: Path, *, fault: str = "", closed: bool = True) -> Data:
     _rewrite_table(
         bi,
         "dim_team_season",
-        [{"season": SEASON, "team_id": i, "team_code": i + 100} for i in (5, 6)],
+        [{"season": SEASON, "team_id": t["id"], "team_code": t["code"]} for t in teams],
     )
     _rewrite_table(
         bi,
@@ -221,10 +229,10 @@ def sources(tmp_path: Path, *, fault: str = "", closed: bool = True) -> Data:
                 "fixture": g["id"],
                 "gw": 1,
                 "kickoff_time": datetime.fromisoformat(g["kickoff_time"]),
-                "home_team_id": 5,
-                "away_team_id": 6,
-                "home_team_code": 105,
-                "away_team_code": 106,
+                "home_team_id": g["team_h"],
+                "away_team_id": g["team_a"],
+                "home_team_code": g["team_h"] + 100,
+                "away_team_code": g["team_a"] + 100,
                 "finished": closed,
             }
             for g in games
@@ -237,7 +245,7 @@ def sources(tmp_path: Path, *, fault: str = "", closed: bool = True) -> Data:
             {
                 "season": SEASON,
                 "gw": 1,
-                "fixture_count": 2,
+                "fixture_count": len(games),
                 "deadline_time": AS_OF if fault == "deadline" else None,
                 "finished": closed and fault != "pending",
             }
@@ -258,7 +266,10 @@ def sources(tmp_path: Path, *, fault: str = "", closed: bool = True) -> Data:
         if closed
         else []
     )
-    _rewrite_table(bi, "fact_finalized_player_fixture_outcome", actual)
+    ledger = actual
+    if fault == "ledger_only":
+        ledger = [*actual, dict(actual[0], fixture=9)]
+    _rewrite_table(bi, "fact_finalized_player_fixture_outcome", ledger)
     _rewrite_table(
         bi,
         "fact_player_fixture_actual",

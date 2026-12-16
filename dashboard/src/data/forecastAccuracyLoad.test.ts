@@ -154,6 +154,50 @@ describe("schema-v9 forecast accuracy loaders", () => {
   });
 });
 
+it.each(["subset", "export", "generated", "anchor", "count", "shadow", "engine"])(
+  "checks deadline evidence against visible runs and manifest (%s)", async kind => {
+    const run_id = "a".repeat(64);
+    const player_model = "comet_v3_full_engine";
+    const run = { ...teamSample.runs[0], run_id, component_modes: {
+      forecast_role: kind === "shadow" ? "shadow_incumbent" : "primary",
+      "player_components.model": kind === "engine" ? "older" : player_model,
+    } };
+    const { season, as_of, created_at } = run;
+    const export_created_at = "2026-08-22T16:00:00Z";
+    const counts = { total: 2, blank: 0, changed: 0, pending: 2, missing: 0, scored: 0 };
+    const deadline_monitor = {
+      schema_version: 1, player_model, season, anchor_run_id: run_id, as_of, bootstrap_known_at: as_of,
+      export_created_at, source_sha256: "c".repeat(64), last_checked_gw: null,
+      primary_count: kind === "count" ? 1 : 3, excluded_shadow: 0, excluded_older: 0, excluded_late: 0,
+      appearance_calibration: null, minutes_60_calibration: null,
+      origins: [{
+        gw: 1, deadline: export_created_at, status: "preview", run_id, as_of, created_at,
+        eligible_count: kind === "count" ? 1 : 3,
+        leads: [1, 2].map(lead => ({
+          lead, target_gw: lead, status: "preview", players: counts, teams: counts,
+          engines: { v3: 2, unknown: 0, other: 0 },
+          errors: { raw_bias: null, adjusted_bias: null, raw_mae: null, adjusted_mae: null },
+          goal_crps: null, clean_sheet_brier: null,
+        })),
+        horizons: [], captain: { eligible: 0, code: null, adjusted_xp: null, points: null },
+      }],
+    };
+    const ids = kind === "anchor" ? ["b".repeat(64)] : kind === "count" ? [run_id, "b".repeat(64)] : [run_id];
+    const loaders = await loadWith({
+      "team_forecast_vs_actual.json": { ...teamSample, runs: [run], deadline_monitor },
+      "manifest.json": {
+        schema: "fpl.dashboard-read-models", json_schema_version: 9, content_sha256: "d".repeat(64),
+        source: { export_created_at: kind === "export" ? created_at : export_created_at },
+        generated_at: kind === "generated" ? created_at : export_created_at,
+        run_ids: ids, runs: ids.map(id => ({ run_id: id, as_of, season, gw_from: 1, gw_to: 2, horizon_gameweeks: 2 })),
+      },
+    });
+    const loaded = await loaders.loadTeamForecastVsActual();
+    expect(loaded.runs[0].run_id).toBe(run_id);
+    expect(loaded.deadline_monitor).toEqual(kind === "subset" ? deadline_monitor : undefined);
+  },
+);
+
 it("ignores a malformed deadline report while retaining strict envelope validation", async () => {
   const data = { ...playerSample, deadline_monitor: { private_note: "unexpected" } };
   const loaders = await loadWith({

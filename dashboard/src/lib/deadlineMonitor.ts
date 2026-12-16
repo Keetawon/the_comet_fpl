@@ -1,4 +1,4 @@
-import type { DeadlineCoverage, DeadlineErrors, DeadlineOrigin, DeadlineReport, ForecastAccuracyRunProvenance } from "@/data/types";
+import type { DashboardManifest, DeadlineCoverage, DeadlineErrors, DeadlineOrigin, DeadlineReport, ForecastAccuracyRunProvenance } from "@/data/types";
 
 const finite = (n: unknown): n is number => Number.isFinite(n);
 const count = (n: number) => Number.isSafeInteger(n) && n >= 0;
@@ -90,7 +90,11 @@ function validOrigin(o: DeadlineOrigin, r: DeadlineReport, statuses: Map<number,
 
 // Optional JSON must never take down the existing vintage view. The publisher
 // verifies the full source and manifest, which can exceed the visible run list.
-export function validDeadlineReport(input: unknown, runs?: ForecastAccuracyRunProvenance[]): input is DeadlineReport {
+export function validDeadlineReport(
+  input: unknown,
+  runs?: ForecastAccuracyRunProvenance[],
+  manifest?: DashboardManifest | null,
+): input is DeadlineReport {
   if (!input || typeof input !== "object" || Array.isArray(input)) return false;
   const r = input as DeadlineReport;
   try {
@@ -103,6 +107,22 @@ export function validDeadlineReport(input: unknown, runs?: ForecastAccuracyRunPr
       || ![r.primary_count, r.excluded_shadow, r.excluded_older, r.excluded_late].every(count)
       || !Array.isArray(r.origins) || !r.origins.length || r.origins.length > 38) return false;
     const anchor = r.origins.at(-1)!;
+    if (manifest) {
+      const visible = new Map(manifest.runs.map(run => [run.run_id, run]));
+      const exported = instant(r.export_created_at);
+      if (exported !== instant(manifest.source.export_created_at) || exported > instant(manifest.generated_at)
+        || visible.size > r.primary_count + r.excluded_older + r.excluded_shadow
+        || visible.size !== manifest.runs.length || !visible.has(r.anchor_run_id)
+        || !Array.isArray(manifest.run_ids) || manifest.run_ids.length !== visible.size
+        || [...visible.keys()].sort().some((id, i) => id !== manifest.run_ids[i])) return false;
+      for (const o of r.origins) {
+        const run = visible.get(o.run_id);
+        if (run && (run.season !== r.season || run.gw_from !== o.gw || run.gw_to !== o.leads.at(-1)?.target_gw
+          || run.horizon_gameweeks !== o.leads.length || instant(run.as_of) !== instant(o.as_of)
+          || ("created_at" in run && (typeof run.created_at !== "string"
+            || instant(run.created_at) !== instant(o.created_at))))) return false;
+      }
+    }
     if (runs) {
       const visible = new Map(runs.map(run => [run.run_id, run]));
       if (visible.size !== runs.length || !visible.has(r.anchor_run_id)) return false;
@@ -110,6 +130,8 @@ export function validDeadlineReport(input: unknown, runs?: ForecastAccuracyRunPr
         const run = visible.get(o.run_id);
         if (!run) continue;
         if (run.season !== r.season || run.gw_from !== o.gw || run.gw_to !== o.leads.at(-1)?.target_gw
+          || run.component_modes?.forecast_role !== "primary"
+          || run.component_modes["player_components.model"] !== r.player_model
           || !run.as_of || !run.created_at || instant(run.as_of) !== instant(o.as_of)
           || instant(run.created_at) !== instant(o.created_at)) return false;
       }
