@@ -832,12 +832,23 @@ def predict_horizon_v3(
     draws: int,
     max_points: int,
     include_v3_score_evidence: bool = False,
+    research_ratios: Mapping[int, tuple[float, float]] | None = None,
+    coherent_exposure: bool = False,
+    paired_trials: bool = False,
 ) -> tuple[
     dict[tuple[int, int], tuple[float, ...]],
     dict[tuple[int, int], PlayerPredictionV3],
     dict[int, dict[str, Any]],
 ]:
     """Predict all fixtures in ``schedule`` using V3 (or incumbent env + PlayerEngineV3)."""
+    if (
+        research_ratios is not None or coherent_exposure or paired_trials
+    ) and not use_sdp_football_v3:
+        raise ValueError("research comparisons require primary V3")
+    if research_ratios is not None and coherent_exposure:
+        raise ValueError("isolate the player exposure and pressure comparisons")
+    if research_ratios is not None and set(research_ratios) != set(schedule["fixture"]):
+        raise ValueError("research pressure coverage differs from schedule")
     if include_v3_score_evidence and not use_sdp_football_v3:
         raise ValueError("V3 score evidence requires the primary V3 football engine")
     # Group roster players by team_code
@@ -925,6 +936,7 @@ def predict_horizon_v3(
                 home_missing_def=hmd_0 * horizon_decay,
                 away_missing_att=ama_0 * horizon_decay,
                 away_missing_def=amd_0 * horizon_decay,
+                pressure_ratios=research_ratios[fix] if research_ratios is not None else None,
             )
             team_scored_out[(fix, h_code)] = mp.home_pmf
             team_scored_out[(fix, a_code)] = mp.away_pmf
@@ -1004,6 +1016,8 @@ def predict_horizon_v3(
             seed=seed_fix,
             draws=draws,
             max_points=max_points,
+            coherent_exposure=coherent_exposure,
+            paired_trials=paired_trials,
         )
         for code_p, pred_p in sim_preds.items():
             player_preds_out[(fix, code_p)] = pred_p

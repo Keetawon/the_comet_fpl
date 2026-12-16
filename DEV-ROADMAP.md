@@ -4,6 +4,11 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**16 December 2026 · Comet V3.1 matchup research.** The [offline experiment](docs/comet-v3-1-matchup-experiment.md)
+replays the first forecast week, measures venue and opponent profile effects and tests
+player exposure separately. Paired scoring requires complete final outcomes. GW1–15
+remains exploratory. The scheduled model, dashboard and optimizer are unchanged.
+
 **16 December 2026 · Comet V3.1 local deadline monitoring.** The [deadline guide](docs/comet-v3-1-monitoring.md)
 covers a separate report on both accuracy pages. It selects one on-time primary
 per opening week, separates open previews from locked decisions and counts complete

@@ -430,6 +430,7 @@ class FootballEngineV3:
         home_missing_def: float = 0.0,
         away_missing_att: float = 0.0,
         away_missing_def: float = 0.0,
+        pressure_ratios: tuple[float, float] | None = None,
     ) -> MatchPredictionV3:
         p = self.params
         h_att = self._att_np.get(home_code, self._prom_att_prior if home_promoted else 1.0)
@@ -448,6 +449,16 @@ class FootballEngineV3:
         )
         lam_pen_h = self._base_pen_rate_h * (max(0.3, h_box) ** p.pen_box_exponent)
         lam_pen_a = self._base_pen_rate_a * (max(0.3, a_box) ** p.pen_box_exponent)
+
+        # V3.1 research only. Do not multiply penalties or player scoring shares.
+        if pressure_ratios is not None:
+            h_ratio, a_ratio = pressure_ratios
+            if not all(math.isfinite(v) and v > 0 for v in pressure_ratios):
+                raise ValueError("invalid fixture pressure ratios")
+            lam_np_h *= h_ratio**p.box_sot_blend_weight
+            lam_np_a *= a_ratio**p.box_sot_blend_weight
+            h_box *= h_ratio
+            a_box *= a_ratio
 
         sit_h = math.exp(
             -p.missing_att_coef * home_missing_att + p.missing_def_coef * away_missing_def

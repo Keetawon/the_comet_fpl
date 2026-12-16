@@ -248,6 +248,11 @@ def _sample_gamma_int(rng: random.Random, mean: float, r: float) -> int:
 _DEFAULT_PL_V3_PARAMS = PlayerV3Hyperparameters()
 
 
+def _on_pitch(entered_after: int, minutes: int, goal_minute: int) -> bool:
+    """A change after minute t gives minute t to the starter and t+1 to the substitute."""
+    return entered_after < goal_minute <= entered_after + minutes
+
+
 class PlayerEngineV3:
     """Point-in-time FPL Player Points Engine with exact availability-conditioned PMF output."""
 
@@ -667,6 +672,8 @@ class PlayerEngineV3:
         seed: int,
         draws: int = 1600,
         max_points: int = 33,
+        coherent_exposure: bool = False,
+        paired_trials: bool = False,
     ) -> dict[int, PlayerPredictionV3]:
         """Jointly simulate all players across both clubs in a fixture.
 
@@ -676,6 +683,10 @@ class PlayerEngineV3:
         - Each player's returned `distribution` is conditional on being fit (`avail_ok == True`),
           so downstream `availability_multiplier * expected_points` equals exact unconditional xP
           with zero double-discounting.
+
+        The opt-in V3.1 shadow shares each goal minute across both clubs. It preserves
+        the independent minutes model, so replacements are not paired to outgoing players.
+        The default retains the original exposure draws and seeded results.
         """
         p = self.params
         rng = random.Random(seed)
@@ -787,6 +798,7 @@ class PlayerEngineV3:
             p_st: list[float],
             p_sb: list[float],
             mins_arr: list[int],
+            entered_after: list[int] | None,
         ) -> list[int]:
             active: list[int] = []
             m = len(club_states)
@@ -825,6 +837,8 @@ class PlayerEngineV3:
                     mins_arr[offset + loc_i] = max(
                         5, min(44, round(st.mean_mins_if_sub + gauss(0.0, 6.0)))
                     )
+                    if entered_after is not None:
+                        entered_after[offset + loc_i] = 90 - mins_arr[offset + loc_i]
                     active.append(offset + loc_i)
                 c_prev = c_next
             return active
@@ -837,21 +851,34 @@ class PlayerEngineV3:
             npg_arr: list[int],
             pg_arr: list[int],
             ast_arr: list[int],
-        ) -> None:
-            if g_scored <= 0 or not active_idx:
-                return
+            entered_after: list[int] | None,
+        ) -> list[int]:
+            goal_times: list[int] = []
+            if g_scored <= 0 or (not active_idx and entered_after is None):
+                return goal_times
             for _ in range(g_scored):
                 goal_min = int(rand() * 90.0) + 1
-                on_pitch = [
-                    idx
-                    for idx in active_idx
-                    if (
-                        (mins_arr[idx] >= 52 and goal_min <= mins_arr[idx])
-                        or (mins_arr[idx] < 52 and goal_min > (90 - mins_arr[idx]))
-                    )
-                ]
-                if not on_pitch:
-                    on_pitch = active_idx
+                if entered_after is not None:
+                    goal_times.append(goal_min)
+                    on_pitch = [
+                        idx
+                        for idx in active_idx
+                        if _on_pitch(entered_after[idx], mins_arr[idx], goal_min)
+                    ]
+                    if not on_pitch:
+                        # The opposition still conceded. Never credit an absent player.
+                        continue
+                else:
+                    on_pitch = [
+                        idx
+                        for idx in active_idx
+                        if (
+                            (mins_arr[idx] >= 52 and goal_min <= mins_arr[idx])
+                            or (mins_arr[idx] < 52 and goal_min > (90 - mins_arr[idx]))
+                        )
+                    ]
+                    if not on_pitch:
+                        on_pitch = active_idx
 
                 if rand() < pen_share:
                     ranked_pen = sorted(
@@ -898,8 +925,14 @@ class PlayerEngineV3:
                             if u_a <= ca:
                                 ast_arr[j] += 1
                                 break
+            return goal_times
 
+        # Research only. Each trial starts with an independent, reproducible seed.
+        # Changed goal/event counts can no longer perturb the next trial's lineup.
+        trial_seeds = random.Random(seed) if paired_trials else None
         for d_idx in range(draws):
+            if trial_seeds is not None:
+                rng.seed(trial_seeds.getrandbits(128))
             # 1. Sample availability flags for doubtful players
             if h_has_doubtful:
                 h_flags = [
@@ -952,11 +985,17 @@ class PlayerEngineV3:
             pg = [0] * n_tot
             ast = [0] * n_tot
 
-            act_h = sample_club_minutes(0, h_states, h_pst, h_psb, mins)
-            act_a = sample_club_minutes(n_h, a_states, a_pst, a_psb, mins)
+            # Every starter enters at kickoff, including a keeper playing only 45.
+            entry = [0] * n_tot if coherent_exposure else None
+            act_h = sample_club_minutes(0, h_states, h_pst, h_psb, mins, entry)
+            act_a = sample_club_minutes(n_h, a_states, a_pst, a_psb, mins, entry)
 
-            allocate_team_goals(gh, match_pred.pen_share_home, act_h, mins, npg, pg, ast)
-            allocate_team_goals(ga, match_pred.pen_share_away, act_a, mins, npg, pg, ast)
+            home_times = allocate_team_goals(
+                gh, match_pred.pen_share_home, act_h, mins, npg, pg, ast, entry
+            )
+            away_times = allocate_team_goals(
+                ga, match_pred.pen_share_away, act_a, mins, npg, pg, ast, entry
+            )
 
             active_all = act_h + act_a
             bps_vals: list[int] = []
@@ -970,7 +1009,15 @@ class PlayerEngineV3:
                 opp_goals = ga if is_home else gh
                 m90 = m / 90.0
 
-                if m >= 88 or opp_goals == 0:
+                if entry is not None:
+                    against = away_times if is_home else home_times
+                    gc_on = sum(_on_pitch(entry[idx], m, minute) for minute in against)
+                    if paired_trials and m < 88:
+                        # Keep cards/saves on the control stream when only the
+                        # concession rule changed. Never use these for exposure.
+                        for _ in range(opp_goals):
+                            rand()
+                elif m >= 88 or opp_goals == 0:
                     gc_on = opp_goals
                 else:
                     exp_gc = min(1.0, m90 * (1.25 if m < 45 else 0.98))

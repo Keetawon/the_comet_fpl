@@ -1,5 +1,9 @@
 # THE COMET FPL
 
+[Comet V3.1 matchup experiments](docs/comet-v3-1-matchup-experiment.md) compare the
+original forecast with venue, opponent style and player timing changes on a retained
+source copy. The local replay includes a second seed to show simulation noise.
+
 [Comet V3.1 forecast checks](docs/comet-v3-1.md) cover the offline copy audit, optional score
 probabilities and independent market comparisons. The [V3.1 input guide](docs/comet-v3-1-inputs.md)
 explains how to verify penalty takers and attempts, read availability by fixture and compare
