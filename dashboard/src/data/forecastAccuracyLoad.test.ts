@@ -153,3 +153,15 @@ describe("schema-v9 forecast accuracy loaders", () => {
     await expect(loadTeamForecastVsActual()).rejects.toThrow(/probability must fall|actual_clean_sheet/);
   });
 });
+
+it("ignores a malformed deadline report while retaining strict envelope validation", async () => {
+  const data = { ...playerSample, deadline_monitor: { private_note: "unexpected" } };
+  const loaders = await loadWith({
+    "player_forecast_vs_actual.json": data,
+    "team_forecast_vs_actual.json": { ...teamSample, deadline_monitor: null, extra: true },
+  });
+  const player = await loaders.loadPlayerForecastVsActual();
+  expect(player).not.toHaveProperty("deadline_monitor");
+  expect(player.runs[0].run_id).toBe(playerSample.runs[0].run_id);
+  await expect(loaders.loadTeamForecastVsActual()).rejects.toThrow(/expected exact keys/);
+});

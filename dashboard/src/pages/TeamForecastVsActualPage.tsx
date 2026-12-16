@@ -1,3 +1,4 @@
+import { DeadlineMonitor } from "@/components/DeadlineMonitor";
 import { isHostedStatic } from "@/lib/pageAccess";
 import { PublicationStatus } from "@/components/PublicationStatus";
 import { AccuracyObservationTable, AccuracyDelta } from "@/components/AccuracyObservationTable";
@@ -184,7 +185,7 @@ export function TeamForecastVsActualPage() {
 
   if (state.status === "loading") return <p role="status" className="p-6 text-muted-foreground">Loading team prediction accuracy…</p>;
   if (state.status === "error") return <div className="p-6"><h1 className="text-lg font-semibold">Team prediction vs actual</h1><p role="alert" className="mt-2 max-w-2xl text-sm text-destructive">{state.message}</p></div>;
-  if (!run) return <div className="p-6"><h1 className="text-lg font-semibold">Team prediction vs actual</h1><p className="mt-3 text-sm text-muted-foreground">No recorded team forecast runs are published yet.</p></div>;
+  if (!run) return <div className="p-6"><h1 className="text-lg font-semibold">Team prediction vs actual</h1><p className="mt-3 text-sm text-muted-foreground">No recorded team forecast runs are published yet.</p><DeadlineMonitor report={state.data.deadline_monitor} view="teams" /></div>;
 
   const coverage = run.coverage;
   const scopeLabel = gwFilter === "all" ? "all scored fixtures" : `GW${gwFilter}`;
@@ -271,6 +272,8 @@ export function TeamForecastVsActualPage() {
           </select></label>
         </div>
       </div>
+
+      <DeadlineMonitor report={state.data.deadline_monitor} view="teams" />
 
       <div className="flex flex-wrap gap-2 text-sm" aria-label="Monitoring vintage shortcuts">
         <button className="rounded-md border px-3 py-2" onClick={() => { setRunId(defaultAccuracyRun(runOptions)?.run_id ?? ""); setGwFilter("all"); }}>{tx("Latest scored forecast", "รอบล่าสุดที่มีผลตรวจแล้ว")}</button>

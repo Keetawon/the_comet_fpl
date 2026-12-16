@@ -40,6 +40,7 @@ import type {
 } from "./types";
 import { PLAYER_HORIZON_FIELDS } from "./types";
 import { resolveDataUrl } from "./publicData";
+import { validDeadlineReport } from "@/lib/deadlineMonitor";
 import { AVAILABILITY_LABEL } from "@/lib/availability";
 import { applyLivePlayers, applyLiveTeams, applyLiveSchedule, loadLiveFpl } from "./liveFpl";
 
@@ -1557,11 +1558,11 @@ function forecastAccuracyEnvelope(
   filename: string,
   schema: string,
 ): JsonObject {
-  const envelope = strictObject(
-    payload,
-    ["schema", "json_schema_version", "semantics", "has_outcomes", "runs"],
-    filename,
-  );
+  const keys = ["schema", "json_schema_version", "semantics", "has_outcomes", "runs"];
+  if (payload && typeof payload === "object" && Object.hasOwn(payload, "deadline_monitor")) {
+    keys.push("deadline_monitor");
+  }
+  const { deadline_monitor, ...envelope } = strictObject(payload, keys, filename);
   if (envelope.schema !== schema || envelope.json_schema_version !== FORECAST_ACCURACY_SCHEMA_VERSION) {
     throw new Error(`unsupported ${filename} schema: expected ${schema} version ${FORECAST_ACCURACY_SCHEMA_VERSION}; republish the dashboard read models`);
   }
@@ -1569,6 +1570,7 @@ function forecastAccuracyEnvelope(
   if (typeof envelope.has_outcomes !== "boolean" || !Array.isArray(envelope.runs)) {
     throw new Error(`invalid ${filename}: has_outcomes must be boolean and runs must be an array`);
   }
+  if (validDeadlineReport(deadline_monitor, envelope.runs)) envelope.deadline_monitor = deadline_monitor;
   return envelope;
 }
 

@@ -56,7 +56,9 @@
 
 ### Task 4: Show the decision evidence on both monitoring pages
 
-**Files** · dashboard/src/data/types.ts, dashboard/src/pages/PlayerForecastVsActualPage.tsx and tests, dashboard/src/pages/TeamForecastVsActualPage.tsx and tests, dashboard/src/components/DeadlineMonitor.tsx and tests, optional dashboard/src/lib/deadlineMonitor.ts and tests.
+**Files** · dashboard/src/data/load.ts, dashboard/src/data/forecastAccuracyLoad.test.ts, dashboard/src/data/types.ts, dashboard/src/pages/PlayerForecastVsActualPage.tsx and tests, dashboard/src/pages/TeamForecastVsActualPage.tsx and tests, dashboard/src/components/DeadlineMonitor.tsx and tests, optional dashboard/src/lib/deadlineMonitor.ts and tests.
+
+**16 December integration finding.** Both real accuracy pages rejected their enriched document at the exact-key loader. Extend the loader and its tests to accept the one optional deadline report. Preserve strict validation of the existing envelope, the old pages without this field and safe handling of invalid evidence.
 
 - [ ] Add failing Vitest cases for a legacy report, pending week with a later deadline still open, evidence for an origin outside the selected mobile subset, different selected legacy run, closed scored examples, changing lead/origin, bad support, no probability evidence and Thai rendering. Use `npm.cmd test -- DeadlineMonitor PlayerForecastVsActualPage TeamForecastVsActualPage --maxWorkers=2`.
 - [ ] Add an accessible compact independent V3 summary to both existing pages. Make its whole-report scope clear even when the older scored run is selected. Never tie it implicitly to a selected older run or filters. Show whether any opening decisions have final evidence and how many refreshes, closed origins and checked GWs support the answer. Use the confirmed reporting clock. Distinguish pre-deadline preview, deadline selection, pending official check, incomplete outcomes and scored. A 0-of-N covered sample has no numeric error.

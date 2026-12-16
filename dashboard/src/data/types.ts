@@ -645,6 +645,85 @@ export interface SummaryData {
 
 // ---- schema-v9 prediction monitoring: immutable forecasts joined to final outcomes ----
 
+export interface DeadlineErrors {
+  raw_bias: number | null;
+  adjusted_bias: number | null;
+  raw_mae: number | null;
+  adjusted_mae: number | null;
+}
+
+export interface DeadlineCoverage {
+  total: number;
+  blank: number;
+  changed: number;
+  pending: number;
+  missing: number;
+  scored: number;
+}
+
+export interface DeadlineLead {
+  lead: number;
+  target_gw: number;
+  status: "preview" | "pending" | "complete";
+  engines: { v3: number; other: number; unknown: number };
+  players: DeadlineCoverage;
+  teams: DeadlineCoverage;
+  errors: DeadlineErrors;
+  goal_crps: number | null;
+  clean_sheet_brier: number | null;
+}
+
+export interface DeadlineHorizon {
+  weeks: 3 | 5;
+  eligible: number;
+  scored: number;
+  missing: number;
+  errors: DeadlineErrors;
+  positions: {
+    position: "GK" | "DEF" | "MID" | "FWD";
+    eligible: number;
+    scored: number;
+    spearman: number | null;
+  }[];
+}
+
+export interface DeadlineOrigin {
+  gw: number;
+  deadline: string;
+  status: "locked" | "preview";
+  eligible_count: number;
+  run_id: string;
+  as_of: string;
+  created_at: string;
+  leads: DeadlineLead[];
+  horizons: DeadlineHorizon[];
+  captain: {
+    eligible: number;
+    code: number | null;
+    adjusted_xp: number | null;
+    points: number | null;
+  };
+}
+
+export interface DeadlineReport {
+  schema_version: 1;
+  season: "2026-27";
+  player_model: "comet_v3_full_engine";
+  anchor_run_id: string;
+  as_of: string;
+  bootstrap_known_at: string;
+  export_created_at: string;
+  source_sha256: string;
+  last_checked_gw: number | null;
+  primary_count: number;
+  excluded_shadow: number;
+  excluded_older: number;
+  excluded_late: number;
+  appearance_calibration: null;
+  minutes_60_calibration: null;
+  origins: DeadlineOrigin[];
+}
+
 export interface ForecastAccuracySemantics {
   [key: string]: unknown;
 }
@@ -751,6 +830,7 @@ export interface PlayerForecastAccuracyRun extends ForecastAccuracyRunProvenance
 export interface PlayerForecastVsActualData {
   schema: "fpl.dashboard-player-forecast-vs-actual";
   json_schema_version: 9;
+  deadline_monitor?: DeadlineReport;
   semantics: ForecastAccuracySemantics;
   has_outcomes: boolean;
   runs: PlayerForecastAccuracyRun[];
@@ -847,6 +927,7 @@ export interface TeamForecastAccuracyRun extends ForecastAccuracyRunProvenance, 
 export interface TeamForecastVsActualData {
   schema: "fpl.dashboard-team-forecast-vs-actual";
   json_schema_version: 9;
+  deadline_monitor?: DeadlineReport;
   semantics: ForecastAccuracySemantics;
   has_outcomes: boolean;
   runs: TeamForecastAccuracyRun[];
