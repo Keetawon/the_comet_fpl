@@ -50,7 +50,7 @@ const cache = new Map<string, Promise<unknown>>();
 const DASHBOARD_SCHEMA_VERSION = 9;
 const FORECAST_ACCURACY_SCHEMA_VERSION = 9;
 const HORIZON_VALUE_DECIMAL_PLACES = 6;
-const PROBABILITY_TOLERANCE = 10 ** -HORIZON_VALUE_DECIMAL_PLACES;
+const HORIZON_SCALE = 10 ** HORIZON_VALUE_DECIMAL_PLACES;
 const PLAN_KINDS = new Set<PlanKind>([
   "platform_default",
   "platform_diagnostic",
@@ -710,7 +710,17 @@ function hasExactKeys(value: object, expected: readonly string[]): boolean {
   return sameArray(keys, [...expected].sort());
 }
 
-/** Load only precomputed cumulative summaries; this boundary never accepts a PMF. */
+// Match the publisher's one-unit tolerance on the six-decimal wire format.
+// Subtracting 0.000001 in binary floating point can reject an exact one-unit step.
+function horizonUnits(value: number): number {
+  return Math.round(value * HORIZON_SCALE);
+}
+
+function exceedsHorizonBound(value: number, upper: number): boolean {
+  return horizonUnits(value) > horizonUnits(upper) + 1;
+}
+
+/** Load only precomputed cumulative summaries. This boundary never accepts a PMF. */
 export async function loadPlayerHorizons(): Promise<PlayerHorizonsData> {
   const payload = await fetchJson<unknown>("player_horizons.json");
   if (!payload || typeof payload !== "object") {
@@ -820,8 +830,8 @@ export async function loadPlayerHorizons(): Promise<PlayerHorizonsData> {
         horizon.gw_to <= previousGw ||
         (previousGw > 0 && horizon.gw_to !== previousGw + 1) ||
         horizon.xp < 0 ||
-        horizon.xp < previousXp - PROBABILITY_TOLERANCE ||
-        horizon.p_le_2 > previousLe2 + PROBABILITY_TOLERANCE
+        exceedsHorizonBound(previousXp, horizon.xp) ||
+        exceedsHorizonBound(horizon.p_le_2, previousLe2)
       ) {
         throw new Error(
           `invalid player_horizons.json: ${player.run_id}/${player.code} horizons are not ordered cumulative values`,
@@ -833,8 +843,7 @@ export async function loadPlayerHorizons(): Promise<PlayerHorizonsData> {
           !Number.isFinite(value) ||
           value < 0 ||
           value > 1 ||
-          (key !== "p_le_2" &&
-            value < (previousGe.get(key) ?? -Infinity) - PROBABILITY_TOLERANCE)
+          (key !== "p_le_2" && exceedsHorizonBound(previousGe.get(key) ?? -Infinity, value))
         ) {
           throw new Error(
             `invalid player_horizons.json: ${player.run_id}/${player.code} ${key} is not a cumulative probability`,
@@ -843,18 +852,16 @@ export async function loadPlayerHorizons(): Promise<PlayerHorizonsData> {
         if (key !== "p_le_2") previousGe.set(key, value);
       }
       if (
-        !(
-          horizon.p_ge_2 + PROBABILITY_TOLERANCE >= horizon.p_ge_4 &&
-          horizon.p_ge_4 + PROBABILITY_TOLERANCE >= horizon.p_ge_6 &&
-          horizon.p_ge_6 + PROBABILITY_TOLERANCE >= horizon.p_ge_10 &&
-          horizon.p_ge_10 + PROBABILITY_TOLERANCE >= horizon.p_ge_15
-        )
+        exceedsHorizonBound(horizon.p_ge_4, horizon.p_ge_2) ||
+        exceedsHorizonBound(horizon.p_ge_6, horizon.p_ge_4) ||
+        exceedsHorizonBound(horizon.p_ge_10, horizon.p_ge_6) ||
+        exceedsHorizonBound(horizon.p_ge_15, horizon.p_ge_10)
       ) {
         throw new Error(
           `invalid player_horizons.json: ${player.run_id}/${player.code} threshold tails are not ordered`,
         );
       }
-      if (horizon.p_le_2 + horizon.p_ge_2 < 1 - PROBABILITY_TOLERANCE) {
+      if (horizonUnits(horizon.p_le_2) + horizonUnits(horizon.p_ge_2) < HORIZON_SCALE - 1) {
         throw new Error(
           `invalid player_horizons.json: ${player.run_id}/${player.code} violates inclusive score-2 overlap`,
         );
