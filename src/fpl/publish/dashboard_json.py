@@ -4383,6 +4383,14 @@ def _validate_directory(
             raise DashboardJsonError("players.json has invalid decision evidence") from exc
     _validate_player_actual_generation(documents)
     _validate_team_actual_generation(documents)
+    monitoring = (PLAYER_FORECAST_VS_ACTUAL_FILENAME, TEAM_FORECAST_VS_ACTUAL_FILENAME)
+    if any("deadline_monitor" in documents[name] for name in monitoring):
+        from fpl.publish.v31_monitor_copy import validate_monitor_pair
+
+        try:
+            validate_monitor_pair(directory, manifest)
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+            raise DashboardJsonError("invalid deadline monitor pair") from exc
     if any(
         isinstance(team, dict) and "matchup" in team
         for team in documents[FIXTURE_MATRIX_FILENAME]["teams"]
