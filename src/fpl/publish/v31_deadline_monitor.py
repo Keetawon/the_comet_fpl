@@ -233,7 +233,8 @@ class _Monitor(_Public):
             or [o.gw for o in self.origins] != sorted({o.gw for o in self.origins})
         ):
             raise ValueError("invalid V3 deadline identity or counts")
-        statuses: dict[int, str] = {}
+        # The opening week of a preview is still pending in every older locked run.
+        statuses = {o.gw: "pending" for o in self.origins if o.status == "preview"}
         for o in self.origins:
             if utc_instant(o.created_at) > recorded or utc_instant(o.as_of) > cutoff:
                 raise ValueError("origin newer than anchor")
@@ -422,6 +423,11 @@ def _lead(x: DeadlineInputs, o: Origin, gw: int) -> tuple[Data, dict[int, _Score
             clean.append((side.probability_clean_sheet - int(result.goals_against == 0)) ** 2)
             teams["scored"] += 1
 
+    observed: dict[int, set[int]] = defaultdict(set)
+    for (code, fixture), outcome in x.players.items():
+        if outcome.gw == gw:
+            observed[code].add(fixture)
+
     players: Counter[str] = Counter()
     scores = {}
     by_team = {(s.team_id, f): s for f, pair in sides.items() for s in pair}
@@ -434,6 +440,7 @@ def _lead(x: DeadlineInputs, o: Origin, gw: int) -> tuple[Data, dict[int, _Score
         elif (
             row.team_id in changed_clubs
             or set(ids) != original[row.team_id]
+            or observed[row.code].difference(ids)
             or changed.intersection(ids)
             or row.team_code != x.clubs.get(row.team_id)
         ):

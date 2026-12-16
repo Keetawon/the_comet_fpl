@@ -359,3 +359,52 @@ def test_cannot_drop_a_fully_scored_horizon_player(data: DeadlineInputs) -> None
     horizon["positions"][2]["scored"] = 2
     with pytest.raises(ValueError, match="horizon"):
         validate_monitor(report, manifest)
+
+
+def test_extra_finalized_leg_withholds_selected_player(data: DeadlineInputs) -> None:
+    x = horizon_data(data)
+    first, preview = x.origins
+    a = first.artifact
+    # Another pair of clubs plays fixture 9 in both the original and current schedules.
+    game = replace(x.fixtures[1], home_team_id=7, away_team_id=8)
+    sides = tuple(
+        s.model_copy(
+            update={
+                "fixture": 9,
+                "team_id": s.team_id + 2,
+                "team_code": s.team_code + 2,
+                "opponent_team_id": s.opponent_team_id + 2,
+            }
+        )
+        for s in a.team_fixture_rows[:2]
+    )
+    artifact = replace(a, team_fixture_rows=(*a.team_fixture_rows, *sides))
+    x = replace(
+        x,
+        clubs={**x.clubs, 7: 107, 8: 108},
+        fixtures={**x.fixtures, 9: game},
+        origins=(replace(first, artifact=artifact), preview),
+    )
+    assert deadline_monitor(x)["origins"][0]["captain"]["code"] == 11
+    extra = replace(x.players[11, 1], team_id=7, team_code=107, opponent_team_id=8, points=10)
+    changed = replace(x, players={**x.players, (11, 9): extra})
+    origin = deadline_monitor(changed)["origins"][0]
+    lead = origin["leads"][0]
+    assert lead["players"]["changed"] == 1 and lead["players"]["scored"] == 3
+    assert lead["errors"]["raw_bias"] == pytest.approx(0)
+    assert origin["captain"] == {"eligible": 3, "code": None, "adjusted_xp": None, "points": None}
+    for horizon in origin["horizons"]:
+        assert horizon["eligible"] == 4 and horizon["scored"] == 3
+
+
+def test_complete_overlap_with_open_deadline_is_invalid(
+    data: DeadlineInputs,
+    sample: tuple[DeadlineInputs, Data],
+) -> None:
+    report = deadline_monitor(data)
+    locked, preview = report["origins"]
+    assert preview["status"] == "preview"
+    report["last_checked_gw"] = 2
+    locked["leads"].append(dict(locked["leads"][0], lead=2, target_gw=2))
+    with pytest.raises(ValueError, match="target finality"):
+        validate_monitor(report, sample[1])
