@@ -33,6 +33,7 @@ def seal(directory: Path, name: str, document: Data) -> None:
     payload = _canonical_json_bytes(document)
     (directory / name).write_bytes(payload)
     manifest["files"][name]["sha256"] = _sha256_bytes(payload)
+    manifest["files"][name]["row_count"] = dashboard._file_row_count(document, name)
     manifest["content_sha256"] = dashboard._manifest_content_sha256(manifest)
     path.write_bytes(_canonical_json_bytes(manifest))
 
@@ -178,3 +179,35 @@ def test_atomic_failure(
     assert "OSError" in err and str(out) not in err
     assert not out.exists() and not list(out.parent.glob(".v31-*"))
     dashboard.validate_dashboard_json(inputs["dashboard"])
+
+
+@pytest.mark.parametrize("fault", ["provenance", "status", "none"])
+def test_visible_earlier_registration(inputs: Data, fault: str) -> None:
+    root, bi = inputs["dashboard"], inputs["bi"]
+    table = dashboard._read_source_table(bi, read(bi / "manifest.json"), "dim_forecast_run")
+    earlier = max(
+        (
+            row
+            for row in table.iter_rows(named=True)
+            if row["gw_from"] == 1
+            and json.loads(row["component_modes"])["forecast_role"] == "primary"
+        ),
+        key=lambda row: row["created_at"],
+    )
+    registration = dashboard._run_base(earlier)
+    if fault == "provenance":
+        registration["component_modes"]["player_history.provenance_sha256"] = "b" * 64
+    elif fault == "status":
+        registration["status"] = "unexpected"
+    for name in PAIR:
+        doc = read(root / name)
+        doc["runs"].append(registration)
+        seal(root, name, doc)
+    dashboard.validate_dashboard_json(root)
+    if fault == "none":
+        build_monitor_copy(**inputs)
+        dashboard.validate_dashboard_json(inputs["output"])
+    else:
+        with pytest.raises(ValueError, match=fault):
+            build_monitor_copy(**inputs)
+        assert not inputs["output"].exists()

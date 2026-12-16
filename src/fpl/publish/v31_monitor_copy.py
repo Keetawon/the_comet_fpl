@@ -38,24 +38,30 @@ def validate_monitor_pair(directory: Path, manifest: Data) -> None:
     validate_monitor(second, manifest)
     if _canonical_json_bytes(first) != _canonical_json_bytes(second):
         raise ValueError("different deadline reports")
-    for origin in first["origins"]:
+    _visible_registrations(documents, first)
+
+
+def _visible_registrations(documents: dict[str, Data], report: Data) -> dict[str, Data]:
+    visible = {row["run_id"] for doc in documents.values() for row in doc["runs"]}
+    registrations = {}
+    for origin in report["origins"]:
         rid = origin["run_id"]
-        if rid != first["anchor_run_id"] and not any(
-            r["run_id"] == rid for doc in documents.values() for r in doc["runs"]
-        ):
+        if rid != report["anchor_run_id"] and rid not in visible:
             continue
         # Earlier accuracy registrations can survive mobile scoping without a planning row.
         row = _registration(
             documents,
             dict(
                 origin,
-                season=first["season"],
+                season=report["season"],
                 gw_from=origin["gw"],
                 gw_to=origin["leads"][-1]["target_gw"],
             ),
         )
         if utc_instant(row["created_at"]) != utc_instant(origin["created_at"]):
             raise ValueError("different deadline recording time")
+        registrations[rid] = row
+    return registrations
 
 
 def _attach(
@@ -72,15 +78,19 @@ def _attach(
     inputs = load_deadline_inputs(
         dashboard_manifest=manifest, bi=bi, forecast=forecast, database=database, history=history
     )
-    anchor = _one(manifest["runs"], inputs.anchor_run_id)
-    registration = _registration(docs, anchor)
-    original = inputs.origins[-1].artifact.manifest
-    _match(registration, status=original.status)
-    projected = dict(original.component_modes)
-    _public_metadata({"component_modes": projected}, set())
-    if registration["component_modes"] not in (original.component_modes, projected):
-        raise ValueError("different forecast modes or provenance")
+    _one(manifest["runs"], inputs.anchor_run_id)
     report = deadline_monitor(inputs)
+    registrations = _visible_registrations(docs, report)
+    for origin in inputs.origins:
+        if origin.run_id not in registrations:
+            continue
+        registration = registrations[origin.run_id]
+        original = origin.artifact.manifest
+        _match(registration, status=original.status)
+        projected = dict(original.component_modes)
+        _public_metadata({"component_modes": projected}, set())
+        if registration["component_modes"] not in (original.component_modes, projected):
+            raise ValueError("different forecast modes or provenance")
     for name, doc in docs.items():
         doc["deadline_monitor"] = report
         payload = _canonical_json_bytes(doc)
