@@ -3,7 +3,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from fpl.jobs.v31_matchup_shadow import _check_pmf, _player, _score, _simulate, _write, run_shadow
+from fpl.jobs.v31_matchup_shadow import _player, _score, _simulate, run_shadow
+from fpl.jobs.v31_replay import check_pmf, write_report
 from fpl.models.player_engine_v3 import PlayerPredictionV3
 from tests.test_v3_score_evidence import MATCH, _predict
 
@@ -67,10 +68,10 @@ def test_score_distinguishes_goals_from_winning_margin_and_reciprocal_cs():
 
 
 def test_baseline_drift_and_incomplete_support_are_fatal():
-    _check_pmf((0.6, 0.4), (0.6, 0.4))
+    check_pmf((0.6, 0.4), (0.6, 0.4))
     for wrong in ((0.6, 0.4, 0.0), (0.61, 0.39), (float("nan"), 0.4)):
         with pytest.raises(ValueError, match="replay"):
-            _check_pmf((0.6, 0.4), wrong)
+            check_pmf((0.6, 0.4), wrong)
 
 
 def test_reject_live_database_and_existing_output(tmp_path: Path):
@@ -79,15 +80,15 @@ def test_reject_live_database_and_existing_output(tmp_path: Path):
     with pytest.raises(ValueError, match="retained"):
         run_shadow(b"bad", live)
     path = tmp_path / "record.json"
-    _write(path, {"data": 1})
+    write_report(path, {"data": 1})
     original = path.read_bytes()
     with pytest.raises(FileExistsError):
-        _write(path, {"data": 2})
+        write_report(path, {"data": 2})
     assert path.read_bytes() == original
 
 
 def test_checkpoint_digest_and_pending_wal_block_replay(tmp_path, monkeypatch):
-    from fpl.jobs import v31_matchup_shadow as job
+    from fpl.jobs import v31_replay as job
 
     checkpoint = tmp_path / "forecast-source.duckdb"
     checkpoint.write_bytes(b"wrong retained source")

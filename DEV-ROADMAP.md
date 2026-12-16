@@ -4,6 +4,11 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**16 December 2026 · Comet V3.1 fixture availability.** The [offline experiment](docs/comet-v3-1-availability-experiment.md)
+replays all stored legs, measures starts and minutes and isolates conditional suspension
+scenarios. Eligibility authentication, uncertain injury returns, prospective validation and
+adoption remain separate. The production model and historical verdicts are unchanged.
+
 **16 December 2026 · Comet V3.1 matchup research.** The [offline experiment](docs/comet-v3-1-matchup-experiment.md)
 replays the first forecast week, measures venue and opponent profile effects and tests
 player exposure separately. Paired scoring requires complete final outcomes. GW1–15

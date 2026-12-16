@@ -120,6 +120,20 @@ class PreparedPlayerState:
 
 
 @dataclass(frozen=True, slots=True)
+class MinuteEvidence:
+    """Observed fixture totals across all draws, including absences and unused bench."""
+
+    draws: int
+    available_trials: int
+    starts: int
+    sub_appearances: int
+    sixty_plus: int
+    total_minutes: int
+    starter_minutes: int
+    sub_minutes: int
+
+
+@dataclass(frozen=True, slots=True)
 class PlayerPredictionV3:
     code: int
     web_name: str
@@ -674,6 +688,7 @@ class PlayerEngineV3:
         max_points: int = 33,
         coherent_exposure: bool = False,
         paired_trials: bool = False,
+        minute_evidence: dict[int, MinuteEvidence] | None = None,
     ) -> dict[int, PlayerPredictionV3]:
         """Jointly simulate all players across both clubs in a fixture.
 
@@ -687,6 +702,10 @@ class PlayerEngineV3:
         The opt-in V3.1 shadow shares each goal minute across both clubs. It preserves
         the independent minutes model, so replacements are not paired to outgoing players.
         The default retains the original exposure draws and seeded results.
+
+        Pass a fresh `minute_evidence` dictionary per fixture to observe every player's
+        simulated minutes, including zero available trials. These are raw counts before
+        conditioning on availability. No additional trials are drawn.
         """
         p = self.params
         rng = random.Random(seed)
@@ -791,6 +810,11 @@ class PlayerEngineV3:
         cnt_play_cond = [0] * n_tot
         cnt_ga0_cond = [0] * n_tot
         cnt_ga1_cond = [0] * n_tot
+        if minute_evidence is not None:
+            sub_appearances = [0] * n_tot
+            sub_minutes = [0] * n_tot
+            total_minutes = [0] * n_tot
+            sixty_plus = [0] * n_tot
 
         def sample_club_minutes(
             offset: int,
@@ -839,6 +863,9 @@ class PlayerEngineV3:
                     )
                     if entered_after is not None:
                         entered_after[offset + loc_i] = 90 - mins_arr[offset + loc_i]
+                    if minute_evidence is not None:
+                        sub_appearances[offset + loc_i] += 1
+                        sub_minutes[offset + loc_i] += mins_arr[offset + loc_i]
                     active.append(offset + loc_i)
                 c_prev = c_next
             return active
@@ -1103,6 +1130,9 @@ class PlayerEngineV3:
                     pmf_counts[idx][pts_fin] += 1
                     sum_bon_cond[idx] += bon_fin
                     cnt_play_cond[idx] += 1
+                    if minute_evidence is not None:
+                        total_minutes[idx] += mins[idx]
+                        sixty_plus[idx] += int(mins[idx] >= 60)
                     if ga_fin == 0:
                         cnt_ga0_cond[idx] += 1
                     elif ga_fin == 1:
@@ -1142,5 +1172,18 @@ class PlayerEngineV3:
                     ga_prob_zero=min(1.0, cnt_ga0_cond[idx] * inv),
                     ga_prob_one=min(1.0, cnt_ga1_cond[idx] * inv),
                     prob_appears_if_fit=min(1.0, cnt_play_cond[idx] * inv),
+                )
+        if minute_evidence is not None:
+            for idx, st in enumerate(all_states):
+                # Only the explicit substitution branch counts as a bench appearance.
+                minute_evidence[st.target.code] = MinuteEvidence(
+                    draws=draws,
+                    available_trials=avail_trials[idx],
+                    starts=cnt_play_cond[idx] - sub_appearances[idx],
+                    sub_appearances=sub_appearances[idx],
+                    sixty_plus=sixty_plus[idx],
+                    total_minutes=total_minutes[idx],
+                    starter_minutes=total_minutes[idx] - sub_minutes[idx],
+                    sub_minutes=sub_minutes[idx],
                 )
         return out

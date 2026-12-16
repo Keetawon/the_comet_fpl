@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeGuard
 
 import duckdb
 import polars as pl
@@ -25,6 +25,7 @@ from fpl.models.football_engine_v3 import (
     match_prediction_from_incumbent_pmfs,
 )
 from fpl.models.player_engine_v3 import (
+    MinuteEvidence,
     PlayerEngineV3,
     PlayerHistoryObs,
     PlayerPredictionV3,
@@ -818,6 +819,89 @@ def build_v3_runtime(
     )
 
 
+def _check_fixture_availability(
+    overrides: Mapping[tuple[int, int], float] | None,
+    season: str,
+    gw_from: int,
+    schedule: pl.DataFrame,
+    team_map: Mapping[int, int],
+    roster: list[dict[str, Any]],
+) -> None:
+    """Bind sparse interventions to one roster and a reciprocal same-season schedule."""
+
+    def valid_id(value: object) -> TypeGuard[int]:
+        return type(value) is int and value > 0
+
+    def probability(value: Any) -> bool:
+        return type(value) in (int, float) and 0 <= value <= 1
+
+    if not valid_id(gw_from) or not isinstance(season, str) or not season.strip():
+        raise ValueError("invalid availability schedule season or opening GW")
+    if any(not valid_id(t) or not valid_id(c) for t, c in team_map.items()) or len(
+        set(team_map.values())
+    ) != len(team_map):
+        raise ValueError("ambiguous availability team map")
+    player_teams: dict[int, int] = {}
+    for player in roster:
+        code, tid, club = player.get("code"), player.get("team_id"), player.get("team_code")
+        if (
+            not valid_id(code)
+            or code in player_teams
+            or not valid_id(tid)
+            or not valid_id(club)
+            or team_map.get(tid) != club
+            or player.get("season", season) != season
+            or player.get("position") not in ("GK", "DEF", "MID", "FWD")
+            or not probability(player.get("avail_mult"))
+        ):
+            raise ValueError("invalid availability roster")
+        player_teams[code] = tid
+
+    teams = set(player_teams.values())
+    sides: dict[tuple[int, bool], tuple[int, int, int, datetime]] = {}
+    kickoffs: set[tuple[int, datetime]] = set()
+    for row in schedule.iter_rows(named=True):
+        fixture, home, kickoff = row.get("fixture"), row.get("was_home"), row.get("kickoff_time")
+        team, opponent, gw = row.get("team_id"), row.get("opponent_team_id"), row.get("gw")
+        if (
+            row.get("season") != season
+            or not valid_id(fixture)
+            or not valid_id(team)
+            or not valid_id(opponent)
+            or not valid_id(gw)
+            or gw < gw_from
+            or type(home) is not bool
+            or not isinstance(kickoff, datetime)
+            or kickoff.utcoffset() is None
+            or team not in teams
+            or team == opponent
+            or (team, kickoff) in kickoffs
+            or (fixture, home) in sides
+        ):
+            raise ValueError("invalid availability schedule")
+        sides[fixture, home] = (team, opponent, gw, kickoff)
+        kickoffs.add((team, kickoff))
+    for (fixture, home), (team, opponent, gw, kickoff) in sides.items():
+        if sides.get((fixture, not home)) != (opponent, team, gw, kickoff):
+            raise ValueError("nonreciprocal availability schedule")
+
+    if overrides is None:
+        return
+    if not isinstance(overrides, Mapping):
+        raise ValueError("availability must map (fixture, player code) to probability")
+    for key, value in overrides.items():
+        if (
+            not isinstance(key, tuple)
+            or len(key) != 2
+            or not all(valid_id(v) for v in key)
+            or not probability(value)
+        ):
+            raise ValueError("invalid fixture availability key or probability")
+        leg = sides.get((key[0], True))
+        if leg is None or player_teams.get(key[1]) not in leg[:2]:
+            raise ValueError("availability player does not belong to this fixture")
+
+
 def predict_horizon_v3(
     runtime: V3PreparedRuntime,
     *,
@@ -835,16 +919,33 @@ def predict_horizon_v3(
     research_ratios: Mapping[int, tuple[float, float]] | None = None,
     coherent_exposure: bool = False,
     paired_trials: bool = False,
+    fixture_availability: Mapping[tuple[int, int], float] | None = None,
+    minute_evidence: dict[tuple[int, int], MinuteEvidence] | None = None,
 ) -> tuple[
     dict[tuple[int, int], tuple[float, ...]],
     dict[tuple[int, int], PlayerPredictionV3],
     dict[int, dict[str, Any]],
 ]:
-    """Predict all fixtures in ``schedule`` using V3 (or incumbent env + PlayerEngineV3)."""
+    """Predict all fixtures in ``schedule`` using V3 (or incumbent env + PlayerEngineV3).
+
+    A V3.1 availability scenario replaces only the listed fixture/player probabilities.
+    An optional empty sink collects complete per-leg minute counts after all simulations.
+    """
+    availability_run = fixture_availability is not None or minute_evidence is not None
     if (
-        research_ratios is not None or coherent_exposure or paired_trials
+        research_ratios is not None or coherent_exposure or paired_trials or availability_run
     ) and not use_sdp_football_v3:
         raise ValueError("research comparisons require primary V3")
+    if availability_run:
+        if research_ratios is not None or coherent_exposure:
+            raise ValueError("isolate fixture availability from exposure and pressure")
+        if minute_evidence is not None and (
+            not isinstance(minute_evidence, dict) or minute_evidence
+        ):
+            raise ValueError("minute evidence requires an empty dictionary")
+        _check_fixture_availability(
+            fixture_availability, season, gw_from, schedule, team_map, roster_players
+        )
     if research_ratios is not None and coherent_exposure:
         raise ValueError("isolate the player exposure and pressure comparisons")
     if research_ratios is not None and set(research_ratios) != set(schedule["fixture"]):
@@ -857,12 +958,16 @@ def predict_horizon_v3(
         if p["team_code"] is not None:
             by_club_roster[int(p["team_code"])].append(p)
 
-    # Compute current missing key player impact per club from deadline-known ruled-out starters
-    club_missing_base: dict[int, tuple[float, float]] = {}
-    for tc, p_list in by_club_roster.items():
+    def _availability(player: dict[str, Any], fixture: int | None) -> float:
+        if fixture_availability is None or fixture is None:
+            return float(player["avail_mult"])
+        return float(fixture_availability.get((fixture, player["code"]), player["avail_mult"]))
+
+    # Use the same availability for starter impact and the simulated team sheets.
+    def _missing_impact(tc: int, fixture: int | None) -> tuple[float, float]:
         m_att = m_def = 0.0
-        for p in p_list:
-            if float(p["avail_mult"]) < 0.25:
+        for p in by_club_roster.get(tc, []):
+            if _availability(p, fixture) < 0.25:
                 recent = [
                     x
                     for x in runtime.player_obs_by_code.get(int(p["code"]), [])
@@ -875,7 +980,11 @@ def predict_horizon_v3(
                             m_att += 0.22 * sh
                         else:
                             m_def += 0.25 * sh
-        club_missing_base[tc] = (min(0.65, m_att), min(0.65, m_def))
+        return min(0.65, m_att), min(0.65, m_def)
+
+    # Preserve the single per-club calculation for the normal forecast.
+    club_missing_base = {tc: _missing_impact(tc, None) for tc in by_club_roster}
+    changed_fixtures = {fixture for fixture, _ in fixture_availability or {}}
 
     # Extract unique fixtures from schedule (each fixture has home and away row)
     fixture_sides: dict[int, dict[str, Any]] = {}
@@ -898,6 +1007,7 @@ def predict_horizon_v3(
     team_scored_out: dict[tuple[int, int], tuple[float, ...]] = dict(incumbent_team_scored)
     player_preds_out: dict[tuple[int, int], PlayerPredictionV3] = {}
     v3_fixture_diagnostics: dict[int, dict[str, Any]] = {}
+    pending_minutes: dict[tuple[int, int], MinuteEvidence] = {}
 
     # Track horizon kickoffs chronologically so multi-GW rest hours reflect earlier horizon GWs
     dynamic_comp: dict[int, list[float]] = {
@@ -918,8 +1028,12 @@ def predict_horizon_v3(
         a_rest = _bisect_latest_before(dynamic_comp.get(a_code, []), ko_ts)
 
         horizon_decay = 0.78 ** max(0, gw - gw_from)
-        hma_0, hmd_0 = club_missing_base.get(h_code, (0.0, 0.0))
-        ama_0, amd_0 = club_missing_base.get(a_code, (0.0, 0.0))
+        if fix in changed_fixtures:
+            hma_0, hmd_0 = _missing_impact(h_code, fix)
+            ama_0, amd_0 = _missing_impact(a_code, fix)
+        else:
+            hma_0, hmd_0 = club_missing_base.get(h_code, (0.0, 0.0))
+            ama_0, amd_0 = club_missing_base.get(a_code, (0.0, 0.0))
 
         if use_sdp_football_v3:
             mp: MatchPredictionV3 = runtime.football_engine.predict_fixture(
@@ -967,7 +1081,7 @@ def predict_horizon_v3(
             )
 
         def _make_club_targets(
-            club_code: int, rest_h: float | None, cur_gw: int, cur_ko_ts: float
+            club_code: int, rest_h: float | None, cur_gw: int, cur_ko_ts: float, fixture: int
         ) -> list[RosterPlayerTarget]:
             out_t: list[RosterPlayerTarget] = []
             for p_rec in by_club_roster.get(club_code, []):
@@ -989,7 +1103,7 @@ def predict_horizon_v3(
                         position=str(p_rec["position"]),
                         team_code=club_code,
                         cost_tenths=int(p_rec["now_cost"] or 50),
-                        avail_prob=float(p_rec["avail_mult"]),
+                        avail_prob=_availability(p_rec, fixture),
                         live_pen_order=po_l,
                         live_corner_order=co_l,
                         live_fk_order=fo_l,
@@ -1004,11 +1118,12 @@ def predict_horizon_v3(
                 )
             return out_t
 
-        h_targets = _make_club_targets(h_code, h_rest, gw, ko_ts)
-        a_targets = _make_club_targets(a_code, a_rest, gw, ko_ts)
+        h_targets = _make_club_targets(h_code, h_rest, gw, ko_ts, fix)
+        a_targets = _make_club_targets(a_code, a_rest, gw, ko_ts, fix)
         seed_fix = int(
             hashlib.sha256(f"v3:{base_seed}:{season}:{fix}".encode()).hexdigest()[:12], 16
         )
+        counts: dict[int, MinuteEvidence] = {}
         sim_preds = runtime.player_engine.simulate_fixture(
             match_pred=mp,
             home_roster=h_targets,
@@ -1018,7 +1133,13 @@ def predict_horizon_v3(
             max_points=max_points,
             coherent_exposure=coherent_exposure,
             paired_trials=paired_trials,
+            **({"minute_evidence": counts} if minute_evidence is not None else {}),
         )
+        if minute_evidence is not None:
+            expected = {t.code for t in h_targets + a_targets}
+            if counts.keys() != expected or sim_preds.keys() != expected:
+                raise ValueError(f"minute evidence coverage differs from fixture {fix} roster")
+            pending_minutes.update({(fix, code): count for code, count in counts.items()})
         for code_p, pred_p in sim_preds.items():
             player_preds_out[(fix, code_p)] = pred_p
 
@@ -1026,4 +1147,6 @@ def predict_horizon_v3(
         bisect.insort(dynamic_comp.setdefault(h_code, []), ko_ts)
         bisect.insort(dynamic_comp.setdefault(a_code, []), ko_ts)
 
+    if minute_evidence is not None:
+        minute_evidence.update(pending_minutes)
     return team_scored_out, player_preds_out, v3_fixture_diagnostics

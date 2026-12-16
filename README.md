@@ -1,5 +1,9 @@
 # THE COMET FPL
 
+[Comet V3.1 availability and minutes](docs/comet-v3-1-availability-experiment.md)
+separates selection, starts, 60-minute chances and points for each fixture. Its offline
+suspension scenarios keep fitness assumptions separate from the published forecast.
+
 [Comet V3.1 matchup experiments](docs/comet-v3-1-matchup-experiment.md) compare the
 original forecast with venue, opponent style and player timing changes on a retained
 source copy. The local replay includes a second seed to show simulation noise.
