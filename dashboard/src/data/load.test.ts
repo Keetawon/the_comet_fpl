@@ -581,6 +581,49 @@ describe("loadPlayerHorizons schema boundary", () => {
     );
   });
 
+  it("preserves a one-unit decrease in a published six-point tail without changing the numbers", async () => {
+    const payload = structuredClone(horizonsSample);
+    payload.players[0].horizons = [
+      [16, 0.009, 0.999, 0.001, 0.001, 0.001, 0, 0],
+      [17, 0.018, 0.998499, 0.002503, 0.0015, 0.0015, 0.000002, 0.000001],
+      [18, 0.021, 0.998493, 0.003505, 0.001501, 0.001499, 0.000004, 0.000001],
+    ];
+    payload.players = [payload.players[0]];
+    const loaded = await loadHorizonsPayload(payload);
+    expect(loaded.players[0].horizons.map((row) => row.p_ge_6)).toEqual([0.001, 0.0015, 0.001499]);
+
+    payload.players[0].horizons[2][5] = 0.001498;
+    await expect(loadHorizonsPayload(payload)).rejects.toThrow(/p_ge_6 is not a cumulative probability/);
+  });
+
+  it.each([
+    { field: "xP", column: 1, first: 8.000002, second: 8.000001, bad: 8, error: /ordered cumulative/ },
+    { field: "P(≤2)", column: 2, first: 0.250001, second: 0.250002, bad: 0.250003, error: /ordered cumulative/ },
+  ])("compares cumulative $field in exact six-decimal units", async ({ column, first, second, bad, error }) => {
+    const payload = structuredClone(horizonsSample);
+    const rows = payload.players[0].horizons;
+    rows[0][column] = first;
+    rows[1][column] = second;
+    await expect(loadHorizonsPayload(payload)).resolves.toBeDefined();
+    rows[1][column] = bad;
+    await expect(loadHorizonsPayload(payload)).rejects.toThrow(error);
+  });
+
+  it("keeps the one-unit threshold ordering and inclusive score-2 overlap boundaries", async () => {
+    const payload = structuredClone(horizonsSample);
+    const row = payload.players[0].horizons[0];
+    row[2] = 0.749998;
+    row[3] = 0.250001;
+    row[4] = 0.250002;
+    row[5] = 0.250001;
+    await expect(loadHorizonsPayload(payload)).resolves.toBeDefined();
+    row[4] = 0.250003;
+    await expect(loadHorizonsPayload(payload)).rejects.toThrow(/threshold tails are not ordered/);
+    row[4] = 0.250002;
+    row[2] = 0.749997;
+    await expect(loadHorizonsPayload(payload)).rejects.toThrow(/inclusive score-2 overlap/);
+  });
+
   it("rejects threshold-tail values in the wrong order", async () => {
     const malformed = JSON.parse(JSON.stringify(horizonsSample)) as typeof horizonsSample;
     malformed.players[0].horizons[0][6] = 0.7;
