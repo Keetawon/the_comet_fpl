@@ -4,6 +4,13 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**16 December 2026 · Comet V3.1 local deadline monitoring.** The [deadline guide](docs/comet-v3-1-monitoring.md)
+covers a separate report on both accuracy pages. It selects one on-time primary
+per opening week, separates open previews from locked decisions and counts complete
+results before showing an error. The default dashboard, historical evaluations and
+scheduled forecast are unchanged. Fixture-specific availability remains a separate
+[experiment proposal](docs/superpowers/specs/2026-12-15-comet-forecast-and-matchups-design.md).
+
 **15 December 2026 · Comet V3.1 local matchup preview.** The [matchup guide](docs/comet-v3-1-matchups.md)
 covers the optional copy builder and the existing GW Matchups tab. It separates attack
 and defence by venue, uses historical pre-deadline strength and shows measured games.

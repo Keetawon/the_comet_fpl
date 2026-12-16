@@ -13,6 +13,10 @@ how the original availability report affects rankings. The live forecast stays o
 records behind **GW Matchups**. Compare attacks with opposing defences, see the sample
 size and check how the club performed against other opponents in the same tier.
 
+[Comet V3.1 deadline monitoring](docs/comet-v3-1-monitoring.md) shows which forecasts
+reached a deadline and which results are final. Compare the two stored player xP values
+on the same sample and check team scores separately on the two accuracy pages.
+
 Start here for the active V2 workspace. Open
 [THE-COMET.code-workspace](THE-COMET.code-workspace) in your editor; it hides generated
 caches and local data without deleting them. On the owner machine the entry path is

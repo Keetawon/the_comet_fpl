@@ -851,6 +851,44 @@ more goals conceded than forecast and is therefore worse. Each run publishes cov
 defence, and clean-sheet score blocks and slices. A team fixture is eligible only after the two
 official-score outcome sides have been attached reciprocally.
 
+## Optional V3.1 deadline report
+
+The local [deadline monitor](comet-v3-1-monitoring.md) adds one identical, independently
+versioned `deadline_monitor` object to `player_forecast_vs_actual.json` and
+`team_forecast_vs_actual.json`. Version 1 requires both copies or neither. All
+pre-existing keys, run records, distributions, raw errors and semantics stay unchanged.
+The builder updates the two file digests and the data manifest digest. An ordinary
+legacy package needs no migration.
+
+The report contains the season, V3 player model, anchor run, forecast cutoff, FPL
+snapshot time, retained export time, source digest, last checked GW and population
+counts. The primary total includes late primaries, which are counted separately and
+excluded from selection. Incumbent shadows and older player engines have separate
+counts. Earlier origins may be outside the dashboard subset. The anchor must be visible
+in the manifest and both monitoring documents. The source digest binds the dashboard
+source, anchor and sorted on-time run IDs, original artifact hashes and recording times.
+
+Each origin has an opening GW, selected run ID, eligible update count, deadline, data
+cutoff, recording time, locked or preview status, leads, complete-horizon diagnostics
+and the league-wide captain check. Each lead covers one target GW. Player support
+counts player-weeks. Team support counts fixture sides with confirmed V3 engine
+evidence. Other and unknown engines are reported separately. Each coverage block
+balances scored, blank, changed, pending and missing counts against its total.
+A complete GW can still have missing player or team outcomes.
+
+The two player scalar errors use identical rows. Bias is signed replay points minus
+forecast. MAE averages absolute differences. Team measures are goals-for CRPS and
+clean-sheet Brier score. Absent support gives null, including every open preview.
+The three- and five-week totals require complete scheduled weeks and include adjusted
+rank correlations by position where defined. Captain eligibility is determined at
+the deadline, with the selected player's code, adjusted xP and undoubled points
+withheld together if the result is absent. Appearance and 60-minute calibration
+remain null. The report carries no private squad or raw capture information.
+
+Create this preview after sanitizing and scoping the original dashboard. The public
+packager does not accept the enrichment. Neither the existing vintage selector nor
+the automatic insight summaries use it.
+
 ## summary.json — the landing snapshot (P1.7d)
 
 A single object: the latest recorded run (`max created_at`) with its parsed component modes,
