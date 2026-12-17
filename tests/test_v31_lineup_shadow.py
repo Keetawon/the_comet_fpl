@@ -9,6 +9,8 @@ from types import SimpleNamespace
 import pytest
 
 from fpl.jobs.v31_availability_shadow import (
+    _Arm,
+    _check_forward_pair,
     _check_lineup_pair,
     _check_timing,
     _lineup_totals,
@@ -94,10 +96,72 @@ def test_spawn_and_serial_replay_agree_for_fixed_and_timed_lineups(monkeypatch):
         fixture_points_support_max=kw["max_points"],
     )
     simulate = partial(_simulate_arm, inputs, manifest, 8)
-    arms = [("lineup", {}, True, False), ("timed_lineup", {}, True, True)]
+    arms = [_Arm("lineup", {}, True, False), _Arm("timed_lineup", {}, True, True)]
     serial = [simulate(arm) for arm in arms]
     assert serial[0][3] != serial[1][3]  # Exercise an actual change in minutes.
     with ProcessPoolExecutor(
         max_workers=2, mp_context=multiprocessing.get_context("spawn")
     ) as pool:
         assert list(pool.map(simulate, arms)) == serial
+
+
+FORWARD = {
+    **STATS,
+    "timed_subs": 0,
+    "short_subs": 0,
+    "mixed_draws": 2,
+    "switchable_draws": 1,
+    "forced_start_draws": 1,
+    "forced_bench_draws": 0,
+    "restored_draws": 0,
+    "mixed_starts": 1,
+    "clipped_draws": 0,
+    "pooled_start_sum": 1.3,
+    "feasible_start_sum": 1.3,
+}
+
+
+def test_forward_evidence_reconciles_counts_and_bounds():
+    _lineup_totals(_starters(), FORWARD, 2, timed=True, single_forward=True)
+    for bad in (
+        {"pooled_start_sum": float("nan")},
+        {"feasible_start_sum": 2.01},
+        {"mixed_draws": 3},
+        {"forced_start_draws": 2},
+        {"switchable_draws": 2},
+        {"forced_bench_draws": 1},
+        {"mixed_starts": 0},
+        {"restored_draws": 2},
+        {"clipped_draws": True},
+        {"clipped_draws": 3},
+        {"feasible_start_sum": 1.8},
+    ):
+        with pytest.raises(ValueError, match="lineup totals"):
+            _lineup_totals(_starters(), {**FORWARD, **bad}, 2, timed=True, single_forward=True)
+    with pytest.raises(ValueError, match="lineup totals"):
+        _lineup_totals(
+            _starters(),
+            {**FORWARD, "forward_subs_used": 1},
+            2,
+            timed=True,
+            single_forward=True,
+            forward_subs=True,
+        )
+
+
+def test_forward_guard_checks_roles_opponents_and_unchanged_matches():
+    orig = {"counts": {"starts": 1, "total_minutes": 70}, "decision": {"xp": 2.0}}
+    different = {"counts": {"starts": 0, "total_minutes": 3}, "decision": {"xp": 1.0}}
+
+    def check(other, position="MID", own=True, match=True, bench=False):
+        _check_forward_pair(
+            orig, other, position=position, eligible_side=own, eligible_match=match, bench=bench
+        )
+
+    check(different)
+    check({**orig, "decision": {"xp": 3.0}}, own=False)
+    for params in ({"position": "GK"}, {"position": "DEF"}, {"own": False}, {"bench": True}):
+        with pytest.raises(ValueError, match="forward"):
+            check(different, **params)
+    with pytest.raises(ValueError, match="forward"):
+        check({**orig, "decision": {"xp": 3.0}}, own=False, match=False)

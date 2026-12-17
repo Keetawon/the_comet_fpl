@@ -4,6 +4,10 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**17 December 2026 · Comet V3.1 lone forwards.** The [replay](docs/comet-v3-1-single-forward-readout.md)
+isolates the starting decision and the opportunity to replace a midfielder. Only two
+clubs qualified at this cutoff. Adoption and prospective accuracy remain open.
+
 **16 December 2026 · Comet V3.1 lineups.** The [lineup experiment](docs/comet-v3-1-lineup-experiment.md)
 uses recent observed starting roles and linked replacements. Its replay checks continuous
 coverage, shared goal times and unchanged opponent minutes under a hypothetical return.

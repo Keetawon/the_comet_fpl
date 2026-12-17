@@ -906,8 +906,10 @@ def _check_fixture_availability(
 class _SimulationOptions(TypedDict, total=False):
     minute_evidence: dict[int, MinuteEvidence]
     paired_lineups: bool
-    lineup_diagnostics: dict[int, dict[str, int]]
+    lineup_diagnostics: dict[int, dict[str, float]]
     cameo_timing: bool
+    single_forward: bool
+    forward_subs: bool
 
 
 def predict_horizon_v3(
@@ -929,6 +931,8 @@ def predict_horizon_v3(
     paired_trials: bool = False,
     paired_lineups: bool = False,
     cameo_timing: bool = False,
+    single_forward: bool = False,
+    forward_subs: bool = False,
     fixture_availability: Mapping[tuple[int, int], float] | None = None,
     minute_evidence: dict[tuple[int, int], MinuteEvidence] | None = None,
 ) -> tuple[
@@ -941,6 +945,10 @@ def predict_horizon_v3(
     A V3.1 availability scenario replaces only the listed fixture/player probabilities.
     An optional empty sink collects complete per-leg minute counts after all simulations.
     """
+    if forward_subs and not single_forward:
+        raise ValueError("forward subs require single forward selection")
+    if single_forward and not (paired_lineups and cameo_timing):
+        raise ValueError("single forward selection requires paired lineups and cameo timing")
     if cameo_timing and not paired_lineups:
         raise ValueError("cameo timing requires paired lineups")
     if paired_lineups and not (paired_trials and coherent_exposure):
@@ -1140,7 +1148,7 @@ def predict_horizon_v3(
             hashlib.sha256(f"v3:{base_seed}:{season}:{fix}".encode()).hexdigest()[:12], 16
         )
         counts: dict[int, MinuteEvidence] = {}
-        lineup_stats: dict[int, dict[str, int]] = {}
+        lineup_stats: dict[int, dict[str, float]] = {}
         options: _SimulationOptions = {}
         if minute_evidence is not None:
             options["minute_evidence"] = counts
@@ -1149,6 +1157,10 @@ def predict_horizon_v3(
             options["lineup_diagnostics"] = lineup_stats
         if cameo_timing:
             options["cameo_timing"] = True
+        if single_forward:
+            options["single_forward"] = True
+        if forward_subs:
+            options["forward_subs"] = True
         sim_preds = runtime.player_engine.simulate_fixture(
             match_pred=mp,
             home_roster=h_targets,

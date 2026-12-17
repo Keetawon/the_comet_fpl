@@ -776,8 +776,10 @@ class PlayerEngineV3:
         paired_trials: bool = False,
         minute_evidence: dict[int, MinuteEvidence] | None = None,
         paired_lineups: bool = False,
-        lineup_diagnostics: dict[int, dict[str, int]] | None = None,
+        lineup_diagnostics: dict[int, dict[str, float]] | None = None,
         cameo_timing: bool = False,
+        single_forward: bool = False,
+        forward_subs: bool = False,
     ) -> dict[int, PlayerPredictionV3]:
         """Jointly simulate all players across both clubs in a fixture.
 
@@ -796,6 +798,10 @@ class PlayerEngineV3:
         simulated minutes, including zero available trials. These are raw counts before
         conditioning on availability. No additional trials are drawn.
         """
+        if forward_subs and not single_forward:
+            raise ValueError("forward subs require single forward selection")
+        if single_forward and not (paired_lineups and cameo_timing):
+            raise ValueError("single forward selection requires paired lineups and cameo timing")
         if cameo_timing and not paired_lineups:
             raise ValueError("cameo timing requires paired lineups")
         if paired_lineups and not (paired_trials and coherent_exposure):
@@ -835,6 +841,14 @@ class PlayerEngineV3:
 
             def lineup(states: list[PreparedPlayerState], club: int) -> ClubLineup:
                 shapes = self.recent_lineup_shapes(club)
+                if single_forward:
+                    return ClubLineup(
+                        states,
+                        shapes,
+                        cameo_lengths=self.recent_cameo_lengths(club),
+                        single_forward=True,
+                        forward_subs=forward_subs,
+                    )
                 if cameo_timing:
                     return ClubLineup(states, shapes, cameo_lengths=self.recent_cameo_lengths(club))
                 return ClubLineup(states, shapes)
@@ -1336,6 +1350,20 @@ class PlayerEngineV3:
                 if cameo_timing:
                     lineup_diagnostics[club]["timed_subs"] = sampler.timed_subs
                     lineup_diagnostics[club]["short_subs"] = sampler.short_subs
+                if single_forward:
+                    lineup_diagnostics[club].update(
+                        mixed_draws=sampler.mixed_draws,
+                        switchable_draws=sampler.switchable_draws,
+                        forced_start_draws=sampler.forced_start_draws,
+                        forced_bench_draws=sampler.forced_bench_draws,
+                        clipped_draws=sampler.clipped_draws,
+                        restored_draws=sampler.restored_draws,
+                        mixed_starts=sampler.mixed_starts,
+                        pooled_start_sum=sampler.pooled_start_sum,
+                        feasible_start_sum=sampler.feasible_start_sum,
+                    )
+                if forward_subs:
+                    lineup_diagnostics[club]["forward_subs_used"] = sampler.forward_subs_used
         if minute_evidence is not None:
             for idx, st in enumerate(all_states):
                 # Only the explicit substitution branch counts as a bench appearance.

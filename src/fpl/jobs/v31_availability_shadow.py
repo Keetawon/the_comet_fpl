@@ -5,7 +5,7 @@ import hashlib
 import math
 import multiprocessing
 from concurrent.futures import ProcessPoolExecutor
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from functools import partial
 from pathlib import Path
 
@@ -107,10 +107,61 @@ def _check_lineup_pair(control: Row, candidate: Row) -> None:
         raise ValueError("team forecast changed under the same availability")
 
 
+def _forward_counts(stats: Row, draws: int, *, bench: bool) -> Row:
+    """Separate forward decision evidence from the shared lineup diagnostics."""
+    keys = {
+        "mixed_draws",
+        "switchable_draws",
+        "forced_start_draws",
+        "forced_bench_draws",
+        "mixed_starts",
+        "restored_draws",
+        "clipped_draws",
+    }
+    if bench:
+        keys.add("forward_subs_used")
+    error = "inconsistent forward lineup totals"
+    if any(type(stats.get(k)) is not int or not 0 <= stats[k] <= draws for k in keys):
+        raise ValueError(error)
+    mixed = stats["mixed_draws"]
+    switchable = stats["switchable_draws"]
+    forced = stats["forced_start_draws"]
+    selected = stats["mixed_starts"]
+    if (
+        mixed != switchable + forced + stats["forced_bench_draws"]
+        or not forced <= selected <= forced + switchable
+        or stats["restored_draws"] > selected - forced
+        or stats["clipped_draws"] > mixed
+        or (bench and stats["forward_subs_used"] > mixed - selected)
+    ):
+        raise ValueError(error)
+    for k in ("pooled_start_sum", "feasible_start_sum"):
+        value = stats.get(k)
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not 0 <= value <= mixed
+        ):
+            raise ValueError(error)
+        keys.add(k)
+    if abs(stats["pooled_start_sum"] - stats["feasible_start_sum"]) > stats["clipped_draws"] + 1e-8:
+        raise ValueError(error)
+    return {k: v for k, v in stats.items() if k not in keys}
+
+
 def _lineup_totals(
-    players: list[MinuteEvidence], stats: Row, draws: int, *, timed: bool = False
+    players: list[MinuteEvidence],
+    stats: Row,
+    draws: int,
+    *,
+    timed: bool = False,
+    single_forward: bool = False,
+    forward_subs: bool = False,
 ) -> Row:
     """Conservation concerns realized trials, before any availability reweighting."""
+    original = stats
+    if single_forward:
+        stats = _forward_counts(original, draws, bench=forward_subs)
     minutes = sum(p.total_minutes for p in players)
     starts = sum(p.starts for p in players)
     subs = sum(p.sub_appearances for p in players)
@@ -128,10 +179,11 @@ def _lineup_totals(
         or any(type(n) is not int or n < 0 for n in stats.values())
         or any(stats[k] > draws for k in counters)
         or stats["cross_role_subs"] > subs
+        or (forward_subs and original["forward_subs_used"] > stats["cross_role_subs"])
         or (timed and not stats["short_subs"] <= stats["timed_subs"] <= subs)
     ):
         raise ValueError("inconsistent lineup totals or diagnostics")
-    return {**stats, "starts": starts, "total_minutes": minutes, "sub_appearances": subs}
+    return {**original, "starts": starts, "total_minutes": minutes, "sub_appearances": subs}
 
 
 def _check_timing(control: Row, candidate: Row) -> None:
@@ -140,7 +192,35 @@ def _check_timing(control: Row, candidate: Row) -> None:
             raise ValueError("substitution timing changed selection or 60+ exposure")
 
 
-type _Arm = tuple[str, dict[Key, float], bool, bool]
+def _check_forward_pair(
+    control: Row,
+    candidate: Row,
+    *,
+    position: str,
+    eligible_side: bool,
+    eligible_match: bool,
+    bench: bool,
+) -> None:
+    """Other clubs can see point effects from an opponent's changed allocation."""
+    old, new = control["counts"], candidate["counts"]
+    if (
+        (not eligible_side and old != new)
+        or ((bench or position in ("GK", "DEF")) and old["starts"] != new["starts"])
+        or (not eligible_match and {**control, "source": None} != {**candidate, "source": None})
+    ):
+        raise ValueError("single forward experiment changed protected decisions")
+
+
+@dataclass(frozen=True, slots=True)
+class _Arm:
+    label: str
+    overrides: dict[Key, float]
+    paired_lineups: bool
+    timed: bool
+    single_forward: bool = False
+    forward_subs: bool = False
+
+
 type _Simulation = tuple[
     dict[Key, tuple[float, ...]],
     dict[Key, PlayerPredictionV3],
@@ -152,7 +232,6 @@ type _Simulation = tuple[
 def _simulate_arm(
     inputs: ReplayInputs, m: ForecastArtifactManifest, draws: int, arm: _Arm
 ) -> _Simulation:
-    label, overrides, paired_lineups, timed = arm
     minutes: dict[Key, MinuteEvidence] = {}
     goals, players, diagnostics = predict_horizon_v3(
         inputs.runtime,
@@ -167,12 +246,14 @@ def _simulate_arm(
         draws=draws,
         max_points=m.fixture_points_support_max,
         include_v3_score_evidence=True,
-        paired_trials=label != "v3",
-        paired_lineups=paired_lineups,
-        cameo_timing=timed,
-        coherent_exposure=paired_lineups,
+        paired_trials=arm.label != "v3",
+        paired_lineups=arm.paired_lineups,
+        cameo_timing=arm.timed,
+        single_forward=arm.single_forward,
+        forward_subs=arm.forward_subs,
+        coherent_exposure=arm.paired_lineups,
         minute_evidence=minutes,
-        fixture_availability=overrides or None,
+        fixture_availability=arm.overrides or None,
     )
     return goals, players, diagnostics, minutes
 
@@ -186,8 +267,12 @@ def _replay(
     what_if_code: int | None,
     lineups: bool = False,
     cameo_timing: bool = False,
+    single_forward: bool = False,
+    forward_subs: bool = False,
     workers: int = 1,
 ) -> Row:
+    if (single_forward and not cameo_timing) or (forward_subs and not single_forward):
+        raise ValueError("forward cases require the preceding paired control")
     if workers < 1:
         raise ValueError("workers must be positive")
     if cameo_timing and not lineups:
@@ -221,13 +306,32 @@ def _replay(
     # Each lineup arm has a control with exactly the same availability overrides.
     matches: dict[str, str] = {}
     timed_controls: dict[str, str] = {}
+    single_controls: dict[str, str] = {}
+    bench_controls: dict[str, str] = {}
     if lineups:
         matches = {"lineup": "paired_v3", **{f"lineup_{s}": s for s in scenarios}}
         if cameo_timing:
             timed_controls = {f"timed_{arm}": arm for arm in matches}
             matches.update({arm: matches[ref] for arm, ref in timed_controls.items()})
-        runs.update({arm: runs[ref] for arm, ref in matches.items()})
-    arms = [(key, changes, key in matches, key in timed_controls) for key, changes in runs.items()]
+        if single_forward:
+            single_controls = {f"single_{fixed}": timed for timed, fixed in timed_controls.items()}
+            matches.update({name: matches[ref] for name, ref in single_controls.items()})
+        if forward_subs:
+            bench_controls = {f"bench_{name}": name for name in single_controls}
+            matches.update({name: matches[ref] for name, ref in bench_controls.items()})
+        runs.update({name: runs[ref] for name, ref in matches.items()})
+    forward_controls = single_controls | bench_controls
+    arms = [
+        _Arm(
+            key,
+            changes,
+            key in matches,
+            key in timed_controls or key in forward_controls,
+            key in forward_controls,
+            key in bench_controls,
+        )
+        for key, changes in runs.items()
+    ]
     simulate = partial(_simulate_arm, inputs, m, draws)
     # Only prepared, cutoff-known objects cross process boundaries. Spawn workers
     # without inheriting a database connection and keep control order deterministic.
@@ -238,9 +342,9 @@ def _replay(
             simulations = list(pool.map(simulate, arms))
     else:
         simulations = [simulate(arm) for arm in arms]
-    for (label, overrides, paired_lineups, timed), simulation in zip(
-        arms, simulations, strict=True
-    ):
+    for arm, simulation in zip(arms, simulations, strict=True):
+        label, overrides = arm.label, arm.overrides
+        paired_lineups = arm.paired_lineups
         goals, players, diagnostics, minutes = simulation
         changed = {fixture for fixture, _ in overrides}
         changed_sides = {(k[0], saved[k].team_code) for k in overrides}
@@ -265,7 +369,14 @@ def _replay(
                 raise ValueError("incomplete lineup sides")
             for (fix, team), group in by_side.items():
                 stats = diagnostics[fix]["lineups"]
-                stats[str(team)] = _lineup_totals(group, stats[str(team)], draws, timed=timed)
+                stats[str(team)] = _lineup_totals(
+                    group,
+                    stats[str(team)],
+                    draws,
+                    timed=arm.timed,
+                    single_forward=arm.single_forward,
+                    forward_subs=arm.forward_subs,
+                )
         for fix, diag in sorted(diagnostics.items()):
             game = inputs.targets[fix]
             grid = diag["score_evidence"]["joint_grid"]
@@ -320,10 +431,20 @@ def _replay(
                 old = variants[matches[label]]
                 if old["counts"]["available_trials"] != minutes[k].available_trials:
                     raise ValueError("lineup changed availability draws")
-                if timed:
+                if label in timed_controls:
                     _check_timing(variants[timed_controls[label]], value)
+                if arm.single_forward:
+                    counters = diagnostics[ref.fixture]["lineups"]
+                    _check_forward_pair(
+                        variants[forward_controls[label]],
+                        value,
+                        position=p.position,
+                        eligible_side=bool(counters[str(ref.team_code)]["mixed_draws"]),
+                        eligible_match=any(c["mixed_draws"] for c in counters.values()),
+                        bench=arm.forward_subs,
+                    )
                 if overrides:
-                    base = variants["timed_lineup" if timed else "lineup"]
+                    base = variants[label.removesuffix("_" + matches[label])]
                     _check_pair(base, value, changed=ref.fixture in changed)
                     if (ref.fixture, ref.team_code) not in changed_sides and (
                         base["counts"] != value["counts"]
@@ -383,6 +504,17 @@ def _replay(
         "scenarios": {label: sorted(changes) for label, changes in scenarios.items()},
         **(
             {
+                "forward_controls": forward_controls,
+                "forward_interpretation": (
+                    "Compare single_lineup to timed_lineup for starts and bench_single_lineup "
+                    "to single_lineup for substitutions. Match availability across arms."
+                ),
+            }
+            if single_forward
+            else {}
+        ),
+        **(
+            {
                 "timing_controls": timed_controls,
                 "recent_cameo_lengths": {
                     str(team): inputs.runtime.player_engine.recent_cameo_lengths(team)
@@ -400,14 +532,20 @@ def _replay(
                     for team in sorted(inputs.names)
                 },
                 "lineup_interpretation": (
-                    "Compare lineup scenarios to lineup. Role counts use FPL positions. "
+                    "Compare each return with the same lineup method at original availability. "
+                    "Role counts use FPL positions. "
                     "The lineup arms also use shared goal times. No return is verified."
                 ),
             }
             if lineups
             else {}
         ),
-        "interpretation": "Conditional only. No verified clearance. Compare to paired_v3.",
+        "interpretation": (
+            "Conditional only. No verified clearance. Use paired_v3 for V3 scenarios and "
+            "the corresponding lineup control for each V3.1 scenario."
+            if lineups
+            else "Conditional only. No verified clearance. Compare to paired_v3."
+        ),
         "weekly_dependence": "independent fixture draws including availability",
         "fixtures": list(fixtures.values()),
         "legs": list(legs.values()),
@@ -423,13 +561,19 @@ def run_availability(
     what_if_code: int | None = None,
     lineups: bool = False,
     cameo_timing: bool = False,
+    single_forward: bool = False,
+    forward_subs: bool = False,
     workers: int = 1,
 ) -> Row:
     version = "comet_v3.1_lineups_1" if lineups else "comet_v3.1_availability_1"
+    if cameo_timing:
+        version = "comet_v3.1_lineups_cameos_1"
+    if single_forward:
+        version = "comet_v3.1_single_forward_1"
     return run_copy(
         forecast,
         database,
-        version="comet_v3.1_lineups_cameos_1" if cameo_timing else version,
+        version=version,
         replay=partial(
             _replay,
             forecast=forecast,
@@ -437,6 +581,8 @@ def run_availability(
             what_if_code=what_if_code,
             lineups=lineups,
             cameo_timing=cameo_timing,
+            single_forward=single_forward,
+            forward_subs=forward_subs,
             workers=workers,
         ),
     )
@@ -457,7 +603,21 @@ def main() -> None:
     mode.add_argument("--what-if-code", type=int)
     mode.add_argument("--evidence", type=Path)
     parser.add_argument("--workers", type=int, default=1, help="Parallel replay processes")
+    parser.add_argument(
+        "--single-forward",
+        action="store_true",
+        help="Test one joint forward selection with --cameo-timing",
+    )
+    parser.add_argument(
+        "--forward-subs",
+        action="store_true",
+        help="Also test midfield replacements with --single-forward",
+    )
     args = parser.parse_args()
+    if args.forward_subs and not args.single_forward:
+        parser.error("--forward-subs requires --single-forward")
+    if args.single_forward and not args.cameo_timing:
+        parser.error("--single-forward requires --cameo-timing")
     if args.cameo_timing and not args.lineups:
         parser.error("--cameo-timing requires --lineups")
     if args.output.exists():
@@ -469,6 +629,8 @@ def main() -> None:
         what_if_code=args.what_if_code,
         lineups=args.lineups,
         cameo_timing=args.cameo_timing,
+        single_forward=args.single_forward,
+        forward_subs=args.forward_subs,
         workers=args.workers,
     )
     write_report(args.output, result)

@@ -1,5 +1,9 @@
 # THE COMET FPL
 
+[Comet V3.1 lone forwards](docs/comet-v3-1-single-forward-readout.md)
+compares starting decisions and substitute chances for clubs with one eligible forward.
+Both changes are offline experiments.
+
 [Comet V3.1 starting XIs and linked substitutions](docs/comet-v3-1-lineup-experiment.md)
 tests how a returning player changes teammates' minutes. The offline replay checks that
 eleven players cover every minute and compares the same team forecasts and availability

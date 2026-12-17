@@ -322,3 +322,115 @@ def test_no_cameos_retains_lineup_points_and_minutes():
     result = _horizon(minute_evidence=timed, cameo_timing=True)
     assert control[:2] == result[:2]
     assert original == timed
+
+
+@pytest.mark.parametrize(("paired", "timed"), [(False, False), (False, True), (True, False)])
+def test_single_forward_requires_the_timed_lineup_control(paired, timed):
+    with pytest.raises(ValueError, match="single forward"):
+        _horizon(paired_lineups=paired, cameo_timing=timed, single_forward=True)
+    with pytest.raises(ValueError, match="single forward"):
+        PlayerEngineV3().simulate_fixture(
+            match_pred=_MATCH,
+            home_roster=_squad(1),
+            away_roster=_squad(2),
+            seed=1,
+            paired_trials=True,
+            coherent_exposure=True,
+            paired_lineups=paired,
+            cameo_timing=timed,
+            single_forward=True,
+        )
+
+
+def test_single_forward_keeps_teams_and_opponent_minutes_paired():
+    # The availability overrides leave exactly one eligible home forward.
+    options = {
+        "history": _with_cameos(1, 4, 9) + _eleven(2, forwards=0),
+        "fixture_availability": {(10, 116): 0.0, (10, 117): 0.0},
+        "cameo_timing": True,
+    }
+    old, new = {}, {}
+    control = _horizon(**options, minute_evidence=old)
+    assert control == _horizon(**options, single_forward=False)
+    candidate = _horizon(**options, minute_evidence=new, single_forward=True)
+    assert candidate[0] == control[0]
+    assert old.keys() == new.keys()
+    for key, obs in new.items():
+        assert old[key].available_trials == obs.available_trials
+        if key[1] >= 200:
+            assert old[key] == obs
+    assert sum(obs.total_minutes for obs in new.values()) == 2 * 990 * 120
+    assert new[10, 115].starts > old[10, 115].starts
+    stats = candidate[2][10]["lineups"]
+    counters = {
+        "mixed_draws",
+        "switchable_draws",
+        "forced_start_draws",
+        "forced_bench_draws",
+        "clipped_draws",
+        "restored_draws",
+        "mixed_starts",
+    }
+    sums = {"pooled_start_sum", "feasible_start_sum"}
+    for club, side in stats.items():
+        assert side.keys() - control[2][10]["lineups"][club].keys() == counters | sums
+        assert all(type(side[k]) is int for k in counters)
+    assert all(stats["2"][k] == 0 for k in counters | sums)
+    home = stats["1"]
+    assert home["mixed_draws"] == home["switchable_draws"] == 120
+    assert home["mixed_starts"] == new[10, 115].starts
+    assert home["restored_draws"] == new[10, 115].starts - old[10, 115].starts
+    assert 0 < home["pooled_start_sum"] == home["feasible_start_sum"] < 120
+
+
+def test_single_forward_leaves_multiple_eligible_forwards_untouched():
+    history = _with_cameos(1, 8) + _eleven(2, forwards=0)
+    old, new = {}, {}
+    control = _horizon(history=history, cameo_timing=True, minute_evidence=old)
+    candidate = _horizon(
+        history=history, cameo_timing=True, single_forward=True, minute_evidence=new
+    )
+    assert candidate[:2] == control[:2]
+    assert new == old
+    for club, original in control[2][10]["lineups"].items():
+        assert all(candidate[2][10]["lineups"][club][k] == v for k, v in original.items())
+
+
+def test_forward_subs_requires_single_forward():
+    with pytest.raises(ValueError, match="forward subs"):
+        _horizon(cameo_timing=True, forward_subs=True)
+    with pytest.raises(ValueError, match="forward subs"):
+        PlayerEngineV3().simulate_fixture(
+            match_pred=_MATCH,
+            home_roster=_squad(1),
+            away_roster=_squad(2),
+            seed=1,
+            paired_trials=True,
+            coherent_exposure=True,
+            paired_lineups=True,
+            cameo_timing=True,
+            forward_subs=True,
+        )
+
+
+def test_forward_subs_retains_starts_and_reports_bench_changes():
+    options = {
+        "history": _with_cameos(1, 4, 9) + _eleven(2, forwards=0),
+        "fixture_availability": {(10, 116): 0.0, (10, 117): 0.0},
+        "cameo_timing": True,
+        "single_forward": True,
+    }
+    old, new = {}, {}
+    control = _horizon(**options, minute_evidence=old)
+    assert control == _horizon(**options, forward_subs=False)
+    candidate = _horizon(**options, minute_evidence=new, forward_subs=True)
+    assert candidate[0] == control[0]
+    for key, obs in new.items():
+        assert old[key].starts == obs.starts
+        if key[1] >= 200:
+            assert old[key] == obs
+    stats = candidate[2][10]["lineups"]
+    for club, side in stats.items():
+        assert side.keys() - control[2][10]["lineups"][club].keys() == {"forward_subs_used"}
+    assert stats["2"]["forward_subs_used"] == 0
+    assert 0 < stats["1"]["forward_subs_used"] <= new[10, 115].sub_appearances
