@@ -8,8 +8,10 @@ import bisect
 import math
 import random
 from collections import defaultdict
-from collections.abc import Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from copy import copy
+from dataclasses import dataclass, replace
+from typing import Literal
 
 from fpl.models.football_engine_v3 import MatchPredictionV3
 
@@ -59,6 +61,17 @@ class PlayerHistoryObs:
     value: int | None
     was_unavailable_zero: bool = False
     starts_observed: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class DoubtfulRole:
+    """Verified doubtful misses in the ongoing injury spell, for paired trials only."""
+
+    fixtures: tuple[int, ...]
+    method: Literal["weight", "absence", "full"]
+
+
+type ReturnRole = tuple[int, int, int] | DoubtfulRole
 
 
 @dataclass(frozen=True, slots=True)
@@ -118,6 +131,47 @@ class PreparedPlayerState:
     r_saves_90: float
     r_yc_90: float
     bps_base_90: float
+
+
+@dataclass(frozen=True, slots=True)
+class GoalCredit:
+    """One simulated goal, keyed by permanent player codes."""
+
+    minute: int
+    penalty: bool
+    scorer: int
+    assister: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class AttackDraw:
+    """One entry per scoreboard goal. None means no player covered that minute."""
+
+    home: tuple[GoalCredit | None, ...]
+    away: tuple[GoalCredit | None, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ScoredPlayer:
+    """Read-only input to a paired research calculation after team bonus allocation."""
+
+    code: int
+    club: int
+    position: str
+    entered_after: int
+    minutes: int
+    before_bonus: int
+    bps: int
+    points: int
+    bonus: int
+    involvement: int
+    target: RosterPlayerTarget | None = None
+    assist_rate: float | None = None
+
+
+type ScoringObserver = Callable[
+    [MatchPredictionV3, int, AttackDraw, tuple[ScoredPlayer, ...]], None
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -451,11 +505,13 @@ class PlayerEngineV3:
         )
 
     def _prepare_club_roster(
-        self, roster: Sequence[RosterPlayerTarget]
+        self, roster: Sequence[RosterPlayerTarget], *, doubtful: DoubtfulRole | None = None
     ) -> list[PreparedPlayerState]:
         p = self.params
         ln2 = math.log(2.0)
         prepared: list[PreparedPlayerState] = []
+        if doubtful is not None and len(roster) != 1:
+            raise ValueError("doubtful evidence must be scoped to one returning player")
 
         for t in roster:
             hist = self._by_code.get(t.code, [])
@@ -465,12 +521,17 @@ class PlayerEngineV3:
                 if r.season_idx == self._target_season_idx and r.team_code == t.team_code
             ]
             prior_szn_rows = [r for r in hist if r.season_idx == self._target_season_idx - 1]
+            linked: tuple[int, ...] = ()
+            if doubtful is not None:
+                linked = self._verified_doubtful_tail(t, hist, doubtful)
 
             consec_healthy_zeros = 0
             consec_injured_zeros = 0
             for r in reversed(curr_club_rows):
                 if r.minutes == 0:
-                    if r.was_unavailable_zero:
+                    if r.was_unavailable_zero or (
+                        doubtful is not None and doubtful.method != "weight" and r.fixture in linked
+                    ):
                         consec_injured_zeros += 1
                     else:
                         consec_healthy_zeros += 1
@@ -480,7 +541,11 @@ class PlayerEngineV3:
             healthy_weights: list[tuple[float, int, int]] = []
             for idx_r, r in enumerate(curr_club_rows):
                 started_flag = 1 if (r.starts > 0 or r.minutes >= 60) else 0
-                censor = 0.08 if (r.minutes == 0 and r.was_unavailable_zero) else 1.0
+                censor = (
+                    0.08
+                    if r.minutes == 0 and (r.was_unavailable_zero or r.fixture in linked)
+                    else 1.0
+                )
                 recency_steps = len(curr_club_rows) - 1 - idx_r
                 w = censor * math.exp(-ln2 * recency_steps / p.min_half_life_matches)
                 healthy_weights.append((w, started_flag, r.minutes))
@@ -534,7 +599,19 @@ class PlayerEngineV3:
                     p_healthy_start *= 0.94
 
             recent_healthy = [
-                r for r in curr_club_rows if not (r.minutes == 0 and r.was_unavailable_zero)
+                r
+                for r in curr_club_rows
+                if not (
+                    r.minutes == 0
+                    and (
+                        r.was_unavailable_zero
+                        or (
+                            doubtful is not None
+                            and doubtful.method == "full"
+                            and r.fixture in linked
+                        )
+                    )
+                )
             ]
             if (
                 t.position == "GK"
@@ -763,6 +840,74 @@ class PlayerEngineV3:
             )
         return prepared
 
+    def _verified_doubtful_tail(
+        self, t: RosterPlayerTarget, hist: list[PlayerHistoryObs], role: DoubtfulRole
+    ) -> tuple[int, ...]:
+        """Verify the proposed history edit independently of the raw status linkage."""
+        fs = role.fixtures
+        if (
+            not fs
+            or type(fs) is not tuple
+            or t.avail_prob != 1
+            or role.method not in ("weight", "absence", "full")
+            or any(type(f) is not int or f <= 0 for f in fs)
+            or len(set(fs)) != len(fs)
+        ):
+            raise ValueError("invalid doubtful role")
+        season = [r for r in hist if r.season == self._target_season]
+        start = next((i for i, r in enumerate(season) if r.fixture == fs[0]), len(season))
+        tail = season[start:]
+        if (
+            len(tail) <= len(fs)
+            or tuple(r.fixture for r in tail[: len(fs)]) != fs
+            or any(
+                r.starts
+                or r.minutes
+                or not r.starts_observed
+                or r.team_code != t.team_code
+                or r.season_idx != self._target_season_idx
+                or r.was_unavailable_zero != (i >= len(fs))
+                for i, r in enumerate(tail)
+            )
+        ):
+            raise ValueError("doubtful misses must precede verified unavailable zeros")
+        return fs
+
+    def _return_state(
+        self, state: PreparedPlayerState, fixtures: ReturnRole
+    ) -> PreparedPlayerState:
+        """Recompute only the lineup start input through a verified pre-injury fixture."""
+        t = state.target
+        if isinstance(fixtures, DoubtfulRole):
+            adjusted = self._prepare_club_roster([t], doubtful=fixtures)[0]
+            return replace(state, raw_healthy_start=adjusted.raw_healthy_start)
+        history = self._by_code.get(t.code, [])
+        season = [r for r in history if r.season == self._target_season]
+        if (
+            t.avail_prob != 1.0
+            or type(fixtures) is not tuple
+            or len(fixtures) != 3
+            or any(type(f) is not int or f <= 0 for f in fixtures)
+            or len(set(fixtures)) != 3
+        ):
+            raise ValueError("invalid return role history")
+        end = next((i + 1 for i, r in enumerate(season) if r.fixture == fixtures[-1]), 0)
+        recent = season[end - 3 : end]
+        if (
+            end < 3
+            or tuple(r.fixture for r in recent) != fixtures
+            or any(not r.starts_observed for r in recent)
+            or any(r.team_code != t.team_code for r in season[end - 3 :])
+            or any(r.minutes or r.starts for r in season[end:])
+        ):
+            raise ValueError("return role requires three observed matches and no later appearance")
+        # No refit. Read a private history prefix without changing the live engine, order,
+        # eligible substitutes, team model or any other field used by the simulation.
+        prefix = copy(self)
+        prefix._by_code = {t.code: history[: history.index(recent[-1]) + 1]}
+        prior = prefix._prepare_club_roster([t])[0]
+        return replace(state, raw_healthy_start=prior.raw_healthy_start)
+
     def simulate_fixture(
         self,
         *,
@@ -775,11 +920,15 @@ class PlayerEngineV3:
         coherent_exposure: bool = False,
         paired_trials: bool = False,
         minute_evidence: dict[int, MinuteEvidence] | None = None,
+        attack_evidence: list[AttackDraw] | None = None,
+        scoring_observer: ScoringObserver | None = None,
         paired_lineups: bool = False,
         lineup_diagnostics: dict[int, dict[str, float]] | None = None,
         cameo_timing: bool = False,
         single_forward: bool = False,
         forward_subs: bool = False,
+        forward_pool: bool = False,
+        return_roles: Mapping[int, ReturnRole] | None = None,
     ) -> dict[int, PlayerPredictionV3]:
         """Jointly simulate all players across both clubs in a fixture.
 
@@ -796,8 +945,18 @@ class PlayerEngineV3:
 
         Pass a fresh `minute_evidence` dictionary per fixture to observe every player's
         simulated minutes, including zero available trials. These are raw counts before
-        conditioning on availability. No additional trials are drawn.
+        conditioning on availability. An empty attack_evidence list records goal
+        assignments in draw order with coherent exposure. Neither consumes draws.
         """
+        if attack_evidence is not None and (
+            not coherent_exposure or not isinstance(attack_evidence, list) or attack_evidence
+        ):
+            raise ValueError("attack evidence requires coherent exposure and a fresh list")
+        if scoring_observer is not None and attack_evidence is None:
+            raise ValueError("scoring observer requires attack evidence")
+        observed: list[AttackDraw] = []
+        if forward_pool and not forward_subs:
+            raise ValueError("forward pool requires forward subs")
         if forward_subs and not single_forward:
             raise ValueError("forward subs require single forward selection")
         if single_forward and not (paired_lineups and cameo_timing):
@@ -827,6 +986,14 @@ class PlayerEngineV3:
         n_h = len(h_states)
         n_tot = len(all_states)
 
+        if return_roles is not None and (
+            not forward_pool
+            or not return_roles
+            or any(type(code) is not int or code <= 0 for code in return_roles)
+            or not return_roles.keys() <= {s.target.code for s in all_states}
+        ):
+            raise ValueError("return roles require identified players and the forward pool")
+
         if paired_lineups:
             from fpl.models.v31_lineup import ClubLineup
 
@@ -841,6 +1008,13 @@ class PlayerEngineV3:
 
             def lineup(states: list[PreparedPlayerState], club: int) -> ClubLineup:
                 shapes = self.recent_lineup_shapes(club)
+                if return_roles:
+                    states = [
+                        self._return_state(s, return_roles[s.target.code])
+                        if s.target.code in return_roles
+                        else s
+                        for s in states
+                    ]
                 if single_forward:
                     return ClubLineup(
                         states,
@@ -848,6 +1022,7 @@ class PlayerEngineV3:
                         cameo_lengths=self.recent_cameo_lengths(club),
                         single_forward=True,
                         forward_subs=forward_subs,
+                        forward_pool=forward_pool,
                     )
                 if cameo_timing:
                     return ClubLineup(states, shapes, cameo_lengths=self.recent_cameo_lengths(club))
@@ -1031,6 +1206,7 @@ class PlayerEngineV3:
             pg_arr: list[int],
             ast_arr: list[int],
             entered_after: list[int] | None,
+            goal_credits: list[GoalCredit | None] | None,
         ) -> list[int]:
             goal_times: list[int] = []
             if g_scored <= 0 or (not active_idx and entered_after is None):
@@ -1046,6 +1222,8 @@ class PlayerEngineV3:
                     ]
                     if not on_pitch:
                         # The opposition still conceded. Never credit an absent player.
+                        if goal_credits is not None:
+                            goal_credits.append(None)
                         continue
                 else:
                     on_pitch = [
@@ -1059,7 +1237,9 @@ class PlayerEngineV3:
                     if not on_pitch:
                         on_pitch = active_idx
 
-                if rand() < pen_share:
+                penalty = rand() < pen_share
+                assister = None
+                if penalty:
                     ranked_pen = sorted(
                         on_pitch, key=lambda idx: all_states[idx].pen_rank_score, reverse=True
                     )
@@ -1081,6 +1261,7 @@ class PlayerEngineV3:
                             ca += 0.65 * all_states[j].r_npg_90 + 0.35 * all_states[j].r_ast_90
                             if u_a <= ca:
                                 ast_arr[j] += 1
+                                assister = j
                                 break
                 else:
                     w_g_tot = sum(all_states[j].r_npg_90 for j in on_pitch)
@@ -1103,7 +1284,17 @@ class PlayerEngineV3:
                             ca += all_states[j].r_ast_90
                             if u_a <= ca:
                                 ast_arr[j] += 1
+                                assister = j
                                 break
+                if goal_credits is not None:
+                    goal_credits.append(
+                        GoalCredit(
+                            goal_min,
+                            penalty,
+                            all_states[scorer].target.code,
+                            all_states[assister].target.code if assister is not None else None,
+                        )
+                    )
             return goal_times
 
         # Research only. Each trial starts with an independent, reproducible seed.
@@ -1179,12 +1370,21 @@ class PlayerEngineV3:
                 act_h = sample_club_minutes(0, h_states, h_pst, h_psb, mins, entry)
                 act_a = sample_club_minutes(n_h, a_states, a_pst, a_psb, mins, entry)
 
+            goal_credits: list[GoalCredit | None] | None = (
+                [] if attack_evidence is not None else None
+            )
             home_times = allocate_team_goals(
-                gh, match_pred.pen_share_home, act_h, mins, npg, pg, ast, entry
+                gh, match_pred.pen_share_home, act_h, mins, npg, pg, ast, entry, goal_credits
             )
+            if goal_credits is not None and len(goal_credits) != gh:
+                raise ValueError("home goal accounting mismatch")
             away_times = allocate_team_goals(
-                ga, match_pred.pen_share_away, act_a, mins, npg, pg, ast, entry
+                ga, match_pred.pen_share_away, act_a, mins, npg, pg, ast, entry, goal_credits
             )
+            if goal_credits is not None:
+                if len(goal_credits) != gh + ga:
+                    raise ValueError("away goal accounting mismatch")
+                observed.append(AttackDraw(tuple(goal_credits[:gh]), tuple(goal_credits[gh:])))
 
             active_all = act_h + act_a
             bps_vals: list[int] = []
@@ -1280,6 +1480,25 @@ class PlayerEngineV3:
                     ga_cnt = npg[idx] + pg[idx] + ast[idx]
                     active_map[idx] = (clamped, bon, ga_cnt)
 
+            if scoring_observer is not None:
+                assert entry is not None
+                participants = tuple(
+                    ScoredPlayer(
+                        all_states[i].target.code,
+                        all_states[i].target.team_code,
+                        all_states[i].target.position,
+                        entry[i],
+                        mins[i],
+                        trial_pts[k],
+                        bps_vals[k],
+                        *active_map[i],
+                        target=all_states[i].target,
+                        assist_rate=all_states[i].r_ast_90,
+                    )
+                    for k, i in enumerate(active_all)
+                )
+                scoring_observer(match_pred, d_idx, observed[-1], participants)
+
             for idx in range(n_tot):
                 if not trial_avail[idx]:
                     continue
@@ -1364,6 +1583,8 @@ class PlayerEngineV3:
                     )
                 if forward_subs:
                     lineup_diagnostics[club]["forward_subs_used"] = sampler.forward_subs_used
+                if forward_pool:
+                    lineup_diagnostics[club]["pool_draws"] = sampler.pool_draws
         if minute_evidence is not None:
             for idx, st in enumerate(all_states):
                 # Only the explicit substitution branch counts as a bench appearance.
@@ -1377,4 +1598,6 @@ class PlayerEngineV3:
                     starter_minutes=total_minutes[idx] - sub_minutes[idx],
                     sub_minutes=sub_minutes[idx],
                 )
+        if attack_evidence is not None:
+            attack_evidence.extend(observed)
         return out

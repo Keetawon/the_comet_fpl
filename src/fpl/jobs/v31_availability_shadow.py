@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import math
 import multiprocessing
+from collections.abc import Mapping
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict, dataclass
 from functools import partial
@@ -18,9 +19,16 @@ from fpl.artifacts.prospective_points import (
 )
 from fpl.artifacts.v3_score_evidence import read_score_evidence
 from fpl.jobs.v31_replay import ReplayInputs, Row, check_pmf, prepare, run_copy, write_report
-from fpl.models.player_engine_v3 import MinuteEvidence, PlayerPredictionV3
+from fpl.models.player_engine_v3 import (
+    AttackDraw,
+    MinuteEvidence,
+    PlayerPredictionV3,
+    ReturnRole,
+    ScoringObserver,
+)
 from fpl.models.v3_production_adapter import predict_horizon_v3
 from fpl.validate.v3_fixture_availability import audit_availability
+from fpl.validate.v31_injury_scenarios import Selection, injury_scenarios
 from fpl.validate.v31_suspension_scenarios import suspension_scenarios
 
 type Key = tuple[int, int]
@@ -107,7 +115,7 @@ def _check_lineup_pair(control: Row, candidate: Row) -> None:
         raise ValueError("team forecast changed under the same availability")
 
 
-def _forward_counts(stats: Row, draws: int, *, bench: bool) -> Row:
+def _forward_counts(stats: Row, draws: int, *, bench: bool, pool: bool = False) -> Row:
     """Separate forward decision evidence from the shared lineup diagnostics."""
     keys = {
         "mixed_draws",
@@ -120,6 +128,8 @@ def _forward_counts(stats: Row, draws: int, *, bench: bool) -> Row:
     }
     if bench:
         keys.add("forward_subs_used")
+    if pool:
+        keys.add("pool_draws")
     error = "inconsistent forward lineup totals"
     if any(type(stats.get(k)) is not int or not 0 <= stats[k] <= draws for k in keys):
         raise ValueError(error)
@@ -132,6 +142,7 @@ def _forward_counts(stats: Row, draws: int, *, bench: bool) -> Row:
         or not forced <= selected <= forced + switchable
         or stats["restored_draws"] > selected - forced
         or stats["clipped_draws"] > mixed
+        or (pool and stats["pool_draws"] > mixed)
         or (bench and stats["forward_subs_used"] > mixed - selected)
     ):
         raise ValueError(error)
@@ -157,11 +168,12 @@ def _lineup_totals(
     timed: bool = False,
     single_forward: bool = False,
     forward_subs: bool = False,
+    forward_pool: bool = False,
 ) -> Row:
     """Conservation concerns realized trials, before any availability reweighting."""
     original = stats
     if single_forward:
-        stats = _forward_counts(original, draws, bench=forward_subs)
+        stats = _forward_counts(original, draws, bench=forward_subs, pool=forward_pool)
     minutes = sum(p.total_minutes for p in players)
     starts = sum(p.starts for p in players)
     subs = sum(p.sub_appearances for p in players)
@@ -219,6 +231,8 @@ class _Arm:
     timed: bool
     single_forward: bool = False
     forward_subs: bool = False
+    forward_pool: bool = False
+    return_roles: Mapping[Key, ReturnRole] | None = None
 
 
 type _Simulation = tuple[
@@ -230,7 +244,13 @@ type _Simulation = tuple[
 
 
 def _simulate_arm(
-    inputs: ReplayInputs, m: ForecastArtifactManifest, draws: int, arm: _Arm
+    inputs: ReplayInputs,
+    m: ForecastArtifactManifest,
+    draws: int,
+    arm: _Arm,
+    *,
+    attack_evidence: dict[int, list[AttackDraw]] | None = None,
+    scoring_observer: ScoringObserver | None = None,
 ) -> _Simulation:
     minutes: dict[Key, MinuteEvidence] = {}
     goals, players, diagnostics = predict_horizon_v3(
@@ -251,8 +271,12 @@ def _simulate_arm(
         cameo_timing=arm.timed,
         single_forward=arm.single_forward,
         forward_subs=arm.forward_subs,
+        forward_pool=arm.forward_pool,
+        return_roles=arm.return_roles,
         coherent_exposure=arm.paired_lineups,
         minute_evidence=minutes,
+        attack_evidence=attack_evidence,
+        scoring_observer=scoring_observer,
         fixture_availability=arm.overrides or None,
     )
     return goals, players, diagnostics, minutes
@@ -265,13 +289,19 @@ def _replay(
     forecast: bytes,
     evidence: bytes | None,
     what_if_code: int | None,
+    injury_return: Selection | None = None,
     lineups: bool = False,
     cameo_timing: bool = False,
     single_forward: bool = False,
     forward_subs: bool = False,
+    forward_pool: bool = False,
     workers: int = 1,
 ) -> Row:
-    if (single_forward and not cameo_timing) or (forward_subs and not single_forward):
+    if (
+        (single_forward and not cameo_timing)
+        or (forward_subs and not single_forward)
+        or (forward_pool and not forward_subs)
+    ):
         raise ValueError("forward cases require the preceding paired control")
     if workers < 1:
         raise ValueError("workers must be positive")
@@ -282,7 +312,20 @@ def _replay(
     audit = audit_availability(forecast, inputs.bootstrap, evidence)
     if audit["summary"]["missing"]:
         raise ValueError("require all player legs including doubles")
-    scenarios = suspension_scenarios(audit, inputs.bootstrap, what_if_code=what_if_code)
+    injury_metadata: Row = {}
+    if injury_return is None:
+        scenarios = suspension_scenarios(audit, inputs.bootstrap, what_if_code=what_if_code)
+    else:
+        scenarios, screen = injury_scenarios(audit, inputs.bootstrap, player=injury_return)
+        injury_metadata = {
+            "injury_return": injury_return,
+            "injury_screen": screen,
+            "injury_assumptions": (
+                "Opening GW unchanged. Assume fitness for later fixtures strictly after the UK "
+                "advisory date or one fixture later. No recovery probabilities. "
+                "Multiple returns are joint scenarios. Missing arms retain the control."
+            ),
+        }
     week_info = {(r["gw"], r["code"]): r for r in audit["rows"]}
     proof = {(leg["fixture"], r["code"]): leg for r in audit["rows"] for leg in r["legs"]}
     saved = {(r.fixture, r.code): r for r in artifact.player_fixture_rows}
@@ -308,6 +351,7 @@ def _replay(
     timed_controls: dict[str, str] = {}
     single_controls: dict[str, str] = {}
     bench_controls: dict[str, str] = {}
+    pool_controls: dict[str, str] = {}
     if lineups:
         matches = {"lineup": "paired_v3", **{f"lineup_{s}": s for s in scenarios}}
         if cameo_timing:
@@ -319,8 +363,14 @@ def _replay(
         if forward_subs:
             bench_controls = {f"bench_{name}": name for name in single_controls}
             matches.update({name: matches[ref] for name, ref in bench_controls.items()})
+        if forward_pool:
+            pool_controls = {
+                name.replace("bench_single_lineup", "pool_lineup", 1): name
+                for name in bench_controls
+            }
+            matches.update({name: matches[ref] for name, ref in pool_controls.items()})
         runs.update({name: runs[ref] for name, ref in matches.items()})
-    forward_controls = single_controls | bench_controls
+    forward_controls = single_controls | bench_controls | pool_controls
     arms = [
         _Arm(
             key,
@@ -328,7 +378,8 @@ def _replay(
             key in matches,
             key in timed_controls or key in forward_controls,
             key in forward_controls,
-            key in bench_controls,
+            key in bench_controls or key in pool_controls,
+            key in pool_controls,
         )
         for key, changes in runs.items()
     ]
@@ -376,6 +427,7 @@ def _replay(
                     timed=arm.timed,
                     single_forward=arm.single_forward,
                     forward_subs=arm.forward_subs,
+                    forward_pool=arm.forward_pool,
                 )
         for fix, diag in sorted(diagnostics.items()):
             game = inputs.targets[fix]
@@ -403,6 +455,14 @@ def _replay(
                 }:
                     raise ValueError("unexpected club lineup")
                 _check_lineup_pair(fixtures[fix]["variants"][matches[label]], diag)
+                if arm.forward_pool:
+                    prior = fixtures[fix]["variants"][pool_controls[label]]["lineups"]
+                    for club, current in diag["lineups"].items():
+                        if (
+                            current["mixed_draws"]
+                            != prior[club]["mixed_draws"] + current["pool_draws"]
+                        ):
+                            raise ValueError("forward pool changed the lone-forward cohort")
             fixtures[fix]["variants"][label] = diag
         for k, p in sorted(players.items()):
             ref = saved[k]
@@ -435,13 +495,14 @@ def _replay(
                     _check_timing(variants[timed_controls[label]], value)
                 if arm.single_forward:
                     counters = diagnostics[ref.fixture]["lineups"]
+                    counter = "pool_draws" if arm.forward_pool else "mixed_draws"
                     _check_forward_pair(
                         variants[forward_controls[label]],
                         value,
                         position=p.position,
-                        eligible_side=bool(counters[str(ref.team_code)]["mixed_draws"]),
-                        eligible_match=any(c["mixed_draws"] for c in counters.values()),
-                        bench=arm.forward_subs,
+                        eligible_side=bool(counters[str(ref.team_code)][counter]),
+                        eligible_match=any(c[counter] for c in counters.values()),
+                        bench=label in bench_controls,
                     )
                 if overrides:
                     base = variants[label.removesuffix("_" + matches[label])]
@@ -501,6 +562,17 @@ def _replay(
         "summary": audit["summary"],
         "evidence_sha256": hashlib.sha256(evidence).hexdigest() if evidence is not None else None,
         "what_if_code": what_if_code,
+        **injury_metadata,
+        **(
+            {
+                "pool_interpretation": (
+                    "Compare pool_lineup with bench_single_lineup at the same availability. "
+                    "pool_draws counts multi-forward trials. mixed_draws includes lone forwards."
+                )
+            }
+            if forward_pool
+            else {}
+        ),
         "scenarios": {label: sorted(changes) for label, changes in scenarios.items()},
         **(
             {
@@ -559,10 +631,12 @@ def run_availability(
     *,
     evidence: bytes | None = None,
     what_if_code: int | None = None,
+    injury_return: Selection | None = None,
     lineups: bool = False,
     cameo_timing: bool = False,
     single_forward: bool = False,
     forward_subs: bool = False,
+    forward_pool: bool = False,
     workers: int = 1,
 ) -> Row:
     version = "comet_v3.1_lineups_1" if lineups else "comet_v3.1_availability_1"
@@ -570,6 +644,14 @@ def run_availability(
         version = "comet_v3.1_lineups_cameos_1"
     if single_forward:
         version = "comet_v3.1_single_forward_1"
+    if injury_return is not None:
+        if evidence is not None or what_if_code is not None:
+            raise ValueError("cannot mix injury and suspension scenarios")
+        version = "comet_v3.1_injury_returns_1"
+    if forward_pool:
+        if not forward_subs:
+            raise ValueError("forward pool requires the forward substitute control")
+        version = "comet_v3.1_forward_pool_1"
     return run_copy(
         forecast,
         database,
@@ -579,13 +661,23 @@ def run_availability(
             forecast=forecast,
             evidence=evidence,
             what_if_code=what_if_code,
+            injury_return=injury_return,
             lineups=lineups,
             cameo_timing=cameo_timing,
             single_forward=single_forward,
             forward_subs=forward_subs,
+            forward_pool=forward_pool,
             workers=workers,
         ),
     )
+
+
+def _injury_selection(value: str) -> Selection:
+    if value == "all":
+        return "all"
+    if not value.isascii() or not value.isdecimal() or int(value) <= 0:
+        raise argparse.ArgumentTypeError("expected all or a positive player code")
+    return int(value)
 
 
 def main() -> None:
@@ -602,6 +694,12 @@ def main() -> None:
     )
     mode.add_argument("--what-if-code", type=int)
     mode.add_argument("--evidence", type=Path)
+    parser.add_argument(
+        "--injury-return",
+        type=_injury_selection,
+        metavar="CODE_OR_ALL",
+        help="Compare hypothetical injury returns after an advisory date and one fixture later",
+    )
     parser.add_argument("--workers", type=int, default=1, help="Parallel replay processes")
     parser.add_argument(
         "--single-forward",
@@ -613,7 +711,16 @@ def main() -> None:
         action="store_true",
         help="Also test midfield replacements with --single-forward",
     )
+    parser.add_argument(
+        "--forward-pool", action="store_true", help="Test a shared forward slot with --forward-subs"
+    )
     args = parser.parse_args()
+    if args.forward_pool and not args.forward_subs:
+        parser.error("--forward-pool requires --forward-subs")
+    if args.injury_return is not None and (
+        args.what_if_code is not None or args.evidence is not None
+    ):
+        parser.error("cannot mix injury and suspension scenarios")
     if args.forward_subs and not args.single_forward:
         parser.error("--forward-subs requires --single-forward")
     if args.single_forward and not args.cameo_timing:
@@ -627,10 +734,12 @@ def main() -> None:
         args.database,
         evidence=args.evidence.read_bytes() if args.evidence else None,
         what_if_code=args.what_if_code,
+        injury_return=args.injury_return,
         lineups=args.lineups,
         cameo_timing=args.cameo_timing,
         single_forward=args.single_forward,
         forward_subs=args.forward_subs,
+        forward_pool=args.forward_pool,
         workers=args.workers,
     )
     write_report(args.output, result)

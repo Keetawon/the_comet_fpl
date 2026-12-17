@@ -1,5 +1,38 @@
 # THE COMET FPL
 
+[Comet V3.1 assist allocation](docs/comet-v3-1-assists-readout.md) compares
+two position-aware alternatives for 683 players. A separate check reconciles
+forward assists and starting roles against the match event and lineup feeds.
+
+[Comet V3.1 own goals and forward assists](docs/comet-v3-1-own-goals-readout.md)
+compares two scoring adjustments across 683 players. A separate four-season
+study examines the share of FPL assists credited to forwards.
+
+[Comet V3.1 goals and assists](docs/comet-v3-1-attack-readout.md) reconciles
+official GW1–15 goals and assists and shows team and player probabilities for
+GW16–20 using the original availability assumptions.
+
+[Comet V3.1 doubtful absences](docs/comet-v3-1-doubtful-readout.md) compares
+how three lineup rules handle missed matches. It follows 99 observed returns
+through GW14 and keeps those observations separate from prospective scenarios.
+
+[Comet V3.1 return dates and starting roles](docs/comet-v3-1-return-role-readout.md)
+tests same-day availability and a return to the prior starting role separately.
+All GW17–20 results are conditional. Actual appearances are pending.
+
+[Comet V3.1 recovery evidence](docs/comet-v3-1-recovery-readout.md) follows 188
+player-fixtures around dated injury notices. It separates FPL status from actual
+starts, substitute appearances and 60+ minutes, with 11 later player examples.
+
+[Comet V3.1 forward competition](docs/comet-v3-1-forward-pool-readout.md)
+compares Brentford and Hull projections when two or more forwards compete for one
+starting place. The [injury notice audit](docs/comet-v3-1-injury-coverage.md)
+checks whether the archived return dates can be followed across deadlines.
+
+[Comet V3.1 injury returns](docs/comet-v3-1-injury-readout.md) compares two possible
+return windows for GW16–20. The [minutes review](docs/comet-v3-1-minutes-review.md)
+checks starts, appearances and minutes once official results are final. Both tools run locally.
+
 [Comet V3.1 lone forwards](docs/comet-v3-1-single-forward-readout.md)
 compares starting decisions and substitute chances for clubs with one eligible forward.
 Both changes are offline experiments.

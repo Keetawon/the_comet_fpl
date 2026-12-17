@@ -25,12 +25,15 @@ from fpl.models.football_engine_v3 import (
     match_prediction_from_incumbent_pmfs,
 )
 from fpl.models.player_engine_v3 import (
+    AttackDraw,
     MinuteEvidence,
     PlayerEngineV3,
     PlayerHistoryObs,
     PlayerPredictionV3,
     PlayerV3Hyperparameters,
+    ReturnRole,
     RosterPlayerTarget,
+    ScoringObserver,
 )
 from fpl.storage.v3_penalty_evidence import PenaltyDecision, SideKey, resolve_v3_penalty_evidence
 
@@ -904,12 +907,16 @@ def _check_fixture_availability(
 
 
 class _SimulationOptions(TypedDict, total=False):
+    return_roles: dict[int, ReturnRole]
     minute_evidence: dict[int, MinuteEvidence]
+    attack_evidence: list[AttackDraw]
+    scoring_observer: ScoringObserver
     paired_lineups: bool
     lineup_diagnostics: dict[int, dict[str, float]]
     cameo_timing: bool
     single_forward: bool
     forward_subs: bool
+    forward_pool: bool
 
 
 def predict_horizon_v3(
@@ -933,8 +940,12 @@ def predict_horizon_v3(
     cameo_timing: bool = False,
     single_forward: bool = False,
     forward_subs: bool = False,
+    forward_pool: bool = False,
+    return_roles: Mapping[tuple[int, int], ReturnRole] | None = None,
     fixture_availability: Mapping[tuple[int, int], float] | None = None,
     minute_evidence: dict[tuple[int, int], MinuteEvidence] | None = None,
+    attack_evidence: dict[int, list[AttackDraw]] | None = None,
+    scoring_observer: ScoringObserver | None = None,
 ) -> tuple[
     dict[tuple[int, int], tuple[float, ...]],
     dict[tuple[int, int], PlayerPredictionV3],
@@ -945,6 +956,21 @@ def predict_horizon_v3(
     A V3.1 availability scenario replaces only the listed fixture/player probabilities.
     An optional empty sink collects complete per-leg minute counts after all simulations.
     """
+    if return_roles is not None and (
+        not forward_pool
+        or not return_roles
+        or not fixture_availability
+        or any(
+            not isinstance(key, tuple)
+            or len(key) != 2
+            or any(type(v) is not int or v <= 0 for v in key)
+            or fixture_availability.get(key) != 1.0
+            for key in return_roles
+        )
+    ):
+        raise ValueError("return roles require explicit full availability and forward pool")
+    if forward_pool and not forward_subs:
+        raise ValueError("forward pool requires forward subs")
     if forward_subs and not single_forward:
         raise ValueError("forward subs require single forward selection")
     if single_forward and not (paired_lineups and cameo_timing):
@@ -953,6 +979,18 @@ def predict_horizon_v3(
         raise ValueError("cameo timing requires paired lineups")
     if paired_lineups and not (paired_trials and coherent_exposure):
         raise ValueError("paired lineups require paired trials and coherent exposure")
+    if scoring_observer is not None and attack_evidence is None:
+        raise ValueError("scoring observer requires attack evidence")
+    if attack_evidence is not None and (
+        not isinstance(attack_evidence, dict)
+        or attack_evidence
+        or not paired_lineups
+        or minute_evidence is None
+        or id(attack_evidence) == id(minute_evidence)
+    ):
+        raise ValueError(
+            "attack evidence needs paired lineups, minute evidence and a fresh dictionary"
+        )
     availability_run = (
         fixture_availability is not None or minute_evidence is not None or paired_lineups
     )
@@ -1031,6 +1069,7 @@ def predict_horizon_v3(
     team_scored_out: dict[tuple[int, int], tuple[float, ...]] = dict(incumbent_team_scored)
     player_preds_out: dict[tuple[int, int], PlayerPredictionV3] = {}
     v3_fixture_diagnostics: dict[int, dict[str, Any]] = {}
+    pending_attacks: dict[int, list[AttackDraw]] = {}
     pending_minutes: dict[tuple[int, int], MinuteEvidence] = {}
 
     # Track horizon kickoffs chronologically so multi-GW rest hours reflect earlier horizon GWs
@@ -1150,6 +1189,11 @@ def predict_horizon_v3(
         counts: dict[int, MinuteEvidence] = {}
         lineup_stats: dict[int, dict[str, float]] = {}
         options: _SimulationOptions = {}
+        if attack_evidence is not None:
+            pending_attacks[fix] = []
+            options["attack_evidence"] = pending_attacks[fix]
+        if scoring_observer is not None:
+            options["scoring_observer"] = scoring_observer
         if minute_evidence is not None:
             options["minute_evidence"] = counts
         if paired_lineups:
@@ -1161,6 +1205,12 @@ def predict_horizon_v3(
             options["single_forward"] = True
         if forward_subs:
             options["forward_subs"] = True
+        if forward_pool:
+            options["forward_pool"] = True
+        if return_roles:
+            restored = {code: fs for (fixture, code), fs in return_roles.items() if fixture == fix}
+            if restored:
+                options["return_roles"] = restored
         sim_preds = runtime.player_engine.simulate_fixture(
             match_pred=mp,
             home_roster=h_targets,
@@ -1183,6 +1233,8 @@ def predict_horizon_v3(
             if counts.keys() != expected or sim_preds.keys() != expected:
                 raise ValueError(f"minute evidence coverage differs from fixture {fix} roster")
             pending_minutes.update({(fix, code): count for code, count in counts.items()})
+        if attack_evidence is not None and len(pending_attacks[fix]) != draws:
+            raise ValueError(f"attack evidence incomplete for fixture {fix}")
         for code_p, pred_p in sim_preds.items():
             player_preds_out[(fix, code_p)] = pred_p
 
@@ -1192,4 +1244,6 @@ def predict_horizon_v3(
 
     if minute_evidence is not None:
         minute_evidence.update(pending_minutes)
+    if attack_evidence is not None:
+        attack_evidence.update(pending_attacks)
     return team_scored_out, player_preds_out, v3_fixture_diagnostics

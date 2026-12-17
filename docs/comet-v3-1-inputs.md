@@ -125,7 +125,7 @@ Use the attacking club’s reported shots for both views of a fixture. All 280 t
 
 For outside shots, 276 sides had a measured count that reconciled to total attempts. Three were missing. In fixture 62 Brentford reported ten total shots, ten inside and one outside. The comparison retains the reported inside count and withholds the outside value. The location totals cannot resolve which field is wrong.
 
-Only 40 of 196 complete left, centre and right triplets summed to box attempts. Even excluding matches with a penalty attempt, only 32 of 160 did. Withhold flank ratings pending verification of shot origin, coordinates, team perspective and direction of play.
+Only 40 of 196 complete left, centre and right triplets summed to box attempts. Even excluding matches with a penalty attempt, only 32 of 160 did. V3.1 excludes flank ratings from the modelling plan. Any verified player-level locations belong only in [recent match statistics](comet-v3-1-player-decisions.md#recent-match-statistics).
 
 ### Optional suspension evidence
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from math import fsum
 from random import Random
 from typing import TYPE_CHECKING
 
@@ -90,6 +91,27 @@ def _role_plan(
     return _RolePlan(quota, pool, tuple(probs), total_cap < quota)
 
 
+def _forward_plan(
+    pool: tuple[int, ...], starts: tuple[float, ...], caps: tuple[float, ...], chance: float
+) -> _RolePlan:
+    """Allocate a single slot conditional on using it. Caps apply before conditioning."""
+    mass = fsum(starts)
+    capacity = fsum(caps)
+    if not 0 < chance <= 1 or mass <= 0:
+        raise ValueError("Invalid forward slot probability")
+    if chance <= mass:
+        weights = tuple(p / mass for p in starts)
+    else:
+        # A forced slot can require more mass than the unconstrained starts.
+        # Exhaust individual headroom before relaxing any cap.
+        lower, upper = (starts, caps) if chance <= capacity else (caps, (1.0,) * len(pool))
+        fraction = (chance - fsum(lower)) / (fsum(upper) - fsum(lower))
+        weights = tuple(
+            (p + fraction * (c - p)) / chance for p, c in zip(lower, upper, strict=True)
+        )
+    return _RolePlan(1, pool, weights, capacity < chance)
+
+
 @dataclass(frozen=True, slots=True)
 class _ForwardDecision:
     pooled: float
@@ -132,7 +154,10 @@ class ClubLineup:
         cameo_lengths: tuple[int, ...] = (),
         single_forward: bool = False,
         forward_subs: bool = False,
+        forward_pool: bool = False,
     ) -> None:
+        if forward_pool and not forward_subs:
+            raise ValueError("Forward pool requires the forward substitute control")
         if forward_subs and not single_forward:
             raise ValueError("Forward substitutes require the single-forward decision")
         if not isinstance(cameo_lengths, tuple) or any(
@@ -153,6 +178,8 @@ class ClubLineup:
         self._cameo_lengths = cameo_lengths
         self._single_forward = single_forward
         self._forward_subs = forward_subs
+        self._forward_pool = forward_pool
+        self.pool_draws = 0
         self._cache: dict[tuple[bool, ...], _Options] = {}
         self.fallback_draws = 0
         self.flex_draws = 0
@@ -193,14 +220,18 @@ class ClubLineup:
             s for s in self._shapes if all(k <= c for k, c in zip(s, counts, strict=True))
         )
         choices = shapes or (_fallback(counts),)
+        mixed = (
+            self._single_forward
+            and (counts[2] == 1 or self._forward_pool)
+            and {s[2] for s in shapes} == {0, 1}
+        )
         # One FPL forward on the roster need not start every match. Let an
         # extra midfield player cover the slot at V3's pooled non-start rate.
         flex = {
             s: (s[0], s[1] + 1, 0)
             for s in choices
-            if s[2] == counts[2] == 1 and s[1] < min(counts[1], 7)
+            if s[2] == 1 and (counts[2] == 1 or mixed) and s[1] < min(counts[1], 7)
         }
-        mixed = self._single_forward and counts[2] == 1 and {s[2] for s in shapes} == {0, 1}
         if mixed:
             # A zero-forward observation can also be a one-forward XI by exchanging
             # one eligible MID. Keep the sampled defender count in both directions.
@@ -208,18 +239,36 @@ class ClubLineup:
         forward_start = 1.0
         if flex or mixed:
             outfield = eligible[1] + eligible[2] + eligible[3]
-            forward_start = _scaled_starts(self._states, outfield, 10)[-1]
+            starts = tuple(_scaled_starts(self._states, outfield, 10)[-counts[2] :])
+            forward_start = min(1.0, fsum(starts))
         decision = _mixed_decision(shapes, flex, forward_start) if mixed else None
+        slot = None
+        if decision is not None and counts[2] > 1:
+            slot = _forward_plan(
+                eligible[3],
+                starts,
+                tuple(self._states[i].healthy_cap for i in eligible[3]),
+                decision.feasible,
+            )
         plans = {
             s: tuple(
-                _role_plan(self._states, pool, k) for pool, k in zip(eligible, (1, *s), strict=True)
+                slot
+                if slot is not None and k == 1 and pool == eligible[3]
+                else _role_plan(self._states, pool, k)
+                for pool, k in zip(eligible, (1, *s), strict=True)
             )
             for s in set(choices).union(flex.values())
         }
         return _Options(available, choices, plans, flex, forward_start, not shapes, decision)
 
     def _pair(
-        self, exits: list[tuple[int, int]], bench: list[int], rng: Random
+        self,
+        exits: list[tuple[int, int]],
+        bench: list[int],
+        rng: Random,
+        *,
+        group_member: int | None = None,
+        group_weight: float = 0.0,
     ) -> list[tuple[int, int, int]]:
         """Consume both lists, matching players without replacement by bench propensity."""
         if not bench or not exits:
@@ -227,7 +276,10 @@ class ClubLineup:
         if len(exits) > len(bench):
             rng.shuffle(exits)
         bench.sort(
-            key=lambda i: rng.expovariate(self._states[i].p_sub_if_healthy_bench), reverse=True
+            key=lambda i: rng.expovariate(
+                group_weight if i == group_member else self._states[i].p_sub_if_healthy_bench
+            ),
+            reverse=True,
         )
         pairs = []
         while bench and exits:
@@ -243,6 +295,7 @@ class ClubLineup:
         shape = options.shapes[int(rng.random() * len(options.shapes))]
         u = rng.random()
         bench_forward = None
+        bench_weight = 0.0
         if options.mixed is not None:
             decision = options.mixed
             self.mixed_draws += 1
@@ -260,8 +313,6 @@ class ClubLineup:
             else:
                 self.forced_bench_draws += 1
             self.mixed_starts += shape[2]
-            if self._forward_subs and not shape[2]:
-                bench_forward = options.plans[shape][-1].pool[0]
         elif u >= options.forward_start and shape in options.flex:
             shape = options.flex[shape]
             self.flex_draws += 1
@@ -271,6 +322,19 @@ class ClubLineup:
         unmatched: list[tuple[int, int]] = []
         spare: list[int] = []
         seeds = tuple(rng.getrandbits(128) for _ in _ROLES)
+        if options.mixed is not None and self._forward_subs:
+            forwards = plan[-1].pool
+            self.pool_draws += len(forwards) > 1
+            if not shape[2]:
+                weights = [self._states[i].p_sub_if_healthy_bench for i in forwards]
+                bench_weight = fsum(weights)
+                if len(forwards) == 1:
+                    bench_forward = forwards[0]
+                elif bench_weight > 0:
+                    # One route into the existing MID lottery. Keep all other
+                    # forwards in the ordinary fallback, without duplicate entries.
+                    pick = Random(b"v31-forward-bench:" + seeds[-1].to_bytes(16))
+                    bench_forward = pick.choices(forwards, weights=weights, k=1)[0]
         for role, group, pool, seed in zip(_ROLES, plan, options.available, seeds, strict=True):
             # A return in one role must not move other roles' selection streams.
             stream = Random(seed)
@@ -294,7 +358,11 @@ class ClubLineup:
             bench = [
                 i for i in pool if i not in active and self._states[i].p_sub_if_healthy_bench > 0
             ]
-            pairs.extend(self._pair(exits, bench, stream))
+            pairs.extend(
+                self._pair(
+                    exits, bench, stream, group_member=bench_forward, group_weight=bench_weight
+                )
+            )
             if role != "GK":
                 unmatched.extend(exits)
                 spare.extend(bench)

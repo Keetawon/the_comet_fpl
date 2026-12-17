@@ -4,6 +4,12 @@
 
 The Players page compares forecasts for a starting place, captaincy or a transfer. Its numbers come from the original V3 player engine. Switching views only changes which recorded value the table displays. The optimizer, stored distributions, prices and scheduled website stay as they are.
 
+## Recent match statistics
+
+The 17 December 2026 scope decision excludes left, centre and right defensive weakness ratings from V3.1 team and player forecasts, rankings, captaincy and transfer decisions. Home and away records, opponent strength and playing style remain in scope.
+
+Use the player's recent results to see what happened on the pitch. If verified player-level shot locations become available, show them only alongside the completed match in the player's history. The current data lacks that detail. Leave it unavailable and never assign a club's shot locations to individual players.
+
 ## How to compare
 
 1. Select a forecast and **All** venues. In a verified V3.1 copy the table opens on **Adjusted**. The original next-round availability input is already included. Sort on a single gameweek or a complete range. A saved sort remains in effect.

@@ -4,6 +4,50 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**17 December 2026 · Comet V3.1 assist allocation.** The
+[paired comparison](docs/comet-v3-1-assists-readout.md) preserves every
+team assist and tests two allocations using position and past playing time.
+Both keep the original positional top tens. All five outcome weeks are
+pending. Keep the incumbent and monitor the xA adjustment first.
+
+**17 December 2026 · Comet V3.1 own goals and forward assists.** The
+[paired study](docs/comet-v3-1-own-goals-readout.md) preserves every team
+score and assist. Five-week aggregate xP falls by 0.70% with unchanged
+membership of all positional top tens. The follow-up scorer awaits checked
+GW16–20 results. Investigate positional assist allocation separately.
+
+**17 December 2026 · Comet V3.1 attacking contributions.** The [offline audit](docs/comet-v3-1-attack-readout.md)
+finds 18 opponent own goals in 419 team goals. Test scorer credit separately
+from FPL assist eligibility. Keep the forward assist share under observation
+without changing coefficients. The original control reproduced in full.
+The prospective results remain pending.
+
+**17 December 2026 · Comet V3.1 doubtful absences.** The [offline study](docs/comet-v3-1-doubtful-readout.md)
+isolates recent weighting, absence counts and regular-starter eligibility. Keep
+the weight-only variant as the next comparison candidate. The current sample
+cannot calibrate a player-specific return schedule. All 44 later outcomes remain
+pending. No production switch or adjustment to historical judgments.
+
+**17 December 2026 · Comet V3.1 return roles.** The [local trial](docs/comet-v3-1-return-role-readout.md)
+reproduced both controls, then separated same-day returns from changes in starting
+roles. Observe later flags and final minutes independently. Review the treatment of
+doubtful non-appearances before considering adoption. Live settings stay unchanged.
+
+**17 December 2026 · Comet V3.1 injury follow-up.** The [local reference
+report](docs/comet-v3-1-recovery-readout.md) measures 188 final player-fixtures
+under a [fixed protocol](docs/comet-v3-1-recovery-protocol.md). The GW17–20
+examples keep historical frequencies and conditional simulation separate.
+Same-day appearances warrant prospective study. Fitness, sustained recovery and
+an improvement in forecast accuracy remain unverified.
+
+**17 December 2026 · Comet V3.1 forward competition and availability.** The
+[shared forward decision](docs/comet-v3-1-forward-pool-readout.md) is an offline
+experiment. The [minutes review](docs/comet-v3-1-minutes-review.md) can score it
+against the previous XI and paired V3 after finality. The
+[injury coverage audit](docs/comet-v3-1-injury-coverage.md) tracks date revisions by
+capture. Recovery probabilities and live adoption remain open. Zonal weakness ratings
+are excluded from prediction and selection.
+
 **17 December 2026 · Comet V3.1 lone forwards.** The [replay](docs/comet-v3-1-single-forward-readout.md)
 isolates the starting decision and the opportunity to replace a midfielder. Only two
 clubs qualified at this cutoff. Adoption and prospective accuracy remain open.

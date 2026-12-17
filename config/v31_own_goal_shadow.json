@@ -1,0 +1,8 @@
+{
+  "version": "v3.1_own_goals_1",
+  "ruleset": "2026_27",
+  "replicates": 32,
+  "own_goal_bps": -6,
+  "bps_source": "https://www.premierleague.com/en/news/106533",
+  "points_source": "https://www.premierleague.com/en/news/2174909/fpl-basics-explained-scoring-points"
+}
