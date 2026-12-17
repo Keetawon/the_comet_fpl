@@ -58,6 +58,7 @@ class PlayerHistoryObs:
     recoveries: int | None
     value: int | None
     was_unavailable_zero: bool = False
+    starts_observed: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,6 +268,46 @@ def _on_pitch(entered_after: int, minutes: int, goal_minute: int) -> bool:
     return entered_after < goal_minute <= entered_after + minutes
 
 
+def _check_lineup(
+    intervals: list[tuple[int, int, int]],
+    states: list[PreparedPlayerState],
+    available: list[bool],
+) -> None:
+    """Verify continuous eleven-player coverage, including the goalkeeper, on each draw."""
+    if not 11 <= len(intervals) <= 16:
+        raise ValueError("invalid lineup size")
+    used: set[int] = set()
+    starters = keepers = 0
+    exits: list[tuple[int, bool]] = []
+    entries: list[tuple[int, bool]] = []
+    for i, after, minutes in intervals:
+        if (
+            type(i) is not int
+            or not 0 <= i < len(states)
+            or i in used
+            or not available[i]
+            or type(after) is not int
+            or type(minutes) is not int
+            or after < 0
+            or minutes <= 0
+            or after + minutes > 90
+        ):
+            raise ValueError("invalid lineup player or interval")
+        used.add(i)
+        keeper = states[i].target.position == "GK"
+        if after:
+            if after + minutes != 90:
+                raise ValueError("incomplete lineup replacement")
+            entries.append((after, keeper))
+        else:
+            starters += 1
+            keepers += int(keeper)
+            if minutes < 90:
+                exits.append((minutes, keeper))
+    if starters != 11 or keepers != 1 or sorted(entries) != sorted(exits):
+        raise ValueError("unpaired lineup or missing goalkeeper")
+
+
 class PlayerEngineV3:
     """Point-in-time FPL Player Points Engine with exact availability-conditioned PMF output."""
 
@@ -363,6 +404,51 @@ class PlayerEngineV3:
                 self._pos_cbi_90[pos] = cbi_sum[pos] / dc_90s[pos]
                 self._pos_tkl_90[pos] = tkl_sum[pos] / dc_90s[pos]
                 self._pos_rec_90[pos] = rec_sum[pos] / dc_90s[pos]
+
+    def _recent_lineup_sides(
+        self, team_code: int
+    ) -> list[tuple[tuple[int, int, int], list[PlayerHistoryObs]]]:
+        """Shared cutoff window for starter roles and observed substitute minutes."""
+        fixtures: dict[int, list[PlayerHistoryObs]] = defaultdict(list)
+        for rows in self._by_code.values():
+            for r in rows:
+                if (
+                    r.season == self._target_season
+                    and r.team_code == team_code
+                    and r.kickoff_ts < self._cutoff_ts
+                ):
+                    fixtures[r.fixture].append(r)
+        selected: list[tuple[tuple[int, int, int], list[PlayerHistoryObs]]] = []
+        for side in sorted(
+            fixtures.values(), key=lambda rows: (rows[0].kickoff_ts, rows[0].fixture), reverse=True
+        ):
+            if (
+                len({r.code for r in side}) != len(side)
+                or len({(r.gw, r.kickoff_ts, r.opponent_code, r.was_home) for r in side}) != 1
+                or side[0].opponent_code in (0, team_code)
+                or any(not r.starts_observed or r.starts not in (0, 1) for r in side)
+            ):
+                continue
+            roles = [r.position for r in side if r.starts]
+            shape = (roles.count("DEF"), roles.count("MID"), roles.count("FWD"))
+            if len(roles) == 11 and roles.count("GK") == 1 and sum(shape) == 10:
+                selected.append((shape, side))
+                if len(selected) == 5:
+                    break
+        return selected
+
+    def recent_lineup_shapes(self, team_code: int) -> tuple[tuple[int, int, int], ...]:
+        """Newest five observed starting XIs by FPL position, preserving repetitions."""
+        return tuple(shape for shape, _ in self._recent_lineup_sides(team_code))
+
+    def recent_cameo_lengths(self, team_code: int) -> tuple[int, ...]:
+        """Observed outfield substitute minutes in the same window, newest side first."""
+        return tuple(
+            obs.minutes
+            for _, side in self._recent_lineup_sides(team_code)
+            for obs in sorted(side, key=lambda r: r.code)
+            if obs.starts == 0 and obs.position in ("DEF", "MID", "FWD") and 1 <= obs.minutes <= 30
+        )
 
     def _prepare_club_roster(
         self, roster: Sequence[RosterPlayerTarget]
@@ -689,6 +775,9 @@ class PlayerEngineV3:
         coherent_exposure: bool = False,
         paired_trials: bool = False,
         minute_evidence: dict[int, MinuteEvidence] | None = None,
+        paired_lineups: bool = False,
+        lineup_diagnostics: dict[int, dict[str, int]] | None = None,
+        cameo_timing: bool = False,
     ) -> dict[int, PlayerPredictionV3]:
         """Jointly simulate all players across both clubs in a fixture.
 
@@ -699,14 +788,20 @@ class PlayerEngineV3:
           so downstream `availability_multiplier * expected_points` equals exact unconditional xP
           with zero double-discounting.
 
-        The opt-in V3.1 shadow shares each goal minute across both clubs. It preserves
-        the independent minutes model, so replacements are not paired to outgoing players.
-        The default retains the original exposure draws and seeded results.
+        The V3.1 exposure shadow shares each goal minute across both clubs. Only
+        paired_lineups links outgoing players to replacements. The default retains
+        the original exposure draws and seeded results.
 
         Pass a fresh `minute_evidence` dictionary per fixture to observe every player's
         simulated minutes, including zero available trials. These are raw counts before
         conditioning on availability. No additional trials are drawn.
         """
+        if cameo_timing and not paired_lineups:
+            raise ValueError("cameo timing requires paired lineups")
+        if paired_lineups and not (paired_trials and coherent_exposure):
+            raise ValueError("paired lineups require paired trials and coherent exposure")
+        if lineup_diagnostics is not None and (not paired_lineups or lineup_diagnostics):
+            raise ValueError("lineup diagnostics require paired lineups and an empty dictionary")
         p = self.params
         rng = random.Random(seed)
         rand = rng.random
@@ -726,10 +821,33 @@ class PlayerEngineV3:
         n_h = len(h_states)
         n_tot = len(all_states)
 
+        if paired_lineups:
+            from fpl.models.v31_lineup import ClubLineup
+
+            if (
+                len({s.target.code for s in all_states}) != n_tot
+                or any(s.target.team_code != match_pred.home_code for s in h_states)
+                or any(s.target.team_code != match_pred.away_code for s in a_states)
+                or match_pred.home_code == match_pred.away_code
+                or match_pred.season != self._target_season
+            ):
+                raise ValueError("lineup roster identity mismatch")
+
+            def lineup(states: list[PreparedPlayerState], club: int) -> ClubLineup:
+                shapes = self.recent_lineup_shapes(club)
+                if cameo_timing:
+                    return ClubLineup(states, shapes, cameo_lengths=self.recent_cameo_lengths(club))
+                return ClubLineup(states, shapes)
+
+            h_lineup = lineup(h_states, match_pred.home_code)
+            a_lineup = lineup(a_states, match_pred.away_code)
+
         # Pre-compute unconditional lineup probabilities for the deterministic avail in {0, 1} case
         def solve_club_lineup(
             states_slice: list[PreparedPlayerState], avail_flags: list[bool]
         ) -> tuple[list[float], list[float]]:
+            if paired_lineups:
+                return [], []
             m = len(states_slice)
             gk_i = [i for i in range(m) if states_slice[i].target.position == "GK"]
             out_i = [i for i in range(m) if states_slice[i].target.position != "GK"]
@@ -870,6 +988,26 @@ class PlayerEngineV3:
                 c_prev = c_next
             return active
 
+        def apply_lineup(
+            offset: int,
+            states: list[PreparedPlayerState],
+            flags: list[bool],
+            intervals: list[tuple[int, int, int]],
+            mins_arr: list[int],
+            entered_after: list[int],
+        ) -> list[int]:
+            _check_lineup(intervals, states, flags)
+            active: list[int] = []
+            for local, after, minutes in intervals:
+                idx = offset + local
+                mins_arr[idx] = minutes
+                entered_after[idx] = after
+                active.append(idx)
+                if minute_evidence is not None and after:
+                    sub_appearances[idx] += 1
+                    sub_minutes[idx] += minutes
+            return active
+
         def allocate_team_goals(
             g_scored: int,
             pen_share: float,
@@ -959,7 +1097,8 @@ class PlayerEngineV3:
         trial_seeds = random.Random(seed) if paired_trials else None
         for d_idx in range(draws):
             if trial_seeds is not None:
-                rng.seed(trial_seeds.getrandbits(128))
+                trial_seed = trial_seeds.getrandbits(128)
+                rng.seed(trial_seed)
             # 1. Sample availability flags for doubtful players
             if h_has_doubtful:
                 h_flags = [
@@ -1014,8 +1153,17 @@ class PlayerEngineV3:
 
             # Every starter enters at kickoff, including a keeper playing only 45.
             entry = [0] * n_tot if coherent_exposure else None
-            act_h = sample_club_minutes(0, h_states, h_pst, h_psb, mins, entry)
-            act_a = sample_club_minutes(n_h, a_states, a_pst, a_psb, mins, entry)
+            if paired_lineups:
+                # Independent per-side seeds keep the opposition's lineup unchanged
+                # when a returning player alters selection or substitution counts.
+                assert entry is not None
+                h_draw = h_lineup.sample(h_flags, random.Random(trial_seed << 1))
+                a_draw = a_lineup.sample(a_flags, random.Random((trial_seed << 1) | 1))
+                act_h = apply_lineup(0, h_states, h_flags, h_draw, mins, entry)
+                act_a = apply_lineup(n_h, a_states, a_flags, a_draw, mins, entry)
+            else:
+                act_h = sample_club_minutes(0, h_states, h_pst, h_psb, mins, entry)
+                act_a = sample_club_minutes(n_h, a_states, a_pst, a_psb, mins, entry)
 
             home_times = allocate_team_goals(
                 gh, match_pred.pen_share_home, act_h, mins, npg, pg, ast, entry
@@ -1039,9 +1187,10 @@ class PlayerEngineV3:
                 if entry is not None:
                     against = away_times if is_home else home_times
                     gc_on = sum(_on_pitch(entry[idx], m, minute) for minute in against)
-                    if paired_trials and m < 88:
+                    if paired_trials and m < (90 if cameo_timing else 88):
                         # Keep cards/saves on the control stream when only the
-                        # concession rule changed. Never use these for exposure.
+                        # concession rule changed. A retimed 88/89-minute starter
+                        # played 74 in the control. Never use these for exposure.
                         for _ in range(opp_goals):
                             rand()
                 elif m >= 88 or opp_goals == 0:
@@ -1173,6 +1322,20 @@ class PlayerEngineV3:
                     ga_prob_one=min(1.0, cnt_ga1_cond[idx] * inv),
                     prob_appears_if_fit=min(1.0, cnt_play_cond[idx] * inv),
                 )
+        if lineup_diagnostics is not None:
+            for club, sampler in (
+                (match_pred.home_code, h_lineup),
+                (match_pred.away_code, a_lineup),
+            ):
+                lineup_diagnostics[club] = {
+                    "fallback_draws": sampler.fallback_draws,
+                    "relaxed_draws": sampler.relaxed_draws,
+                    "flex_draws": sampler.flex_draws,
+                    "cross_role_subs": sampler.cross_role_subs,
+                }
+                if cameo_timing:
+                    lineup_diagnostics[club]["timed_subs"] = sampler.timed_subs
+                    lineup_diagnostics[club]["short_subs"] = sampler.short_subs
         if minute_evidence is not None:
             for idx, st in enumerate(all_states):
                 # Only the explicit substitution branch counts as a bench appearance.

@@ -4,6 +4,12 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**16 December 2026 · Comet V3.1 lineups.** The [lineup experiment](docs/comet-v3-1-lineup-experiment.md)
+uses recent observed starting roles and linked replacements. Its replay checks continuous
+coverage, shared goal times and unchanged opponent minutes under a hypothetical return.
+The role assumptions and the effect on accuracy still need prospective testing.
+See the [GW16–20 results and limits](docs/comet-v3-1-lineup-readout.md).
+
 **16 December 2026 · Comet V3.1 fixture availability.** The [offline experiment](docs/comet-v3-1-availability-experiment.md)
 replays all stored legs, measures starts and minutes and isolates conditional suspension
 scenarios. Eligibility authentication, uncertain injury returns, prospective validation and

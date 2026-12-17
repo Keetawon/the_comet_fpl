@@ -189,6 +189,7 @@ def _code_hash() -> str:
         *sorted((root / "src/fpl").rglob("*.py")),
         root / "docs/comet-v3-1-matchup-experiment.md",
         root / "docs/comet-v3-1-availability-experiment.md",
+        root / "docs/comet-v3-1-lineup-experiment.md",
     ]:
         digest.update(p.relative_to(root).as_posix().encode())
         digest.update(hashlib.sha256(p.read_bytes()).digest())

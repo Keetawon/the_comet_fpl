@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, TypeGuard
+from typing import Any, TypedDict, TypeGuard
 
 import duckdb
 import polars as pl
@@ -559,6 +559,7 @@ def build_v3_runtime(
             was_home=bool(r["was_home"]),
             minutes=mins_i,
             starts=starts_i,
+            starts_observed=starts_raw is not None,
             goals=int(r["goals_scored"] or 0),
             est_pen_goals=est_pg,
             pen_attempts=pen_att_i,
@@ -902,6 +903,13 @@ def _check_fixture_availability(
             raise ValueError("availability player does not belong to this fixture")
 
 
+class _SimulationOptions(TypedDict, total=False):
+    minute_evidence: dict[int, MinuteEvidence]
+    paired_lineups: bool
+    lineup_diagnostics: dict[int, dict[str, int]]
+    cameo_timing: bool
+
+
 def predict_horizon_v3(
     runtime: V3PreparedRuntime,
     *,
@@ -919,6 +927,8 @@ def predict_horizon_v3(
     research_ratios: Mapping[int, tuple[float, float]] | None = None,
     coherent_exposure: bool = False,
     paired_trials: bool = False,
+    paired_lineups: bool = False,
+    cameo_timing: bool = False,
     fixture_availability: Mapping[tuple[int, int], float] | None = None,
     minute_evidence: dict[tuple[int, int], MinuteEvidence] | None = None,
 ) -> tuple[
@@ -931,13 +941,19 @@ def predict_horizon_v3(
     A V3.1 availability scenario replaces only the listed fixture/player probabilities.
     An optional empty sink collects complete per-leg minute counts after all simulations.
     """
-    availability_run = fixture_availability is not None or minute_evidence is not None
+    if cameo_timing and not paired_lineups:
+        raise ValueError("cameo timing requires paired lineups")
+    if paired_lineups and not (paired_trials and coherent_exposure):
+        raise ValueError("paired lineups require paired trials and coherent exposure")
+    availability_run = (
+        fixture_availability is not None or minute_evidence is not None or paired_lineups
+    )
     if (
         research_ratios is not None or coherent_exposure or paired_trials or availability_run
     ) and not use_sdp_football_v3:
         raise ValueError("research comparisons require primary V3")
     if availability_run:
-        if research_ratios is not None or coherent_exposure:
+        if research_ratios is not None or (coherent_exposure and not paired_lineups):
             raise ValueError("isolate fixture availability from exposure and pressure")
         if minute_evidence is not None and (
             not isinstance(minute_evidence, dict) or minute_evidence
@@ -1124,6 +1140,15 @@ def predict_horizon_v3(
             hashlib.sha256(f"v3:{base_seed}:{season}:{fix}".encode()).hexdigest()[:12], 16
         )
         counts: dict[int, MinuteEvidence] = {}
+        lineup_stats: dict[int, dict[str, int]] = {}
+        options: _SimulationOptions = {}
+        if minute_evidence is not None:
+            options["minute_evidence"] = counts
+        if paired_lineups:
+            options["paired_lineups"] = True
+            options["lineup_diagnostics"] = lineup_stats
+        if cameo_timing:
+            options["cameo_timing"] = True
         sim_preds = runtime.player_engine.simulate_fixture(
             match_pred=mp,
             home_roster=h_targets,
@@ -1133,8 +1158,14 @@ def predict_horizon_v3(
             max_points=max_points,
             coherent_exposure=coherent_exposure,
             paired_trials=paired_trials,
-            **({"minute_evidence": counts} if minute_evidence is not None else {}),
+            **options,
         )
+        if paired_lineups:
+            if lineup_stats.keys() != {h_code, a_code}:
+                raise ValueError(f"lineup diagnostics missing a club in fixture {fix}")
+            v3_fixture_diagnostics[fix]["lineups"] = {
+                str(team): stats for team, stats in lineup_stats.items()
+            }
         if minute_evidence is not None:
             expected = {t.code for t in h_targets + a_targets}
             if counts.keys() != expected or sim_preds.keys() != expected:

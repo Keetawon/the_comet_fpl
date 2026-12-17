@@ -3,15 +3,21 @@
 import argparse
 import hashlib
 import math
+import multiprocessing
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 from functools import partial
 from pathlib import Path
 
 import duckdb
 
-from fpl.artifacts.prospective_points import ProspectivePointsArtifact, _convolve
+from fpl.artifacts.prospective_points import (
+    ForecastArtifactManifest,
+    ProspectivePointsArtifact,
+    _convolve,
+)
 from fpl.artifacts.v3_score_evidence import read_score_evidence
-from fpl.jobs.v31_replay import Row, check_pmf, prepare, run_copy, write_report
+from fpl.jobs.v31_replay import ReplayInputs, Row, check_pmf, prepare, run_copy, write_report
 from fpl.models.player_engine_v3 import MinuteEvidence, PlayerPredictionV3
 from fpl.models.v3_production_adapter import predict_horizon_v3
 from fpl.validate.v3_fixture_availability import audit_availability
@@ -95,6 +101,82 @@ def _check_pair(control: Row, candidate: Row, *, changed: bool) -> None:
         raise ValueError("unchanged fixture differs from paired control")
 
 
+def _check_lineup_pair(control: Row, candidate: Row) -> None:
+    """Hold the whole team model fixed at the matching availability setting."""
+    if control != {k: v for k, v in candidate.items() if k != "lineups"}:
+        raise ValueError("team forecast changed under the same availability")
+
+
+def _lineup_totals(
+    players: list[MinuteEvidence], stats: Row, draws: int, *, timed: bool = False
+) -> Row:
+    """Conservation concerns realized trials, before any availability reweighting."""
+    minutes = sum(p.total_minutes for p in players)
+    starts = sum(p.starts for p in players)
+    subs = sum(p.sub_appearances for p in players)
+    counters = {"fallback_draws", "relaxed_draws", "flex_draws"}
+    required = counters | {"cross_role_subs"}
+    if timed:
+        required |= {"timed_subs", "short_subs"}
+    if (
+        draws <= 0
+        or any(p.draws != draws for p in players)
+        or minutes != 990 * draws
+        or starts != 11 * draws
+        or not 0 <= subs <= 5 * draws
+        or stats.keys() != required
+        or any(type(n) is not int or n < 0 for n in stats.values())
+        or any(stats[k] > draws for k in counters)
+        or stats["cross_role_subs"] > subs
+        or (timed and not stats["short_subs"] <= stats["timed_subs"] <= subs)
+    ):
+        raise ValueError("inconsistent lineup totals or diagnostics")
+    return {**stats, "starts": starts, "total_minutes": minutes, "sub_appearances": subs}
+
+
+def _check_timing(control: Row, candidate: Row) -> None:
+    for key in ("draws", "available_trials", "starts", "sub_appearances", "sixty_plus"):
+        if control["counts"][key] != candidate["counts"][key]:
+            raise ValueError("substitution timing changed selection or 60+ exposure")
+
+
+type _Arm = tuple[str, dict[Key, float], bool, bool]
+type _Simulation = tuple[
+    dict[Key, tuple[float, ...]],
+    dict[Key, PlayerPredictionV3],
+    dict[int, Row],
+    dict[Key, MinuteEvidence],
+]
+
+
+def _simulate_arm(
+    inputs: ReplayInputs, m: ForecastArtifactManifest, draws: int, arm: _Arm
+) -> _Simulation:
+    label, overrides, paired_lineups, timed = arm
+    minutes: dict[Key, MinuteEvidence] = {}
+    goals, players, diagnostics = predict_horizon_v3(
+        inputs.runtime,
+        season=m.season,
+        gw_from=m.gw_from,
+        schedule=inputs.schedule,
+        team_map=inputs.teams,
+        roster_players=inputs.roster,
+        use_sdp_football_v3=True,
+        incumbent_team_scored={},
+        base_seed=m.base_seed,
+        draws=draws,
+        max_points=m.fixture_points_support_max,
+        include_v3_score_evidence=True,
+        paired_trials=label != "v3",
+        paired_lineups=paired_lineups,
+        cameo_timing=timed,
+        coherent_exposure=paired_lineups,
+        minute_evidence=minutes,
+        fixture_availability=overrides or None,
+    )
+    return goals, players, diagnostics, minutes
+
+
 def _replay(
     con: duckdb.DuckDBPyConnection,
     artifact: ProspectivePointsArtifact,
@@ -102,7 +184,14 @@ def _replay(
     forecast: bytes,
     evidence: bytes | None,
     what_if_code: int | None,
+    lineups: bool = False,
+    cameo_timing: bool = False,
+    workers: int = 1,
 ) -> Row:
+    if workers < 1:
+        raise ValueError("workers must be positive")
+    if cameo_timing and not lineups:
+        raise ValueError("cameo timing requires --lineups")
     m = artifact.manifest
     inputs = prepare(con, artifact, full_horizon=True)
     audit = audit_availability(forecast, inputs.bootstrap, evidence)
@@ -129,26 +218,32 @@ def _replay(
     weeks: dict[Key, Row] = {}
     draws = max(1400, m.monte_carlo_draws)
     runs: dict[str, dict[Key, float]] = {"v3": {}, "paired_v3": {}, **scenarios}
-    for label, overrides in runs.items():
-        minutes: dict[Key, MinuteEvidence] = {}
+    # Each lineup arm has a control with exactly the same availability overrides.
+    matches: dict[str, str] = {}
+    timed_controls: dict[str, str] = {}
+    if lineups:
+        matches = {"lineup": "paired_v3", **{f"lineup_{s}": s for s in scenarios}}
+        if cameo_timing:
+            timed_controls = {f"timed_{arm}": arm for arm in matches}
+            matches.update({arm: matches[ref] for arm, ref in timed_controls.items()})
+        runs.update({arm: runs[ref] for arm, ref in matches.items()})
+    arms = [(key, changes, key in matches, key in timed_controls) for key, changes in runs.items()]
+    simulate = partial(_simulate_arm, inputs, m, draws)
+    # Only prepared, cutoff-known objects cross process boundaries. Spawn workers
+    # without inheriting a database connection and keep control order deterministic.
+    if workers > 1:
+        with ProcessPoolExecutor(
+            max_workers=min(workers, len(arms)), mp_context=multiprocessing.get_context("spawn")
+        ) as pool:
+            simulations = list(pool.map(simulate, arms))
+    else:
+        simulations = [simulate(arm) for arm in arms]
+    for (label, overrides, paired_lineups, timed), simulation in zip(
+        arms, simulations, strict=True
+    ):
+        goals, players, diagnostics, minutes = simulation
         changed = {fixture for fixture, _ in overrides}
-        goals, players, diagnostics = predict_horizon_v3(
-            inputs.runtime,
-            season=m.season,
-            gw_from=m.gw_from,
-            schedule=inputs.schedule,
-            team_map=inputs.teams,
-            roster_players=inputs.roster,
-            use_sdp_football_v3=True,
-            incumbent_team_scored={},
-            base_seed=m.base_seed,
-            draws=draws,
-            max_points=m.fixture_points_support_max,
-            include_v3_score_evidence=True,
-            paired_trials=label != "v3",
-            minute_evidence=minutes,
-            fixture_availability=overrides or None,
-        )
+        changed_sides = {(k[0], saved[k].team_code) for k in overrides}
         if (
             goals.keys() != teams.keys()
             or players.keys() != saved.keys()
@@ -159,6 +254,18 @@ def _replay(
         for key, pmf in goals.items():
             if key[0] not in changed:
                 check_pmf(teams[key].goals_for_distribution, pmf)
+        if paired_lineups:
+            by_side: dict[Key, list[MinuteEvidence]] = {}
+            for k, counts in minutes.items():
+                club = saved[k].team_code
+                if club is None:
+                    raise ValueError("unknown lineup club")
+                by_side.setdefault((k[0], club), []).append(counts)
+            if by_side.keys() != teams.keys():
+                raise ValueError("incomplete lineup sides")
+            for (fix, team), group in by_side.items():
+                stats = diagnostics[fix]["lineups"]
+                stats[str(team)] = _lineup_totals(group, stats[str(team)], draws, timed=timed)
         for fix, diag in sorted(diagnostics.items()):
             game = inputs.targets[fix]
             grid = diag["score_evidence"]["joint_grid"]
@@ -178,6 +285,13 @@ def _replay(
                 and grid != fixtures[fix]["variants"]["v3"]["score_evidence"]["joint_grid"]
             ):
                 raise ValueError("unchanged team forecast differs from control")
+            if paired_lineups:
+                if diag["lineups"].keys() != {
+                    str(fixtures[fix]["home_code"]),
+                    str(fixtures[fix]["away_code"]),
+                }:
+                    raise ValueError("unexpected club lineup")
+                _check_lineup_pair(fixtures[fix]["variants"][matches[label]], diag)
             fixtures[fix]["variants"][label] = diag
         for k, p in sorted(players.items()):
             ref = saved[k]
@@ -202,6 +316,19 @@ def _replay(
             value["source"] = label if k in overrides else "original_bootstrap"
             if label in scenarios:
                 _check_pair(variants["paired_v3"], value, changed=ref.fixture in changed)
+            if paired_lineups:
+                old = variants[matches[label]]
+                if old["counts"]["available_trials"] != minutes[k].available_trials:
+                    raise ValueError("lineup changed availability draws")
+                if timed:
+                    _check_timing(variants[timed_controls[label]], value)
+                if overrides:
+                    base = variants["timed_lineup" if timed else "lineup"]
+                    _check_pair(base, value, changed=ref.fixture in changed)
+                    if (ref.fixture, ref.team_code) not in changed_sides and (
+                        base["counts"] != value["counts"]
+                    ):
+                        raise ValueError("lineup changed opponent minutes")
             variants[label] = value
         for row in artifact.rows:
             wk = row.gw, row.code
@@ -254,6 +381,32 @@ def _replay(
         "evidence_sha256": hashlib.sha256(evidence).hexdigest() if evidence is not None else None,
         "what_if_code": what_if_code,
         "scenarios": {label: sorted(changes) for label, changes in scenarios.items()},
+        **(
+            {
+                "timing_controls": timed_controls,
+                "recent_cameo_lengths": {
+                    str(team): inputs.runtime.player_engine.recent_cameo_lengths(team)
+                    for team in sorted(inputs.names)
+                },
+            }
+            if cameo_timing
+            else {}
+        ),
+        **(
+            {
+                "lineup_controls": matches,
+                "recent_starting_roles": {
+                    str(team): inputs.runtime.player_engine.recent_lineup_shapes(team)
+                    for team in sorted(inputs.names)
+                },
+                "lineup_interpretation": (
+                    "Compare lineup scenarios to lineup. Role counts use FPL positions. "
+                    "The lineup arms also use shared goal times. No return is verified."
+                ),
+            }
+            if lineups
+            else {}
+        ),
         "interpretation": "Conditional only. No verified clearance. Compare to paired_v3.",
         "weekly_dependence": "independent fixture draws including availability",
         "fixtures": list(fixtures.values()),
@@ -268,12 +421,24 @@ def run_availability(
     *,
     evidence: bytes | None = None,
     what_if_code: int | None = None,
+    lineups: bool = False,
+    cameo_timing: bool = False,
+    workers: int = 1,
 ) -> Row:
+    version = "comet_v3.1_lineups_1" if lineups else "comet_v3.1_availability_1"
     return run_copy(
         forecast,
         database,
-        version="comet_v3.1_availability_1",
-        replay=partial(_replay, forecast=forecast, evidence=evidence, what_if_code=what_if_code),
+        version="comet_v3.1_lineups_cameos_1" if cameo_timing else version,
+        replay=partial(
+            _replay,
+            forecast=forecast,
+            evidence=evidence,
+            what_if_code=what_if_code,
+            lineups=lineups,
+            cameo_timing=cameo_timing,
+            workers=workers,
+        ),
     )
 
 
@@ -282,10 +447,19 @@ def main() -> None:
     parser.add_argument("--forecast", type=Path, required=True)
     parser.add_argument("--database", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--lineups", action="store_true", help="Also run paired XIs and linked replacements"
+    )
     mode = parser.add_mutually_exclusive_group()
+    parser.add_argument(
+        "--cameo-timing", action="store_true", help="Test observed short appearances with --lineups"
+    )
     mode.add_argument("--what-if-code", type=int)
     mode.add_argument("--evidence", type=Path)
+    parser.add_argument("--workers", type=int, default=1, help="Parallel replay processes")
     args = parser.parse_args()
+    if args.cameo_timing and not args.lineups:
+        parser.error("--cameo-timing requires --lineups")
     if args.output.exists():
         raise FileExistsError(args.output)
     result = run_availability(
@@ -293,6 +467,9 @@ def main() -> None:
         args.database,
         evidence=args.evidence.read_bytes() if args.evidence else None,
         what_if_code=args.what_if_code,
+        lineups=args.lineups,
+        cameo_timing=args.cameo_timing,
+        workers=args.workers,
     )
     write_report(args.output, result)
     print(

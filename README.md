@@ -1,5 +1,11 @@
 # THE COMET FPL
 
+[Comet V3.1 starting XIs and linked substitutions](docs/comet-v3-1-lineup-experiment.md)
+tests how a returning player changes teammates' minutes. The offline replay checks that
+eleven players cover every minute and compares the same team forecasts and availability
+assumptions. The scheduled model stays unchanged.
+See the [GW16–20 results and limits](docs/comet-v3-1-lineup-readout.md).
+
 [Comet V3.1 availability and minutes](docs/comet-v3-1-availability-experiment.md)
 separates selection, starts, 60-minute chances and points for each fixture. Its offline
 suspension scenarios keep fitness assumptions separate from the published forecast.
