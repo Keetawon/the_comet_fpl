@@ -29,6 +29,7 @@ live_api:
     entry_event_picks: "entry/{manager_id}/event/{event}/picks/"
     entry_transfers: "entry/{manager_id}/transfers/"
     entry_history: "entry/{manager_id}/history/"
+    league_classic_standings: "leagues-classic/{league_id}/standings/?page_standings={page}"
   # Be polite: roughly 1 request/second (section 3.1).
   min_request_interval_seconds: 1.0
   timeout_seconds: 30.0

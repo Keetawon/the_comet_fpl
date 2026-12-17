@@ -1,5 +1,16 @@
 # Repository agent instructions
 
+### Manager transfer-behaviour research tooling (2026-12-17)
+
+`fpl.jobs.capture_manager_sample` / `fpl.jobs.summarise_manager_transfers` capture public
+top-N (overall league 314) or seeded random manager samples and aggregate their net moves,
+hits, chips, free transfers and timing. Descriptive research only: never a model feature,
+ledger/BI/dashboard input or recommendation, and no default changes. Captures carry entry
+ids, so they stay in gitignored `data/` (the job refuses publication directories) and
+standings names are never modelled; only the entry-id-free summary may be shared. The free-
+transfer rule is measured against recorded hit costs and violations are reported, never
+corrected. See `docs/manager-transfer-behaviour.md`.
+
 ### SDP zero-SOT / xGOT production-health repair (2026-11-28)
 
 A DATA/PLUMBING repair, not a model change: no frozen parameter, frozen source file, selector,

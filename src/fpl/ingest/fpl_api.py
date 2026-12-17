@@ -38,6 +38,14 @@ class ApiResponseError(RuntimeError):
     """The API responded, but not usefully."""
 
 
+class ApiNotFoundError(ApiResponseError):
+    """HTTP 404. A subclass so existing `ApiResponseError` handlers keep catching it.
+
+    Distinct because some callers treat a missing resource as data: a sampled entry id that
+    was deleted is an observation about the sample, not a failure of the run.
+    """
+
+
 class _Payload(BaseModel):
     model_config = ConfigDict(extra="ignore", frozen=True)
 
@@ -290,6 +298,28 @@ class ManagerHistory(_Payload):
     chips: list[ManagerChip] = Field(default_factory=list)
 
 
+class LeagueStandingRow(_Payload):
+    """One classic-league standing. Only the entry id, rank and total are modelled.
+
+    The payload also carries the team and manager names. They are deliberately not declared,
+    so `extra="ignore"` drops them and nothing downstream can persist a person's name.
+    """
+
+    entry: int = Field(gt=0)
+    rank: int = Field(gt=0)
+    total: int
+
+
+class LeagueStandingsBlock(_Payload):
+    has_next: bool
+    page: int = Field(gt=0)
+    results: list[LeagueStandingRow] = Field(default_factory=list)
+
+
+class LeagueStandingsPage(_Payload):
+    standings: LeagueStandingsBlock
+
+
 @dataclass(frozen=True, slots=True)
 class SeasonSkew:
     """Whether the fixtures payload belongs to the same season as bootstrap-static.
@@ -408,6 +438,8 @@ class FplApiClient:
                         "proxy or gateway. This is a policy denial, not a server error -- "
                         "retrying will not help."
                     )
+                if response.status_code == 404:
+                    raise ApiNotFoundError(f"{url} returned HTTP 404")
                 if response.status_code < 500:
                     raise ApiResponseError(f"{url} returned HTTP {response.status_code}")
                 last_error = ApiResponseError(f"{url} returned HTTP {response.status_code}")
@@ -479,3 +511,9 @@ class FplApiClient:
 
     def manager_history(self, manager_id: int) -> ManagerHistory:
         return ManagerHistory.model_validate(self.raw_manager_history(manager_id))
+
+    def league_standings(self, league_id: int, page: int) -> LeagueStandingsPage:
+        path = self._config.endpoints["league_classic_standings"].format(
+            league_id=league_id, page=page
+        )
+        return LeagueStandingsPage.model_validate(self.get_json(path))

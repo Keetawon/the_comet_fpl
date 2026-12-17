@@ -1288,6 +1288,10 @@ Only after the ordered dashboard program above, unless an operational blocker re
   hash, or local dashboard freshness claim is recorded here until the controlled local refresh
   produces that evidence.
 
+- **Manager transfer-behaviour research tooling (implemented 2026-12-17, research-only).**
+  Resumable public Top-N/random manager captures plus an entry-id-free per-GW aggregate of
+  net moves, sets, hits, chips, free transfers and timing; deadline-context reason tagging is
+  not ported. No model, read-model or default change. See `docs/manager-transfer-behaviour.md`.
 - measure and contract per-GW availability semantics;
 - design future price-change and future selling-value handling;
 - monitor recorded real-deadline forecasts against finalized outcomes;
