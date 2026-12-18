@@ -118,7 +118,9 @@ def build(path):
     doc["stories"].extend(kept)
     with FplApiClient() as api:
         bootstrap = api.raw_bootstrap_static()
-    result = add_roundup(doc,bootstrap,captured_at=now())
+    captured = now()
+    doc["generated_at"] = captured.isoformat()
+    result = add_roundup(doc,bootstrap,captured_at=captured)
     if result["roundup"]["gw"]!=16 or result["roundup"]["season"]!="2026-27":
         raise ValueError("Wrong deadline")
     stories = result["stories"]
