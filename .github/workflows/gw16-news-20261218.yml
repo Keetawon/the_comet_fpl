@@ -2,13 +2,13 @@ name: Check GW16 news sources
 on:
   push:
     branches: [codex/gw16-news-20261218]
-    paths: ['.github/workflows/gw16-news-20261218.yml']
+    paths: ['.github/workflows/gw16-news-20261218.yml', 'scripts/gw16*']
 permissions:
   contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -21,50 +21,14 @@ jobs:
           python-version: "3.12"
       - name: Install locked publication environment
         run: uv sync --frozen --extra public-data --extra dev
-      - name: Confirm source identities and compare article digests
+      - name: Verify capture and reviewed publication
         run: |
-          uv run python - <<'PY'
-          import hashlib
-          import json
-          import httpx
-          import yaml
-          from pathlib import Path
-          from fpl.ingest import public_news_web as web
-          from fpl.ingest.public_news import NewsCaptureConfig
-          
-          def sha(body):
-              return hashlib.sha256(body).hexdigest()
-          
-          cfg = NewsCaptureConfig.model_validate(yaml.safe_load(Path("config/public_news.yaml").read_text()))
-          pl = next(s for s in cfg.web_sources if s.source_id == 'premier_league_pulselive')
-          def fetch(client, code, item_id):
-              club = cfg.web_clubs[code]
-              if not (cfg.enabled and club.reuse_approved and pl.reuse_approved):
-                  raise ValueError(code)
-              _, raw = web._fetch(client, f"{web.PULSE}text/EN/{item_id}", hosts={web.host(web.PULSE)})
-              row = json.loads(raw)
-              if row["id"] != item_id:
-                  raise ValueError(code)
-              stamp = web._timestamp(row['date'])
-              title = web._plain(row['title'])
-              if item_id == 4797197:
-                  return web.Candidate("https://www.premierleague.com/en/news/4797197", title, code, stamp, web._plain(row['body']), pl.source_id, pl.name)
-              if any(not s.reuse_approved for s in cfg.web_sources if s.club == code and s.adapter == 'club_html'):
-                  raise ValueError(code)
-              hosts = set(club.official_hosts)
-              url, page = web._article(client, row["hotlinkUrl"], hosts=hosts)
-              return web.Candidate(url, title, code, web._published(page) or stamp, web._article_text(page), "official_"+code.lower(), club.official_name)
-          
-          from concurrent.futures import ThreadPoolExecutor
-          def check(pair):
-              code,item_id=pair
-              try:
-                  with httpx.Client() as client:
-                      x = fetch(client, code, item_id)
-                  tags = 'Saka Christmas Zubimendi Palace Kovačić Mateo Hull Sarr Isidor Murillo Van Gravenberch Dijk Goretzka Lindelof Cunha Martinez Heaven de Ligt Rigg Elanga Willock Mitchell Timber Ahanor Calvert-Lewin Hackney Nørgaard Ajer Yarmoliuk Schuster Williams-Barnett Tosin Tonali Dunk McBurnie Belloumi Sadiki Hamer'.split()
-                  print(code, x.published, len(x.text), sha(x.text.encode()), ' '.join(t for t in tags if t in x.text))
-              except Exception as e:
-                  print(code, type(e).__name__)
-          with ThreadPoolExecutor(3) as pool:
-              list(pool.map(check, {"ARS":4797454,"MCI":4797360,"LIV":4797421,"MUN":4797358,"BRE":4797472,"TOT":4797474,"EVE":4797446,"AVL":4797508,"NFO":4797514,"CRY":4797428,"HUL":4797197}.items()))
-          PY
+          uv run pytest -q tests/test_public_news_capture.py
+          uv run python scripts/gw16_edition.py
+      - name: Save only the validated public edition
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: news-gw16
+          path: gw16.json
+          retention-days: 7
+          if-no-files-found: error
