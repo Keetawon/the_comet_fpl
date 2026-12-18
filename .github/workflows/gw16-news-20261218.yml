@@ -13,5 +13,11 @@ jobs:
       - name: Check official article metadata and the previous edition
         run: |
           set -eu
-          curl -fsS --retry 2 --max-time 15 --max-filesize 1000000 -H 'Origin: https://www.premierleague.com' 'https://footballapi.pulselive.com/content/PremierLeague/text/EN/4797197' | jq -e '[.id,.date,.title,(.body|length)]'
-          curl -fsS --retry 2 --max-time 15 --max-filesize 1000000 'https://data.thecometfpl.com/news/current.json' | jq -e '[.generated_at,.roundup.gw,(.stories|length)]'
+          pl='https://footballapi.pulselive.com/content/PremierLeague/text/EN'
+          for id in 4797197 4797360 4797358; do
+            curl -fsS --retry 2 --max-time 15 --max-filesize 1000000 -H 'Origin: https://www.premierleague.com' "$pl/$id" > "$id.json"
+            jq -c '[.id,.date,.title,.hotlinkUrl]' "$id.json"
+            jq -j '.body' "$id.json" | sha256sum
+          done
+          curl -fsS --retry 2 --max-time 15 --max-filesize 1000000 -H 'Origin: https://www.premierleague.com' "$pl/?page=0&pageSize=80" | jq -c '.content[]| select(.title|test("team news|injur|Saka|Zubimendi|Van Dijk|fitness|available|training";"i"))|[.id,.title,.hotlinkUrl]'
+          curl -fsS --retry 2 --max-time 15 --max-filesize 1000000 'https://data.thecometfpl.com/news/current.json' | sha256sum
