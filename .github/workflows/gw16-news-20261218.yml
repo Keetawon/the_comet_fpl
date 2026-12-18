@@ -1,0 +1,17 @@
+name: Check GW16 news sources
+on:
+  push:
+    branches: [codex/gw16-news-20261218]
+    paths: ['.github/workflows/gw16-news-20261218.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Check official article metadata and the previous edition
+        run: |
+          set -eu
+          curl -fsS --retry 2 --max-time 15 --max-filesize 1000000 -H 'Origin: https://www.premierleague.com' 'https://footballapi.pulselive.com/content/PremierLeague/text/EN/4797197' | jq -e '[.id,.date,.title,(.body|length)]'
+          curl -fsS --retry 2 --max-time 15 --max-filesize 1000000 'https://data.thecometfpl.com/news/current.json' | jq -e '[.generated_at,.roundup.gw,(.stories|length)]'
