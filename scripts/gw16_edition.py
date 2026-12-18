@@ -40,7 +40,7 @@ def fetch(client, code, item_id):
 
 
 BASE = "a3e02facf659c2901473b2b1383a150cd5c6aa27d3f4bbdc512b7d6a41025230"
-REVIEW = "25d538e160a173626b334d8562acf2eb8b2faa6c479f528fc65a30999d3d1de7"
+REVIEW = "3892823970bace630adf2cc3883bf1c23c9a2df3ff9659d314e52f10d114e4b2"
 SOURCES = {
     "ARS": [
         4797454,
@@ -99,7 +99,7 @@ def build(path):
         store.append(obs,raw_record)
         counts[obs.source_id]+=1
         names[obs.source_id]=obs.source_name
-        summary = BilingualSummary(title_en=f"{club.team_name} · {title_en}",title_th=f"{club.team_name} · {title_th}",summary_en=en,summary_th=th,category={"NFO":"suspension","BRE":"squad","IPS":"squad"}.get(code,"injury"),has_substantive_update=True)
+        summary = BilingualSummary(title_en=f"{club.team_name} · {title_en}",title_th=title_th,summary_en=en,summary_th=th,category={"NFO":"suspension","BRE":"squad","IPS":"squad"}.get(code,"injury"),has_substantive_update=True)
         record = SummaryRecord(content_sha256=obs.content_sha256,model="Codex-source-reviewed-editorial",prompt_sha256=sha(b"GW16 injury reports in EN and TH. Distinguish absences, doubts and returns. No XI predictions."),summarized_at=now(),summary=summary)
         store.save_summary(record)
         store.review_summary(record,approved=True,reviewed_at=now(),reason="GW16 exact bilingual editorial review "+REVIEW+" and source digest "+SOURCES.get(code,SOURCES["PL"])[1])
