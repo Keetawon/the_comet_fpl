@@ -122,7 +122,11 @@ from fpl.config import (
     repo_root,
 )
 from fpl.features.pit import AsOf, FeatureSource, PointInTimeView
-from fpl.football_configuration import load_football_environment
+from fpl.football_configuration import (
+    INCUMBENT_TEAM_ENGINE,
+    V3_TEAM_ENGINE,
+    load_football_environment,
+)
 from fpl.ingest.player_registry import selectable_player_registry_sha256
 from fpl.models.attacking_assists_baselines import AssistHistoryRow
 from fpl.models.attacking_baselines import (
@@ -1894,8 +1898,12 @@ def predict_prospective_points(
     league_conceded_dist = poisson_pmf(max(league_conceded, 1e-6))
 
     environment_provenance = None
+    incumbent_scored = team_scored
+    incumbent_codes = known_team_codes
+    data_health: dict[int, str | None] = {}
     if use_sdp:
         from fpl.models.sdp_environment import FrozenSdpModel, select_environments
+        from fpl.storage.sdp_diagnostics import fixture_data_health
         from fpl.storage.sdp_runtime import SdpHealthError, SdpState, load_sdp_state
 
         assert environment_config is not None
@@ -1917,6 +1925,10 @@ def predict_prospective_points(
                 error.reason if isinstance(error, SdpHealthError) else "SDP_SCHEMA_FALLBACK"
             )
             state.diagnostics.append(str(error))
+        if v3_runtime is not None:
+            data_health = fixture_data_health(
+                state=state, cutoff=as_of, season=season, schedule=schedule, team_map=team_map
+            )
         team_scored, environment_provenance = select_environments(
             state=state,
             model=model,
@@ -2403,7 +2415,8 @@ def predict_prospective_points(
             fixture_availability=overrides or None,
             use_sdp_football_v3=use_sdp,
             include_v3_score_evidence=include_v3_score_evidence,
-            incumbent_team_scored=team_scored,
+            incumbent_team_scored=incumbent_scored,
+            sdp_data_health=data_health if use_sdp else None,
             base_seed=base_seed,
             draws=max(draws, 1400),
             max_points=max_points,
@@ -2432,7 +2445,9 @@ def predict_prospective_points(
                 v3_league_avg = _stage_a_uses_league_average(
                     team_code=t.team_code,
                     opponent_code=opp_code_v3,
-                    known_team_codes=known_team_codes,
+                    known_team_codes=incumbent_codes
+                    if data_health.get(fixture)
+                    else known_team_codes,
                     opponent_conceded_unresolved=team_scored.get((fixture, opp_code_v3)) is None
                     if opp_code_v3 is not None
                     else True,
@@ -2595,7 +2610,7 @@ def predict_prospective_points(
         stage_a_league_average = _stage_a_uses_league_average(
             team_code=team_code,
             opponent_code=opponent_code,
-            known_team_codes=known_team_codes,
+            known_team_codes=incumbent_codes if data_health.get(fixture) else known_team_codes,
             opponent_conceded_unresolved=opponent_scored is None,
         )
         scored = own_scored if own_scored is not None else league_conceded_dist
@@ -2750,6 +2765,7 @@ def predict_prospective_points(
                 prospective_result,
                 component_names={
                     **prospective_result.component_names,
+                    "team_clean_sheet": V3_TEAM_ENGINE if use_sdp else INCUMBENT_TEAM_ENGINE,
                     "minutes": "context_aware_two_stage_minutes_v3",
                     "goals": "hierarchical_per90_npxg_explicit_penalty_v3",
                     "assists": "hierarchical_per90_xa_setpiece_v3",
@@ -3048,6 +3064,9 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
         component_modes["player_components.model"] = provenance["model"]
         if provenance["model"] == "comet_v3_full_engine":
             component_modes["availability.rule"] = DATED_SUSPENSION_RULE
+            component_modes["football_environment.team_engine"] = result.component_names[
+                "team_clean_sheet"
+            ]
         component_modes["player_components.adoption"] = provenance["scientific_status"]
         component_modes["goal_involvement.serving"] = provenance["serving"]
         if result.goal_involvement_parameters is None:
@@ -3066,6 +3085,7 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
         component_modes["football_environment.provenance"] = canonical(
             result.football_environment_provenance
         )
+        # Legacy arm selector shared by V2 and V3. See team_engine for the serving policy.
         component_modes["football_environment.primary"] = "sdp_v2"
         component_modes["forecast_role"] = "primary"
     manifest = ForecastArtifactManifest(

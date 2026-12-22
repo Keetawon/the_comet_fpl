@@ -150,6 +150,7 @@ def generate_from_capture(
                 [
                     "--db",
                     str(database),
+                    "--register-v3",
                     "--primary",
                     str(output),
                     "--shadow",

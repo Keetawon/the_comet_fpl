@@ -36,6 +36,7 @@ from pathlib import Path
 from typing import Any
 
 import duckdb
+import polars as pl
 
 from fpl.artifacts.prospective_points import ProspectivePointsArtifact
 from fpl.config import load_sources, repo_root
@@ -923,6 +924,44 @@ def _selector_reason(
         else _reason_detail(state, reason, contributing, model_failure, model_failure_detail)
     )
     return reason, contributing, detail
+
+
+def fixture_data_health(
+    *,
+    state: SdpState,
+    cutoff: datetime,
+    season: str,
+    schedule: pl.DataFrame,
+    team_map: dict[int, int],
+) -> dict[int, str | None]:
+    """Check both clubs using the selector's data rules, without a V2 model blocker."""
+    AsOf(cutoff)
+    safe = _safe_rows(state, cutoff)
+    valid_keys = {(r.season, r.fixture, r.team_code) for r in safe}
+    health: dict[int, str | None] = {}
+    for target in schedule.filter(pl.col("was_home")).iter_rows(named=True):
+        home, away = target["team_id"], target["opponent_team_id"]
+        fixture = FixtureInput(
+            fixture=target["fixture"],
+            gw=target["gw"],
+            kickoff=target["kickoff_time"],
+            home_team_id=home,
+            away_team_id=away,
+            home_code=team_map.get(home),
+            away_code=team_map.get(away),
+        )
+        reason, _, _ = _selector_reason(
+            state,
+            safe,
+            valid_keys,
+            fixture_input=fixture,
+            season=season,
+            cutoff=cutoff,
+            model_failure=None,
+            model_failure_detail=None,
+        )
+        health[fixture.fixture] = reason
+    return health
 
 
 def audit_fallbacks(

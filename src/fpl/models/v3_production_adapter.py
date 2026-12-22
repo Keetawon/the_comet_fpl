@@ -17,6 +17,7 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field
 
 from fpl.artifacts.v3_score_evidence import ScoreEvidence
+from fpl.football_configuration import INCUMBENT_TEAM_ENGINE
 from fpl.models.football_engine_v3 import (
     FootballEngineV3,
     HistoricalMatchSide,
@@ -933,6 +934,7 @@ def predict_horizon_v3(
     draws: int,
     max_points: int,
     include_v3_score_evidence: bool = False,
+    sdp_data_health: Mapping[int, str | None] | None = None,
     research_ratios: Mapping[int, tuple[float, float]] | None = None,
     coherent_exposure: bool = False,
     paired_trials: bool = False,
@@ -1076,6 +1078,8 @@ def predict_horizon_v3(
         else:
             entry["away_tid"] = int(r["team_id"])
 
+    if sdp_data_health is not None and set(sdp_data_health) != set(fixture_sides):
+        raise ValueError("SDP data health must cover exactly the scheduled fixtures")
     team_scored_out: dict[tuple[int, int], tuple[float, ...]] = dict(incumbent_team_scored)
     player_preds_out: dict[tuple[int, int], PlayerPredictionV3] = {}
     v3_fixture_diagnostics: dict[int, dict[str, Any]] = {}
@@ -1108,7 +1112,8 @@ def predict_horizon_v3(
             hma_0, hmd_0 = club_missing_base.get(h_code, (0.0, 0.0))
             ama_0, amd_0 = club_missing_base.get(a_code, (0.0, 0.0))
 
-        if use_sdp_football_v3:
+        failure = sdp_data_health[fix] if sdp_data_health is not None else None
+        if use_sdp_football_v3 and failure is None:
             mp: MatchPredictionV3 = runtime.football_engine.predict_fixture(
                 season=season,
                 gw=gw,
@@ -1127,19 +1132,6 @@ def predict_horizon_v3(
             )
             team_scored_out[(fix, h_code)] = mp.home_pmf
             team_scored_out[(fix, a_code)] = mp.away_pmf
-            v3_fixture_diagnostics[fix] = {
-                "lambda_home": round(mp.lambda_home, 5),
-                "lambda_away": round(mp.lambda_away, 5),
-                "cs_home": round(mp.cs_home, 5),
-                "cs_away": round(mp.cs_away, 5),
-                "pen_share_home": round(mp.pen_share_home, 5),
-                "pen_share_away": round(mp.pen_share_away, 5),
-            }
-            if include_v3_score_evidence:
-                evidence = ScoreEvidence.from_prediction(
-                    mp, season=season, gw=gw, fixture=fix, home_code=h_code, away_code=a_code
-                )
-                v3_fixture_diagnostics[fix]["score_evidence"] = evidence.model_dump(mode="json")
         else:
             h_inc = incumbent_team_scored[(fix, h_code)]
             a_inc = incumbent_team_scored[(fix, a_code)]
@@ -1152,6 +1144,29 @@ def predict_horizon_v3(
                 home_pmf=h_inc,
                 away_pmf=a_inc,
             )
+
+        if use_sdp_football_v3:
+            v3_fixture_diagnostics[fix] = {
+                "engine": INCUMBENT_TEAM_ENGINE if failure is not None else "football_engine_v3",
+                "reason": failure if failure is not None else "SDP_DATA_HEALTHY",
+                "lambda_home": round(mp.lambda_home, 5),
+                "lambda_away": round(mp.lambda_away, 5),
+                "cs_home": round(mp.cs_home, 5),
+                "cs_away": round(mp.cs_away, 5),
+                "pen_share_home": round(mp.pen_share_home, 5),
+                "pen_share_away": round(mp.pen_share_away, 5),
+            }
+            # V3-only score evidence requires complete coverage. Never pass off an
+            # independent incumbent score grid as a V3 joint prediction.
+            if include_v3_score_evidence and sdp_data_health and any(sdp_data_health.values()):
+                v3_fixture_diagnostics[fix]["score_evidence_unavailable"] = (
+                    "incumbent_fallback_in_horizon"
+                )
+            elif include_v3_score_evidence:
+                evidence = ScoreEvidence.from_prediction(
+                    mp, season=season, gw=gw, fixture=fix, home_code=h_code, away_code=a_code
+                )
+                v3_fixture_diagnostics[fix]["score_evidence"] = evidence.model_dump(mode="json")
 
         def _make_club_targets(
             club_code: int, rest_h: float | None, cur_gw: int, cur_ko_ts: float, fixture: int

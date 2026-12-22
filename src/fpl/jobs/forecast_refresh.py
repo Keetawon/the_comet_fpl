@@ -15,7 +15,7 @@ from fpl.config import load_sources
 from fpl.ingest.live_snapshot import _payloads_for_capture, capture_payload
 from fpl.jobs import pre_deadline_forecast
 from fpl.jobs.build_db import _sha256
-from fpl.storage.db import connect
+from fpl.storage.db import connect, table_exists
 
 
 def _hash(value: Any) -> str:
@@ -195,16 +195,19 @@ def refresh(
     capture_status: int,
     started_at: datetime,
 ) -> dict[str, Any]:
-    """Caller holds the cycle lock. Only a registered pair becomes publishable."""
+    """Caller holds the cycle lock. Only a registered primary becomes publishable."""
     from fpl.jobs.refresh_dashboard import latest_primary
 
     now = datetime.now(UTC)
     with connect(database, read_only=True) as con:
         state = source_state(con, now=now, season=load_sources().current_season.season)
-        registered = con.execute("SELECT count(*) FROM ledger_sdp_evidence_pair").fetchone()
+        registered = any(
+            table_exists(con, table) and con.execute(f"SELECT 1 FROM {table} LIMIT 1").fetchone()
+            for table in ("ledger_sdp_evidence_pair", "ledger_v3_primary")
+        )
     latest = None
     previous = None
-    if registered and registered[0]:
+    if registered:
         path, _, _ = latest_primary(database, forecasts)
         latest = read_artifact(path).manifest
         sidecar = path.with_suffix(".refresh.json")
