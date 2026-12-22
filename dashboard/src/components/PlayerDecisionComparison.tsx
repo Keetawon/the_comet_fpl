@@ -155,7 +155,7 @@ function Week({ player, week }: { player: PlayerRecord; week: DecisionWeek }) {
       const date = f.kickoff_time && utc(f.kickoff_time) !== "–" ? ukDate.format(new Date(f.kickoff_time)) : null;
       const notice = player.decision?.notice_date;
       const zeroAfter = date && notice && date > notice && leg.date_relation === "after"
-        && player.availability_multiplier === 0 && week.adjusted_xp === 0;
+        && week.schedule === "scheduled" && week.if_available_xp === null && week.adjusted_xp === 0;
       return <div key={leg.fixture} className="border-l-2 pl-2">
         <p>{f.opponent_short_name} ({f.was_home == null ? "–" : f.was_home ? tx("H", "เหย้า") : tx("A", "เยือน")}) · {date ?? tx("Date unknown", "ไม่ทราบวัน")}</p>
         {zeroAfter ? <strong className="text-amber-800 dark:text-amber-300">{tx("Zero after notice date (×0)", "แต้มปรับแล้วเป็นศูนย์หลังวันที่ระบุ (×0)")}</strong>
@@ -238,10 +238,13 @@ function Scores({ players, run, span, basis }: {
       </table>
       {totals.some(t => t.adjusted == null) && <p>{tx("Incomplete schedule. Check the weekly fixtures.",
         "ข้อมูลโปรแกรมไม่ครบ โปรดดูรายละเอียดรายสัปดาห์")}</p>}
-      {players.map((p, i) => p.availability_multiplier === 0 && <p key={p.code}>
-        {i ? "B" : "A"} · {tx("No available trials. A zero multiplier leaves adjusted xP at zero and if-available xP unknown.",
-          "ไม่มีรอบจำลองที่พร้อมลงเล่น ตัวคูณศูนย์ทำให้ xP ปรับแล้วเป็นศูนย์ และไม่มีค่า xP ถ้าพร้อมลงเล่น")}
-      </p>)}
+      {players.map((p, i) => {
+        const weeks = evidence[i].weeks.filter(w => w.gw <= to && w.schedule === "scheduled");
+        return weeks.length > 0 && weeks.every(w => w.if_available_xp === null) && <p key={p.code}>
+          {i ? "B" : "A"} · {tx("No available trials in the scheduled weeks of this range.",
+            "ไม่มีรอบจำลองที่พร้อมลงเล่นในสัปดาห์ที่มีนัดในช่วงที่เลือก")}
+        </p>;
+      })}
     </div>
     <details className="border-t">
       <summary className={summary}>{tx("Forecast inputs and FPL news", "ข้อมูลตอนคาดการณ์และข่าว FPL")}</summary>

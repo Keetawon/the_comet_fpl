@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import sample from "@/data/samplePlayers.json";
 import type { PlayerRecord } from "@/data/types";
 import { decisionRange, eligibleDecision } from "./playerDecisions";
+import { cases, decisionPlayer, run as datedRun } from "./__fixtures__/datedAvailability";
 
 const base = sample.players[0] as PlayerRecord;
 const run = { ...base, gw_from: 1, gw_to: 2 };
@@ -26,6 +27,13 @@ function double(): PlayerRecord {
 
 describe("stored player decisions", () => {
   const unknown = { adjusted: null, conditional: null };
+  it.each(cases)("$name", scenario => {
+    const player = decisionPlayer(base, scenario);
+    expect(eligibleDecision(player, { ...player, ...datedRun }))
+      .toBe(scenario.accepted ? player.decision : null);
+    expect(decisionRange(player, datedRun.gw_from, datedRun.gw_to).adjusted).toBe(scenario.adjusted);
+  });
+
   it("counts a double once, includes a confirmed blank and rejects an incomplete window", () => {
     const player = double();
     expect(eligibleDecision(player, run)).toBe(player.decision);

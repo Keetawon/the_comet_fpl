@@ -364,7 +364,7 @@ const HISTORICAL_DETAIL_COLUMNS: readonly HistoricalDetailColumn[] = [
 function DecisionDetail({ row, gw }: { row: PlayerStatRow; gw: number }) {
   const { tx } = useLanguage();
   const week = row.decisionWeeks?.find(w => w.gw === gw);
-  const { availability_status, chance_of_playing, availability_multiplier } = row.player;
+  const { availability_status, chance_of_playing } = row.player;
   if (!week || week.schedule === "missing") {
     return <p className="text-xs">GW{gw} · {tx("Missing weekly evidence", "ข้อมูลรายสัปดาห์ไม่ครบ")}</p>;
   }
@@ -376,8 +376,8 @@ function DecisionDetail({ row, gw }: { row: PlayerStatRow; gw: number }) {
       <span>{tx("Original flag", "สถานะตอนคาดการณ์")} {availability_status} · {chance_of_playing == null ? "–" : `${chance_of_playing}%`}
         {week.input_role === "carried_forward" && tx(" (carried forward)", " (ใช้สถานะเดิม)")}</span>
       {week.schedule === "blank" && <span>{tx("Blank gameweek", "ไม่มีนัดใน GW นี้")}</span>}
-      {availability_multiplier === 0 && (
-        <span>{tx("No available trials. Raw audit xP", "ไม่มีรอบจำลองที่พร้อมลงเล่น ค่า xP ดิบที่บันทึกไว้")} {fmt(week.raw_xp, 2)}</span>
+      {week.schedule === "scheduled" && week.if_available_xp === null && (
+        <span>{tx("No available trials this week. Raw audit xP", "ไม่มีรอบจำลองที่พร้อมลงเล่นในสัปดาห์นี้ ค่า xP ดิบที่บันทึกไว้")} {fmt(week.raw_xp, 2)}</span>
       )}
     </div>
   );

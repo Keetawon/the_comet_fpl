@@ -19,7 +19,7 @@ from fpl.publish.dashboard_json import (
     validate_dashboard_json,
 )
 from fpl.publish.export import _strict_manifest_content_sha256
-from fpl.publish.v31_player_decisions import build_decision_copy
+from fpl.publish.v31_player_decisions import _Decision, _validate_weeks, build_decision_copy
 from fpl.storage.db import apply_schema
 from fpl.storage.ledger import derive_run_id
 from tests.test_dashboard_json import (
@@ -33,6 +33,45 @@ from tests.test_public_dashboard import _documents, _write_generation
 from tests.test_v3_fixture_availability import sample
 
 type Data = dict[str, Any]
+
+
+_DATED_CASES = json.loads(
+    (
+        Path(__file__).resolve().parents[1]
+        / "dashboard/src/lib/__fixtures__/datedAvailability.json"
+    ).read_bytes()
+)
+
+
+@pytest.mark.parametrize("case", _DATED_CASES["cases"], ids=lambda case: case["name"])
+def test_dated_decision_weeks(case: Data) -> None:
+    run = _DATED_CASES["run"]
+    players = case["player"]
+    calendar = {leg["fixture"]: leg for leg in players["fixtures"]}
+    if extra := case.get("extra_calendar_fixture"):
+        calendar[extra["fixture"]] = extra
+    decision = _Decision(
+        schema_version=1,
+        player_model="comet_v3_full_engine",
+        forecast_role="primary",
+        recorded_at=CREATED_AT.isoformat(),
+        bootstrap_known_at=CREATED_AT.isoformat(),
+        next_gw=run["gw_from"],
+        recent=None,
+        **case["decision"],
+    )
+    dated = case["rule"] == "dated_suspension_v1"
+    if not case["accepted"]:
+        with pytest.raises(ValueError, match=r"inconsistent decision week|invalid original notice"):
+            _validate_weeks(players, decision, run, calendar, dated=dated)
+        return
+    _validate_weeks(players, decision, run, calendar, dated=dated)
+    adjusted = (
+        None
+        if any(w.schedule == "missing" for w in decision.weeks)
+        else sum(w.adjusted_xp for w in decision.weeks)
+    )
+    assert adjusted == case["adjusted"]
 
 
 def digest(path: Path) -> str:

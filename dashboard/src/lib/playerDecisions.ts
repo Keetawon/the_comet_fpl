@@ -23,7 +23,7 @@ function validRecent(recent: PlayerDecision["recent"]): boolean {
       : minutes === null && sixty === null);
 }
 
-function validWeek(player: PlayerRecord, week: DecisionWeek, gw: number): boolean {
+function validWeek(player: PlayerRecord, week: DecisionWeek, gw: number, datedBan: boolean): boolean {
   if (week?.gw !== gw || !Array.isArray(week.legs)
     || week.input_role !== (gw === player.decision?.next_gw ? "next_round" : "carried_forward")
     || !Number.isFinite(week.adjusted_xp) || week.adjusted_xp < 0
@@ -39,10 +39,19 @@ function validWeek(player: PlayerRecord, week: DecisionWeek, gw: number): boolea
   if (!fixtures.length && (week.raw_xp !== 0 || week.adjusted_xp !== 0)) return false;
   if (fixtures.some(f => f.expected_points == null || !Number.isFinite(f.expected_points) || f.expected_points < 0)
     || Math.abs(fixtures.reduce((sum, f) => sum + f.expected_points!, 0) - week.raw_xp) > 1e-9) return false;
-  // Never apply the multiplier in the browser. The publisher verifies the original adjustment.
-  if (player.availability_multiplier === 0 && week.adjusted_xp !== 0) return false;
-  return week.if_available_xp === (player.availability_multiplier === 0 || week.schedule === "missing"
-    ? null : week.raw_xp);
+  // The publisher owns the adjustment. Accept legacy closed weeks and verify any clearance.
+  const closed = week.adjusted_xp === 0 && week.if_available_xp === null;
+  if (player.availability_multiplier === 0) {
+    if (closed) return true;
+    return datedBan && week.schedule === "scheduled"
+      && week.legs.some(leg => leg.date_relation === "on" || leg.date_relation === "after")
+      && week.adjusted_xp === week.raw_xp && week.if_available_xp === week.raw_xp;
+  }
+  // If the first GW was already cleared, a later blank or earlier-dated fixture can be closed.
+  if (player.availability_multiplier === 1 && datedBan && closed
+    && week.input_role === "carried_forward" && week.schedule !== "missing"
+    && week.legs.every(leg => leg.date_relation === "before")) return true;
+  return week.if_available_xp === (week.schedule === "missing" ? null : week.raw_xp);
 }
 
 /** Match a whole, unclipped player to the selected forecast before exposing evidence. */
@@ -74,7 +83,11 @@ export function eligibleDecision(player: PlayerRecord, run: DecisionRun | null):
   }
   if (new Set(player.fixtures.map(f => f.fixture)).size !== player.fixtures.length
     || player.fixtures.some(f => !integer(f.gw, run.gw_from, run.gw_to))) return null;
-  return d.weeks.every((week, i) => validWeek(player, week, run.gw_from + i)) ? d : null;
+  const datedBan = player.chance_of_playing === 0 && (
+    (player.availability_status === "s" && d.notice_kind === "suspension")
+    || (player.availability_status === "n" && d.notice_kind === "parent_club")
+  );
+  return d.weeks.every((week, i) => validWeek(player, week, run.gw_from + i, datedBan)) ? d : null;
 }
 
 export function decisionRange(player: PlayerRecord, from: number, to: number): {

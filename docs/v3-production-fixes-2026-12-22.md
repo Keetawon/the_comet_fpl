@@ -42,3 +42,12 @@ artifact hash, registration time and deadline witness. It creates no SDP
 evidence pair. Refresh selects the latest verified primary across this
 registry and historical SDP pairs by cutoff, registration time and ID,
 then checks the file hash. Existing databases need no backfill.
+
+## V3.1 replay compatibility
+
+`src/fpl/jobs/v31_replay.py` requires V3 as the recorded team engine for
+every fixture. `src/fpl/jobs/v31_availability_shadow.py` replays the saved
+forecast with a control that has no fixture availability overrides and
+checks its distributions against the saved ones. These tools fail closed
+on new vintages with a reopened player or an incumbent fallback. The
+sealed GW16–20 forecast is unaffected.

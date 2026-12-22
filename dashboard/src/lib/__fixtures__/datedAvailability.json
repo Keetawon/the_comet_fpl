@@ -1,0 +1,266 @@
+{
+  "run": { "season": "2026-27", "gw_from": 1, "gw_to": 5 },
+  "cases": [
+    {
+      "name": "reopened suspension, double and blank",
+      "rule": "dated_suspension_v1",
+      "accepted": true,
+      "adjusted": 7.75,
+      "player": {
+        "availability_status": "s",
+        "chance_of_playing": 0,
+        "availability_multiplier": 0,
+        "fixtures": [
+          {"fixture":501,"gw":1,"kickoff_time":"2026-08-23T14:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":502,"gw":2,"kickoff_time":"2026-08-24T23:00:00Z","expected_points":4.25,"opponent_team_code":102,"was_home":true},
+          {"fixture":503,"gw":3,"kickoff_time":"2026-08-24T11:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":504,"gw":3,"kickoff_time":"2026-08-27T15:30:00Z","expected_points":3.5,"opponent_team_code":102,"was_home":true},
+          {"fixture":505,"gw":5,"kickoff_time":"2026-09-04T15:30:00Z","expected_points":0,"opponent_team_code":102,"was_home":true}
+        ]
+      },
+      "decision": {
+        "notice_kind": "suspension",
+        "notice_date": "2026-08-25",
+        "weeks": [
+          {"gw":1,"input_role":"next_round","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":501,"date_relation":"before"}]},
+          {"gw":2,"input_role":"carried_forward","schedule":"scheduled","raw_xp":4.25,"adjusted_xp":4.25,"if_available_xp":4.25,"legs":[{"fixture":502,"date_relation":"on"}]},
+          {"gw":3,"input_role":"carried_forward","schedule":"scheduled","raw_xp":3.5,"adjusted_xp":3.5,"if_available_xp":3.5,"legs":[{"fixture":503,"date_relation":"before"},{"fixture":504,"date_relation":"after"}]},
+          {"gw":4,"input_role":"carried_forward","schedule":"blank","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[]},
+          {"gw":5,"input_role":"carried_forward","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":0,"legs":[{"fixture":505,"date_relation":"after"}]}
+        ]
+      }
+    },
+    {
+      "name": "reopened parent-club ban",
+      "rule": "dated_suspension_v1",
+      "accepted": true,
+      "adjusted": 7.75,
+      "player": {
+        "availability_status": "n",
+        "chance_of_playing": 0,
+        "availability_multiplier": 0,
+        "fixtures": [
+          {"fixture":501,"gw":1,"kickoff_time":"2026-08-23T14:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":502,"gw":2,"kickoff_time":"2026-08-24T23:00:00Z","expected_points":4.25,"opponent_team_code":102,"was_home":true},
+          {"fixture":503,"gw":3,"kickoff_time":"2026-08-24T11:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":504,"gw":3,"kickoff_time":"2026-08-27T15:30:00Z","expected_points":3.5,"opponent_team_code":102,"was_home":true},
+          {"fixture":505,"gw":5,"kickoff_time":"2026-09-04T15:30:00Z","expected_points":0,"opponent_team_code":102,"was_home":true}
+        ]
+      },
+      "decision": {
+        "notice_kind": "parent_club",
+        "notice_date": "2026-08-25",
+        "weeks": [
+          {"gw":1,"input_role":"next_round","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":501,"date_relation":"before"}]},
+          {"gw":2,"input_role":"carried_forward","schedule":"scheduled","raw_xp":4.25,"adjusted_xp":4.25,"if_available_xp":4.25,"legs":[{"fixture":502,"date_relation":"on"}]},
+          {"gw":3,"input_role":"carried_forward","schedule":"scheduled","raw_xp":3.5,"adjusted_xp":3.5,"if_available_xp":3.5,"legs":[{"fixture":503,"date_relation":"before"},{"fixture":504,"date_relation":"after"}]},
+          {"gw":4,"input_role":"carried_forward","schedule":"blank","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[]},
+          {"gw":5,"input_role":"carried_forward","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":0,"legs":[{"fixture":505,"date_relation":"after"}]}
+        ]
+      }
+    },
+    {
+      "name": "past injury notice cannot reopen",
+      "rule": "dated_suspension_v1",
+      "accepted": false,
+      "adjusted": null,
+      "player": {
+        "availability_status": "i",
+        "chance_of_playing": 0,
+        "availability_multiplier": 0,
+        "fixtures": [
+          {"fixture":501,"gw":1,"kickoff_time":"2026-08-23T14:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":502,"gw":2,"kickoff_time":"2026-08-24T23:00:00Z","expected_points":4.25,"opponent_team_code":102,"was_home":true},
+          {"fixture":503,"gw":3,"kickoff_time":"2026-08-24T11:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":504,"gw":3,"kickoff_time":"2026-08-27T15:30:00Z","expected_points":3.5,"opponent_team_code":102,"was_home":true},
+          {"fixture":505,"gw":5,"kickoff_time":"2026-09-04T15:30:00Z","expected_points":0,"opponent_team_code":102,"was_home":true}
+        ]
+      },
+      "decision": {
+        "notice_kind": "injury",
+        "notice_date": "2026-08-25",
+        "weeks": [
+          {"gw":1,"input_role":"next_round","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":501,"date_relation":"before"}]},
+          {"gw":2,"input_role":"carried_forward","schedule":"scheduled","raw_xp":4.25,"adjusted_xp":4.25,"if_available_xp":4.25,"legs":[{"fixture":502,"date_relation":"on"}]},
+          {"gw":3,"input_role":"carried_forward","schedule":"scheduled","raw_xp":3.5,"adjusted_xp":3.5,"if_available_xp":3.5,"legs":[{"fixture":503,"date_relation":"before"},{"fixture":504,"date_relation":"after"}]},
+          {"gw":4,"input_role":"carried_forward","schedule":"blank","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[]},
+          {"gw":5,"input_role":"carried_forward","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":0,"legs":[{"fixture":505,"date_relation":"after"}]}
+        ]
+      }
+    },
+    {
+      "name": "notice kind must match the status",
+      "rule": "dated_suspension_v1",
+      "accepted": false,
+      "adjusted": null,
+      "player": {
+        "availability_status": "s",
+        "chance_of_playing": 0,
+        "availability_multiplier": 0,
+        "fixtures": [
+          {"fixture":501,"gw":1,"kickoff_time":"2026-08-23T14:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":502,"gw":2,"kickoff_time":"2026-08-24T23:00:00Z","expected_points":4.25,"opponent_team_code":102,"was_home":true},
+          {"fixture":503,"gw":3,"kickoff_time":"2026-08-24T11:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":504,"gw":3,"kickoff_time":"2026-08-27T15:30:00Z","expected_points":3.5,"opponent_team_code":102,"was_home":true},
+          {"fixture":505,"gw":5,"kickoff_time":"2026-09-04T15:30:00Z","expected_points":0,"opponent_team_code":102,"was_home":true}
+        ]
+      },
+      "decision": {
+        "notice_kind": "parent_club",
+        "notice_date": "2026-08-25",
+        "weeks": [
+          {"gw":1,"input_role":"next_round","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":501,"date_relation":"before"}]},
+          {"gw":2,"input_role":"carried_forward","schedule":"scheduled","raw_xp":4.25,"adjusted_xp":4.25,"if_available_xp":4.25,"legs":[{"fixture":502,"date_relation":"on"}]},
+          {"gw":3,"input_role":"carried_forward","schedule":"scheduled","raw_xp":3.5,"adjusted_xp":3.5,"if_available_xp":3.5,"legs":[{"fixture":503,"date_relation":"before"},{"fixture":504,"date_relation":"after"}]},
+          {"gw":4,"input_role":"carried_forward","schedule":"blank","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[]},
+          {"gw":5,"input_role":"carried_forward","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":0,"legs":[{"fixture":505,"date_relation":"after"}]}
+        ]
+      }
+    },
+    {
+      "name": "legacy closed vintage with dated notice",
+      "rule": null,
+      "accepted": true,
+      "adjusted": 0,
+      "player": {
+        "availability_status": "s",
+        "chance_of_playing": 0,
+        "availability_multiplier": 0,
+        "fixtures": [
+          {"fixture":501,"gw":1,"kickoff_time":"2026-08-23T14:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":502,"gw":2,"kickoff_time":"2026-08-24T23:00:00Z","expected_points":4.25,"opponent_team_code":102,"was_home":true},
+          {"fixture":503,"gw":3,"kickoff_time":"2026-08-24T11:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":504,"gw":3,"kickoff_time":"2026-08-27T15:30:00Z","expected_points":3.5,"opponent_team_code":102,"was_home":true},
+          {"fixture":505,"gw":5,"kickoff_time":"2026-09-04T15:30:00Z","expected_points":0,"opponent_team_code":102,"was_home":true}
+        ]
+      },
+      "decision": {
+        "notice_kind": "suspension",
+        "notice_date": "2026-08-25",
+        "weeks": [
+          {"gw":1,"input_role":"next_round","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":501,"date_relation":"before"}]},
+          {"gw":2,"input_role":"carried_forward","schedule":"scheduled","raw_xp":4.25,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":502,"date_relation":"on"}]},
+          {"gw":3,"input_role":"carried_forward","schedule":"scheduled","raw_xp":3.5,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":503,"date_relation":"before"},{"fixture":504,"date_relation":"after"}]},
+          {"gw":4,"input_role":"carried_forward","schedule":"blank","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[]},
+          {"gw":5,"input_role":"carried_forward","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":505,"date_relation":"after"}]}
+        ]
+      }
+    },
+    {
+      "name": "missing schedule stays unavailable",
+      "rule": "dated_suspension_v1",
+      "accepted": true,
+      "adjusted": null,
+      "extra_calendar_fixture": {"fixture":505,"gw":5,"kickoff_time":"2026-09-04T15:30:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+      "player": {
+        "availability_status": "s",
+        "chance_of_playing": 0,
+        "availability_multiplier": 0,
+        "fixtures": [
+          {"fixture":501,"gw":1,"kickoff_time":"2026-08-23T14:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":502,"gw":2,"kickoff_time":"2026-08-24T23:00:00Z","expected_points":4.25,"opponent_team_code":102,"was_home":true},
+          {"fixture":503,"gw":3,"kickoff_time":"2026-08-24T11:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":504,"gw":3,"kickoff_time":"2026-08-27T15:30:00Z","expected_points":3.5,"opponent_team_code":102,"was_home":true}
+        ]
+      },
+      "decision": {
+        "notice_kind": "suspension",
+        "notice_date": "2026-08-25",
+        "weeks": [
+          {"gw":1,"input_role":"next_round","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":501,"date_relation":"before"}]},
+          {"gw":2,"input_role":"carried_forward","schedule":"scheduled","raw_xp":4.25,"adjusted_xp":4.25,"if_available_xp":4.25,"legs":[{"fixture":502,"date_relation":"on"}]},
+          {"gw":3,"input_role":"carried_forward","schedule":"scheduled","raw_xp":3.5,"adjusted_xp":3.5,"if_available_xp":3.5,"legs":[{"fixture":503,"date_relation":"before"},{"fixture":504,"date_relation":"after"}]},
+          {"gw":4,"input_role":"carried_forward","schedule":"blank","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[]},
+          {"gw":5,"input_role":"carried_forward","schedule":"missing","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[]}
+        ]
+      }
+    },
+    {
+      "name": "first week already cleared",
+      "rule": "dated_suspension_v1",
+      "accepted": true,
+      "adjusted": 7.75,
+      "player": {
+        "availability_status": "s",
+        "chance_of_playing": 0,
+        "availability_multiplier": 1,
+        "fixtures": [
+          {"fixture":501,"gw":1,"kickoff_time":"2026-08-25T13:30:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":502,"gw":2,"kickoff_time":"2026-08-24T23:00:00Z","expected_points":4.25,"opponent_team_code":102,"was_home":true},
+          {"fixture":503,"gw":3,"kickoff_time":"2026-08-24T11:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":504,"gw":3,"kickoff_time":"2026-08-27T15:30:00Z","expected_points":3.5,"opponent_team_code":102,"was_home":true},
+          {"fixture":505,"gw":5,"kickoff_time":"2026-09-04T15:30:00Z","expected_points":0,"opponent_team_code":102,"was_home":true}
+        ]
+      },
+      "decision": {
+        "notice_kind": "suspension",
+        "notice_date": "2026-08-25",
+        "weeks": [
+          {"gw":1,"input_role":"next_round","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":0,"legs":[{"fixture":501,"date_relation":"on"}]},
+          {"gw":2,"input_role":"carried_forward","schedule":"scheduled","raw_xp":4.25,"adjusted_xp":4.25,"if_available_xp":4.25,"legs":[{"fixture":502,"date_relation":"on"}]},
+          {"gw":3,"input_role":"carried_forward","schedule":"scheduled","raw_xp":3.5,"adjusted_xp":3.5,"if_available_xp":3.5,"legs":[{"fixture":503,"date_relation":"before"},{"fixture":504,"date_relation":"after"}]},
+          {"gw":4,"input_role":"carried_forward","schedule":"blank","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[]},
+          {"gw":5,"input_role":"carried_forward","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":0,"legs":[{"fixture":505,"date_relation":"after"}]}
+        ]
+      }
+    },
+    {
+      "name": "unreleased fixture cannot reopen",
+      "rule": "dated_suspension_v1",
+      "accepted": false,
+      "adjusted": null,
+      "player": {
+        "availability_status": "s",
+        "chance_of_playing": 0,
+        "availability_multiplier": 0,
+        "fixtures": [
+          {"fixture":501,"gw":1,"kickoff_time":"2026-08-23T14:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":502,"gw":2,"kickoff_time":"2026-08-24T15:30:00Z","expected_points":4.25,"opponent_team_code":102,"was_home":true},
+          {"fixture":503,"gw":3,"kickoff_time":"2026-08-24T11:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":504,"gw":3,"kickoff_time":"2026-08-27T15:30:00Z","expected_points":3.5,"opponent_team_code":102,"was_home":true},
+          {"fixture":505,"gw":5,"kickoff_time":"2026-09-04T15:30:00Z","expected_points":0,"opponent_team_code":102,"was_home":true}
+        ]
+      },
+      "decision": {
+        "notice_kind": "suspension",
+        "notice_date": "2026-08-25",
+        "weeks": [
+          {"gw":1,"input_role":"next_round","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":501,"date_relation":"before"}]},
+          {"gw":2,"input_role":"carried_forward","schedule":"scheduled","raw_xp":4.25,"adjusted_xp":4.25,"if_available_xp":4.25,"legs":[{"fixture":502,"date_relation":"before"}]},
+          {"gw":3,"input_role":"carried_forward","schedule":"scheduled","raw_xp":3.5,"adjusted_xp":3.5,"if_available_xp":3.5,"legs":[{"fixture":503,"date_relation":"before"},{"fixture":504,"date_relation":"after"}]},
+          {"gw":4,"input_role":"carried_forward","schedule":"blank","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[]},
+          {"gw":5,"input_role":"carried_forward","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":0,"legs":[{"fixture":505,"date_relation":"after"}]}
+        ]
+      }
+    },
+    {
+      "name": "adjusted must equal raw after clearance",
+      "rule": "dated_suspension_v1",
+      "accepted": false,
+      "adjusted": null,
+      "player": {
+        "availability_status": "s",
+        "chance_of_playing": 0,
+        "availability_multiplier": 0,
+        "fixtures": [
+          {"fixture":501,"gw":1,"kickoff_time":"2026-08-23T14:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":502,"gw":2,"kickoff_time":"2026-08-24T23:00:00Z","expected_points":4.25,"opponent_team_code":102,"was_home":true},
+          {"fixture":503,"gw":3,"kickoff_time":"2026-08-24T11:00:00Z","expected_points":0,"opponent_team_code":102,"was_home":true},
+          {"fixture":504,"gw":3,"kickoff_time":"2026-08-27T15:30:00Z","expected_points":3.5,"opponent_team_code":102,"was_home":true},
+          {"fixture":505,"gw":5,"kickoff_time":"2026-09-04T15:30:00Z","expected_points":0,"opponent_team_code":102,"was_home":true}
+        ]
+      },
+      "decision": {
+        "notice_kind": "suspension",
+        "notice_date": "2026-08-25",
+        "weeks": [
+          {"gw":1,"input_role":"next_round","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[{"fixture":501,"date_relation":"before"}]},
+          {"gw":2,"input_role":"carried_forward","schedule":"scheduled","raw_xp":4.25,"adjusted_xp":3,"if_available_xp":4.25,"legs":[{"fixture":502,"date_relation":"on"}]},
+          {"gw":3,"input_role":"carried_forward","schedule":"scheduled","raw_xp":3.5,"adjusted_xp":3.5,"if_available_xp":3.5,"legs":[{"fixture":503,"date_relation":"before"},{"fixture":504,"date_relation":"after"}]},
+          {"gw":4,"input_role":"carried_forward","schedule":"blank","raw_xp":0,"adjusted_xp":0,"if_available_xp":null,"legs":[]},
+          {"gw":5,"input_role":"carried_forward","schedule":"scheduled","raw_xp":0,"adjusted_xp":0,"if_available_xp":0,"legs":[{"fixture":505,"date_relation":"after"}]}
+        ]
+      }
+    }
+  ]
+}

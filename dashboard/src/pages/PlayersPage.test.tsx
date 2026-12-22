@@ -12,6 +12,7 @@ import teamsSample from "@/data/sampleFixtureMatrix.json";
 import nextGwSample from "@/data/sampleNextGw.json";
 import horizonsSample from "@/data/samplePlayerHorizons.json";
 import summarySample from "@/data/sampleSummary.json";
+import { decisionPlayer } from "@/lib/__fixtures__/datedAvailability";
 import type {
   NextGwPlan,
   PlayerActualFixture,
@@ -318,6 +319,21 @@ afterEach(() => {
 });
 
 describe("PlayersPage", () => {
+  it("shows the adjusted total and weekly xP after a dated suspension", async () => {
+    const user = userEvent.setup();
+    const player = decisionPlayer(playersWithActuals[0]);
+    vi.mocked(loadPlayers).mockResolvedValueOnce({ players: [player], manifest: null });
+    render(<PlayersPage />);
+    const header = await screen.findByRole("columnheader", { name: "5GW Adjusted xP" });
+    const index = within(header.closest("table")!).getAllByRole("columnheader").indexOf(header);
+    const expand = screen.getByRole("button", { name: "Expand fixtures" });
+    expect(within(expand.closest("tr")!).getAllByRole("cell")[index]).toHaveTextContent("7.75");
+    expect(screen.getByTitle("Adjusted xP GW2")).toHaveTextContent("4.25");
+    expect(screen.getByTitle("Adjusted xP GW3")).toHaveTextContent("3.50");
+    await user.click(expand);
+    expect(screen.getAllByText(/No available trials this week/)).toHaveLength(1);
+  });
+
   it("ranks one V3 basis across filters, current reports, saved sorts and vintage changes", async () => {
     const user = userEvent.setup();
     const source = playersWithActuals[0];
