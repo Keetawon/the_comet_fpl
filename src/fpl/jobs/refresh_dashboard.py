@@ -55,8 +55,14 @@ def latest_primary(database: Path, forecasts: Path) -> tuple[Path, str, str]:
                 ON r.run_id = v.run_id AND r.artifact_sha256 = v.artifact_sha256""")
         row = None
         if candidates:
+            # Sort by timestamps in DuckDB. Fetching TIMESTAMPTZ would require pytz.
+            union = " UNION ALL ".join(candidates)
             row = con.execute(
-                " UNION ALL ".join(candidates) + " ORDER BY 4 DESC, 5 DESC, 6 DESC LIMIT 1"
+                f"""SELECT artifact_sha256, season, run_id
+                    FROM ({union}) AS candidates(
+                        artifact_sha256, season, run_id, as_of, registered_at, tie_id
+                    )
+                    ORDER BY as_of DESC, registered_at DESC, tie_id DESC LIMIT 1"""
             ).fetchone()
     if row is None:
         raise ValueError("no registered primary forecast; run pre_deadline_forecast first")
