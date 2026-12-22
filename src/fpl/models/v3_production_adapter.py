@@ -995,7 +995,10 @@ def predict_horizon_v3(
         fixture_availability is not None or minute_evidence is not None or paired_lineups
     )
     if (
-        research_ratios is not None or coherent_exposure or paired_trials or availability_run
+        research_ratios is not None
+        or coherent_exposure
+        or paired_trials
+        or minute_evidence is not None
     ) and not use_sdp_football_v3:
         raise ValueError("research comparisons require primary V3")
     if availability_run:
@@ -1008,6 +1011,13 @@ def predict_horizon_v3(
         _check_fixture_availability(
             fixture_availability, season, gw_from, schedule, team_map, roster_players
         )
+        if not use_sdp_football_v3 and fixture_availability is not None:
+            # The incumbent arm accepts only the same zero-to-one clearances as production.
+            original = {p["code"]: p["avail_mult"] for p in roster_players}
+            if not fixture_availability or any(
+                original[c] != 0 or v != 1 for (_, c), v in fixture_availability.items()
+            ):
+                raise ValueError("research comparisons require primary V3")
     if research_ratios is not None and coherent_exposure:
         raise ValueError("isolate the player exposure and pressure comparisons")
     if research_ratios is not None and set(research_ratios) != set(schedule["fixture"]):

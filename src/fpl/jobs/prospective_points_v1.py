@@ -72,9 +72,9 @@ Prospective-specific behaviour, all documented in the output record:
     semantics of its immutable 2026-08-07 run.
   * **No transfer rescaling.** Stage C V1 carries a transferred player's own trailing rate to his
     new club without rescaling to the destination team's scale (a documented Stage C V1 limitation).
-  * **Availability overlay.** The raw model does NOT consume availability. A transparent post-model
-    overlay (``status`` / ``chance_of_playing_next_round`` from the deadline bootstrap) is reported
-    ALONGSIDE the raw expected points, never folded into the distribution.
+  * **Availability overlay.** V3 also uses the cutoff-known probabilities in team sheets and
+    missing-player impact, with dated suspensions resolved per fixture. Earlier player engines
+    report a player-level overlay alongside raw expected points.
   * **BPS residual proxies are trailing.** A future fixture has no realised ICT, so the BPS
     residual's ``influence`` / ``creativity`` inputs are each player's trailing mean under the
     cutoff (0 when the player has no history), never a realised target value.
@@ -113,6 +113,7 @@ from fpl.artifacts.prospective_points import (
     build_artifact_rows,
     write_artifact_atomic,
 )
+from fpl.availability import DATED_SUSPENSION_RULE, ban_end, cleared
 from fpl.config import (
     config_dir,
     load_phase2_evaluation,
@@ -279,6 +280,7 @@ class LivePlayerMetadata:
     selected_by_percent: float | None
     status: str
     chance_of_playing: float | None
+    news: str | None = None
 
 
 def live_bootstrap_snapshot(
@@ -326,8 +328,7 @@ def team_code_map_live(snapshot: LiveBootstrapSnapshot) -> dict[int, int]:
 def player_metadata_live(snapshot: LiveBootstrapSnapshot) -> dict[int, LivePlayerMetadata]:
     """Deadline-known bootstrap metadata keyed by stable player ``code``.
 
-    Nullable ownership and chance values stay nullable. They feed the artifact and the reported
-    availability overlay only; neither changes a stored raw points distribution.
+    Nullable ownership and chance values stay nullable. Only V3 uses dated notices.
     """
     out: dict[int, LivePlayerMetadata] = {}
     for element in snapshot.data["elements"]:
@@ -346,6 +347,7 @@ def player_metadata_live(snapshot: LiveBootstrapSnapshot) -> dict[int, LivePlaye
             selected_by_percent=None if selected is None else float(selected),
             status=str(element.get("status", "a")),
             chance_of_playing=None if chance is None else float(chance),
+            news=element.get("news"),
         )
     return out
 
@@ -2371,6 +2373,14 @@ def predict_prospective_points(
     # 5. Joint per-fixture composition -> full-points distribution per player.
     v3_player_preds: dict[tuple[int, int], PlayerPredictionV3] = {}
     if v3_runtime is not None:
+        overrides: dict[tuple[int, int], float] = {}
+        for player in player_metadata:
+            meta = live_metadata[player.code]
+            end = ban_end(meta.status, meta.chance_of_playing, meta.news, int(season[:4]))
+            if end is not None:
+                for leg in fixtures_by_team.get(player.team_id, ()):
+                    if cleared(leg["kickoff_time"], end):
+                        overrides[leg["fixture"], player.code] = 1.0
         v3_roster_dicts = [
             {
                 "code": m.code,
@@ -2390,6 +2400,7 @@ def predict_prospective_points(
             schedule=schedule,
             team_map=team_map,
             roster_players=v3_roster_dicts,
+            fixture_availability=overrides or None,
             use_sdp_football_v3=use_sdp,
             include_v3_score_evidence=include_v3_score_evidence,
             incumbent_team_scored=team_scored,
@@ -2416,7 +2427,7 @@ def predict_prospective_points(
                 metadata = live_metadata[t.code]
                 status = metadata.status
                 chance = metadata.chance_of_playing
-                mult = availability_multiplier(status, chance)
+                mult = overrides.get((fixture, t.code), availability_multiplier(status, chance))
                 opp_code_v3 = team_map.get(t.opponent_team_id)
                 v3_league_avg = _stage_a_uses_league_average(
                     team_code=t.team_code,
@@ -2906,6 +2917,7 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
             expected_bonus=record.expected_bonus,
             distribution=record.distribution,
             stage_a_league_average_team=record.stage_a_league_average_team,
+            availability_multiplier=record.availability_multiplier,
         )
         for record in result.records
     )
@@ -3034,6 +3046,8 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
             sha256=provenance["goal_involvement_config_sha256"],
         )
         component_modes["player_components.model"] = provenance["model"]
+        if provenance["model"] == "comet_v3_full_engine":
+            component_modes["availability.rule"] = DATED_SUSPENSION_RULE
         component_modes["player_components.adoption"] = provenance["scientific_status"]
         component_modes["goal_involvement.serving"] = provenance["serving"]
         if result.goal_involvement_parameters is None:

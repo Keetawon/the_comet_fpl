@@ -358,6 +358,7 @@ class ArtifactFixtureInput:
     expected_bonus: float
     distribution: tuple[float, ...]
     stage_a_league_average_team: bool
+    availability_multiplier: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -381,6 +382,22 @@ def _convolve(left: tuple[float, ...], right: tuple[float, ...]) -> tuple[float,
         for right_index, right_mass in enumerate(right):
             out[left_index + right_index] += left_mass * right_mass
     return tuple(out)
+
+
+def gameweek_multiplier(
+    original: float, legs: list[tuple[float, tuple[float, ...], float]]
+) -> float:
+    """A banned leg contributes exactly zero to the convolution and its bonus."""
+    if not legs:
+        return original
+    values = {mult for mult, _, _ in legs}
+    if len(values) == 1:
+        return legs[0][0]
+    if original == 0 and len(legs) == 2 and values == {0.0, 1.0}:
+        for mult, pmf, bonus in legs:
+            if mult == 0 and pmf and pmf[0] == 1 and not any(pmf[1:]) and bonus == 0:
+                return 1.0
+    raise ArtifactError("unsupported mixed fixture availability")
 
 
 def build_artifact_rows(
@@ -416,6 +433,30 @@ def build_artifact_rows(
         for code in sorted(players_by_code):
             player = players_by_code[code]
             cells = sorted(grouped.get((gw, code), ()), key=lambda cell: cell.fixture)
+            if any(
+                cell.availability_multiplier is not None
+                and cell.availability_multiplier != player.availability_multiplier
+                and not (
+                    player.availability_status in {"s", "n"}
+                    and player.chance_of_playing == player.availability_multiplier == 0
+                    and cell.availability_multiplier == 1
+                )
+                for cell in cells
+            ):
+                raise ArtifactError("unexpected fixture availability change")
+            multiplier = gameweek_multiplier(
+                player.availability_multiplier,
+                [
+                    (
+                        cell.availability_multiplier
+                        if cell.availability_multiplier is not None
+                        else player.availability_multiplier,
+                        cell.distribution,
+                        cell.expected_bonus,
+                    )
+                    for cell in cells
+                ],
+            )
             distribution: tuple[float, ...] = (1.0,)
             expected_bonus = 0.0
             for cell in cells:
@@ -435,11 +476,11 @@ def build_artifact_rows(
                     selected_by_percent=player.selected_by_percent,
                     availability_status=player.availability_status,
                     chance_of_playing=player.chance_of_playing,
-                    availability_multiplier=player.availability_multiplier,
+                    availability_multiplier=multiplier,
                     fixture_ids=tuple(cell.fixture for cell in cells),
                     kickoff_times=tuple(cell.kickoff_time for cell in cells),
                     expected_points=expected,
-                    availability_adjusted_expected_points=player.availability_multiplier * expected,
+                    availability_adjusted_expected_points=multiplier * expected,
                     expected_bonus=expected_bonus,
                     distribution=distribution,
                     cold_start_player=player.cold_start_player,

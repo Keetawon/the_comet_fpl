@@ -1816,8 +1816,7 @@ def _build_players(
                 "availability_status": row["availability_status"],
                 "chance_of_playing": row["chance_of_playing"],
                 "availability_multiplier": row["availability_multiplier"],
-                # Availability is a reported overlay valid for the first forecast gameweek;
-                # the ledger repeats it for later ones.  Passed through, never folded in.
+                # First forecast GW only. Later V3 multipliers may differ by fixture date.
                 # This is the forecast's own provenance flag, not a browser inference from form.
                 "cold_start_player": row["cold_start_player"],
                 "form": windows.get(code),
