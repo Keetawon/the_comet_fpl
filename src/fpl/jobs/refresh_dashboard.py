@@ -30,7 +30,7 @@ from fpl.jobs.build_sdp_dashboard import build
 from fpl.jobs.operational_disk import check_disk_space
 from fpl.jobs.operational_lock import _pid_alive, operational_lock
 from fpl.jobs.operational_retention import _verify_backup, create_recovery, prune_runs
-from fpl.storage.db import connect, default_db_path
+from fpl.storage.db import connect, default_db_path, table_exists
 from fpl.storage.outcomes import attach_finalized_outcomes
 
 
@@ -42,10 +42,28 @@ def digest(path: Path) -> str:
 def latest_primary(database: Path, forecasts: Path) -> tuple[Path, str, str]:
     """Use the actually registered primary; never select a file by its name or mtime."""
     with connect(database, read_only=True) as con:
-        row = con.execute("""SELECT p.primary_artifact_sha256, p.season, p.primary_run_id
-            FROM ledger_sdp_evidence_pair p JOIN ledger_forecast_run r
-            ON r.run_id = p.primary_run_id AND r.artifact_sha256 = p.primary_artifact_sha256
-            ORDER BY p.as_of DESC, p.created_at DESC, p.prediction_id DESC LIMIT 1""").fetchone()
+        candidates = []
+        if table_exists(con, "ledger_sdp_evidence_pair"):
+            candidates.append("""SELECT p.primary_artifact_sha256, p.season, p.primary_run_id,
+                p.as_of, p.created_at, p.prediction_id
+                FROM ledger_sdp_evidence_pair p JOIN ledger_forecast_run r
+                ON r.run_id = p.primary_run_id AND r.artifact_sha256 = p.primary_artifact_sha256""")
+        if table_exists(con, "ledger_v3_primary"):
+            candidates.append("""SELECT r.artifact_sha256, r.season, r.run_id,
+                r.as_of, v.registered_at, r.run_id
+                FROM ledger_v3_primary v JOIN ledger_forecast_run r
+                ON r.run_id = v.run_id AND r.artifact_sha256 = v.artifact_sha256""")
+        row = None
+        if candidates:
+            # Sort by timestamps in DuckDB. Fetching TIMESTAMPTZ would require pytz.
+            union = " UNION ALL ".join(candidates)
+            row = con.execute(
+                f"""SELECT artifact_sha256, season, run_id
+                    FROM ({union}) AS candidates(
+                        artifact_sha256, season, run_id, as_of, registered_at, tie_id
+                    )
+                    ORDER BY as_of DESC, registered_at DESC, tie_id DESC LIMIT 1"""
+            ).fetchone()
     if row is None:
         raise ValueError("no registered primary forecast; run pre_deadline_forecast first")
     matches = [p for p in sorted(forecasts.glob("*.jsonl")) if digest(p) == row[0]]

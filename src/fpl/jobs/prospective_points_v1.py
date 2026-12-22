@@ -72,9 +72,9 @@ Prospective-specific behaviour, all documented in the output record:
     semantics of its immutable 2026-08-07 run.
   * **No transfer rescaling.** Stage C V1 carries a transferred player's own trailing rate to his
     new club without rescaling to the destination team's scale (a documented Stage C V1 limitation).
-  * **Availability overlay.** The raw model does NOT consume availability. A transparent post-model
-    overlay (``status`` / ``chance_of_playing_next_round`` from the deadline bootstrap) is reported
-    ALONGSIDE the raw expected points, never folded into the distribution.
+  * **Availability overlay.** V3 also uses the cutoff-known probabilities in team sheets and
+    missing-player impact, with dated suspensions resolved per fixture. Earlier player engines
+    report a player-level overlay alongside raw expected points.
   * **BPS residual proxies are trailing.** A future fixture has no realised ICT, so the BPS
     residual's ``influence`` / ``creativity`` inputs are each player's trailing mean under the
     cutoff (0 when the player has no history), never a realised target value.
@@ -113,6 +113,7 @@ from fpl.artifacts.prospective_points import (
     build_artifact_rows,
     write_artifact_atomic,
 )
+from fpl.availability import DATED_SUSPENSION_RULE, ban_end, cleared
 from fpl.config import (
     config_dir,
     load_phase2_evaluation,
@@ -121,7 +122,11 @@ from fpl.config import (
     repo_root,
 )
 from fpl.features.pit import AsOf, FeatureSource, PointInTimeView
-from fpl.football_configuration import load_football_environment
+from fpl.football_configuration import (
+    INCUMBENT_TEAM_ENGINE,
+    V3_TEAM_ENGINE,
+    load_football_environment,
+)
 from fpl.ingest.player_registry import selectable_player_registry_sha256
 from fpl.models.attacking_assists_baselines import AssistHistoryRow
 from fpl.models.attacking_baselines import (
@@ -279,6 +284,7 @@ class LivePlayerMetadata:
     selected_by_percent: float | None
     status: str
     chance_of_playing: float | None
+    news: str | None = None
 
 
 def live_bootstrap_snapshot(
@@ -326,8 +332,7 @@ def team_code_map_live(snapshot: LiveBootstrapSnapshot) -> dict[int, int]:
 def player_metadata_live(snapshot: LiveBootstrapSnapshot) -> dict[int, LivePlayerMetadata]:
     """Deadline-known bootstrap metadata keyed by stable player ``code``.
 
-    Nullable ownership and chance values stay nullable. They feed the artifact and the reported
-    availability overlay only; neither changes a stored raw points distribution.
+    Nullable ownership and chance values stay nullable. Only V3 uses dated notices.
     """
     out: dict[int, LivePlayerMetadata] = {}
     for element in snapshot.data["elements"]:
@@ -346,6 +351,7 @@ def player_metadata_live(snapshot: LiveBootstrapSnapshot) -> dict[int, LivePlaye
             selected_by_percent=None if selected is None else float(selected),
             status=str(element.get("status", "a")),
             chance_of_playing=None if chance is None else float(chance),
+            news=element.get("news"),
         )
     return out
 
@@ -1892,8 +1898,12 @@ def predict_prospective_points(
     league_conceded_dist = poisson_pmf(max(league_conceded, 1e-6))
 
     environment_provenance = None
+    incumbent_scored = team_scored
+    incumbent_codes = known_team_codes
+    data_health: dict[int, str | None] = {}
     if use_sdp:
         from fpl.models.sdp_environment import FrozenSdpModel, select_environments
+        from fpl.storage.sdp_diagnostics import fixture_data_health
         from fpl.storage.sdp_runtime import SdpHealthError, SdpState, load_sdp_state
 
         assert environment_config is not None
@@ -1915,6 +1925,10 @@ def predict_prospective_points(
                 error.reason if isinstance(error, SdpHealthError) else "SDP_SCHEMA_FALLBACK"
             )
             state.diagnostics.append(str(error))
+        if v3_runtime is not None:
+            data_health = fixture_data_health(
+                state=state, cutoff=as_of, season=season, schedule=schedule, team_map=team_map
+            )
         team_scored, environment_provenance = select_environments(
             state=state,
             model=model,
@@ -2371,6 +2385,14 @@ def predict_prospective_points(
     # 5. Joint per-fixture composition -> full-points distribution per player.
     v3_player_preds: dict[tuple[int, int], PlayerPredictionV3] = {}
     if v3_runtime is not None:
+        overrides: dict[tuple[int, int], float] = {}
+        for player in player_metadata:
+            meta = live_metadata[player.code]
+            end = ban_end(meta.status, meta.chance_of_playing, meta.news, int(season[:4]))
+            if end is not None:
+                for leg in fixtures_by_team.get(player.team_id, ()):
+                    if cleared(leg["kickoff_time"], end):
+                        overrides[leg["fixture"], player.code] = 1.0
         v3_roster_dicts = [
             {
                 "code": m.code,
@@ -2390,9 +2412,11 @@ def predict_prospective_points(
             schedule=schedule,
             team_map=team_map,
             roster_players=v3_roster_dicts,
+            fixture_availability=overrides or None,
             use_sdp_football_v3=use_sdp,
             include_v3_score_evidence=include_v3_score_evidence,
-            incumbent_team_scored=team_scored,
+            incumbent_team_scored=incumbent_scored,
+            sdp_data_health=data_health if use_sdp else None,
             base_seed=base_seed,
             draws=max(draws, 1400),
             max_points=max_points,
@@ -2416,12 +2440,14 @@ def predict_prospective_points(
                 metadata = live_metadata[t.code]
                 status = metadata.status
                 chance = metadata.chance_of_playing
-                mult = availability_multiplier(status, chance)
+                mult = overrides.get((fixture, t.code), availability_multiplier(status, chance))
                 opp_code_v3 = team_map.get(t.opponent_team_id)
                 v3_league_avg = _stage_a_uses_league_average(
                     team_code=t.team_code,
                     opponent_code=opp_code_v3,
-                    known_team_codes=known_team_codes,
+                    known_team_codes=incumbent_codes
+                    if data_health.get(fixture)
+                    else known_team_codes,
                     opponent_conceded_unresolved=team_scored.get((fixture, opp_code_v3)) is None
                     if opp_code_v3 is not None
                     else True,
@@ -2584,7 +2610,7 @@ def predict_prospective_points(
         stage_a_league_average = _stage_a_uses_league_average(
             team_code=team_code,
             opponent_code=opponent_code,
-            known_team_codes=known_team_codes,
+            known_team_codes=incumbent_codes if data_health.get(fixture) else known_team_codes,
             opponent_conceded_unresolved=opponent_scored is None,
         )
         scored = own_scored if own_scored is not None else league_conceded_dist
@@ -2739,6 +2765,7 @@ def predict_prospective_points(
                 prospective_result,
                 component_names={
                     **prospective_result.component_names,
+                    "team_clean_sheet": V3_TEAM_ENGINE if use_sdp else INCUMBENT_TEAM_ENGINE,
                     "minutes": "context_aware_two_stage_minutes_v3",
                     "goals": "hierarchical_per90_npxg_explicit_penalty_v3",
                     "assists": "hierarchical_per90_xa_setpiece_v3",
@@ -2906,6 +2933,7 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
             expected_bonus=record.expected_bonus,
             distribution=record.distribution,
             stage_a_league_average_team=record.stage_a_league_average_team,
+            availability_multiplier=record.availability_multiplier,
         )
         for record in result.records
     )
@@ -3034,6 +3062,11 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
             sha256=provenance["goal_involvement_config_sha256"],
         )
         component_modes["player_components.model"] = provenance["model"]
+        if provenance["model"] == "comet_v3_full_engine":
+            component_modes["availability.rule"] = DATED_SUSPENSION_RULE
+            component_modes["football_environment.team_engine"] = result.component_names[
+                "team_clean_sheet"
+            ]
         component_modes["player_components.adoption"] = provenance["scientific_status"]
         component_modes["goal_involvement.serving"] = provenance["serving"]
         if result.goal_involvement_parameters is None:
@@ -3052,6 +3085,7 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
         component_modes["football_environment.provenance"] = canonical(
             result.football_environment_provenance
         )
+        # Legacy arm selector shared by V2 and V3. See team_engine for the serving policy.
         component_modes["football_environment.primary"] = "sdp_v2"
         component_modes["forecast_role"] = "primary"
     manifest = ForecastArtifactManifest(

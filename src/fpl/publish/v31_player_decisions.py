@@ -15,6 +15,7 @@ import polars as pl
 from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, PositiveInt
 
 from fpl.artifacts.prospective_points import ProspectivePointsArtifact
+from fpl.availability import DATED_SUSPENSION_RULE, cleared
 from fpl.publish import dashboard_json
 from fpl.publish.export import _canonical_json_bytes, _sha256_bytes
 from fpl.publish.v31_player_history import load_player_history_evidence
@@ -127,15 +128,16 @@ def _calendar(documents: Documents, run: Data) -> dict[int, dict[int, Data]]:
     return calendar
 
 
-def _validate_weeks(player: Data, d: _Decision, run: Data, calendar: dict[int, Data]) -> None:
+def _validate_weeks(
+    player: Data, d: _Decision, run: Data, calendar: dict[int, Data], *, dated: bool
+) -> None:
     status = player["availability_status"]
     chance = player["chance_of_playing"]
-    multiplier = player["availability_multiplier"]
+    first = player["availability_multiplier"]
     if (
         not isinstance(status, str)
         or (chance is not None and (type(chance) not in (int, float) or not 0 <= chance <= 100))
-        or type(multiplier) not in (int, float)
-        or multiplier != _original_multiplier(status, chance)
+        or type(first) not in (int, float)
     ):
         raise ValueError("invalid original availability")
     notice = date.fromisoformat(d.notice_date) if d.notice_date else None
@@ -160,6 +162,14 @@ def _validate_weeks(player: Data, d: _Decision, run: Data, calendar: dict[int, D
         expected = {i for i, f in calendar.items() if f["gw"] == week.gw}
         ids = {leg.fixture for leg in week.legs}
         schedule = "missing" if ids != expected else "scheduled" if ids else "blank"
+        multiplier = _original_multiplier(status, chance)
+        if dated and notice and status in {"s", "n"} and chance == 0:
+            if any(
+                cleared(utc_instant(calendar[i]["kickoff_time"]), notice) for i in ids & expected
+            ):
+                multiplier = 1.0
+        if week.gw == d.next_gw and first != multiplier:
+            raise ValueError("invalid original availability")
         if (
             not ids <= expected
             or len(ids) != len(week.legs)
@@ -211,6 +221,10 @@ def validate_decisions(documents: Documents, manifest: Data) -> None:
     for run_id in {p["run_id"] for p in players if "decision" in p}:
         run = _one(manifest["runs"], run_id)
         calendar = _calendar(documents, run)
+        modes = _one(documents["player_forecast_vs_actual.json"]["runs"], run_id)["component_modes"]
+        rule = modes.get("availability.rule")
+        if rule not in {None, DATED_SUSPENSION_RULE}:
+            raise ValueError("unknown availability rule")
         cutoff = utc_instant(run["as_of"])
         exported = utc_instant(manifest["source"]["export_created_at"])
         generated = utc_instant(manifest["generated_at"])
@@ -242,7 +256,13 @@ def validate_decisions(documents: Documents, manifest: Data) -> None:
                 raise ValueError("different recent fixture windows for teammates")
             if d.recent:
                 d.recent.check()
-            _validate_weeks(player, d, run, calendar.get(player["team_code"], {}))
+            _validate_weeks(
+                player,
+                d,
+                run,
+                calendar.get(player["team_code"], {}),
+                dated=rule == DATED_SUSPENSION_RULE,
+            )
             # Same wire precision and running sum as the existing raw horizon publisher.
             raw = []
             for week, endpoint in zip(d.weeks, horizons[player["code"]], strict=True):
@@ -261,7 +281,8 @@ def validate_decisions(documents: Documents, manifest: Data) -> None:
                 **{"player_components.model": "comet_v3_full_engine"},
             )
             if (
-                utc_instant(registration["as_of"]) != cutoff
+                registration["component_modes"].get("availability.rule") != rule
+                or utc_instant(registration["as_of"]) != cutoff
                 or utc_instant(registration["created_at"]) != recorded
             ):
                 raise ValueError("decision registration timestamp mismatch")
@@ -374,7 +395,9 @@ def _verify_bi(
                 }
             ),
         )
-        _match(players[r.code], **r.model_dump(include=identity))
+        # players.json is a first-week snapshot. BI retains every week's multiplier.
+        fields = identity if r.gw == m.gw_from else identity - {"availability_multiplier"}
+        _match(players[r.code], **r.model_dump(include=fields))
         if tuple(json.loads(row["distribution"])) != r.distribution:
             raise ValueError("BI weekly distribution mismatch")
     if weeks:

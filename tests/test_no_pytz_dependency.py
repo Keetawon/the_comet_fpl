@@ -96,6 +96,77 @@ def test_epoch_us_needs_no_timezone_database(without_pytz: None) -> None:
         connection.close()
 
 
+@pytest.mark.parametrize("registries", ["sdp", "v3", "both"])
+def test_latest_primary_in_cold_process_needs_no_pytz(tmp_path: Path, registries: str) -> None:
+    """Sort the real registries by their timestamps without fetching them into Python."""
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            """
+import hashlib
+import sys
+from pathlib import Path
+
+sys.modules["pytz"] = None
+import duckdb
+from fpl.jobs.refresh_dashboard import latest_primary
+
+root = Path(sys.argv[1])
+registries = sys.argv[2]
+database = root / "registry.duckdb"
+with duckdb.connect(str(database)) as con:
+    con.execute('''CREATE TABLE ledger_forecast_run (
+        run_id VARCHAR, artifact_sha256 VARCHAR, season VARCHAR, as_of TIMESTAMPTZ)''')
+    if registries in {"sdp", "both"}:
+        con.execute('''CREATE TABLE ledger_sdp_evidence_pair (
+            primary_run_id VARCHAR, primary_artifact_sha256 VARCHAR, season VARCHAR,
+            as_of TIMESTAMPTZ, created_at TIMESTAMPTZ, prediction_id VARCHAR)''')
+    if registries in {"v3", "both"}:
+        con.execute('''CREATE TABLE ledger_v3_primary (
+            run_id VARCHAR, artifact_sha256 VARCHAR, registered_at TIMESTAMPTZ)''')
+
+    instant = "2026-08-21 16:00:00+00"
+    stamp = "2026-08-21 17:00:00+00"
+
+    def register(arm, run_id, tie_id, cutoff=instant, registered=stamp):
+        path = root / (run_id + ".jsonl")
+        payload = run_id.encode()
+        path.write_bytes(payload)
+        digest = hashlib.sha256(payload).hexdigest()
+        con.execute("INSERT INTO ledger_forecast_run VALUES (?, ?, '2026-27', ?)",
+                    [run_id, digest, cutoff])
+        if arm == "sdp":
+            con.execute("INSERT INTO ledger_sdp_evidence_pair VALUES (?, ?, '2026-27', ?, ?, ?)",
+                        [run_id, digest, cutoff, registered, tie_id])
+        else:
+            con.execute("INSERT INTO ledger_v3_primary VALUES (?, ?, ?)",
+                        [run_id, digest, registered])
+        return path, "2026-27", run_id
+
+    if registries in {"sdp", "both"}:
+        legacy = register("sdp", "a-sdp", "c-pair")
+        register("sdp", "z-other-sdp", "a-pair")
+        register("sdp", "old-sdp", "z-pair", cutoff="2026-08-20 16:00:00+00")
+    if registries in {"v3", "both"}:
+        v3 = register("v3", "d-v3", "d-v3")
+        register("v3", "z-early-v3", "z-early-v3", registered="2026-08-21 16:30:00+00")
+        register("v3", "b-v3", "b-v3")
+
+assert latest_primary(database, root) == (legacy if registries == "sdp" else v3)
+""",
+            str(tmp_path),
+            registries,
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
 def _seed_fixture(connection: Any) -> None:
     connection.execute(
         """

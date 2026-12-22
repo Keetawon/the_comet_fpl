@@ -4,6 +4,7 @@ import { expect, it } from "vitest";
 import { resetLanguageForTests, setLanguage } from "@/lib/i18n";
 import sample from "@/data/samplePlayers.json";
 import type { PlayerRecord } from "@/data/types";
+import { decisionPlayer } from "@/lib/__fixtures__/datedAvailability";
 import { PlayerDecisionComparison } from "./PlayerDecisionComparison";
 
 const base = sample.players[0] as PlayerRecord;
@@ -90,6 +91,24 @@ it("keeps a missing week out of a five-week comparison and distinguishes a blank
   await user.click(screen.getByText("Weekly xP and fixtures"));
   expect(screen.getByText(/Missing schedule/)).toBeVisible();
   expect(screen.getAllByText(/Blank/)[0]).toBeVisible();
+});
+
+it("counts reopened weeks in the adjusted comparison and scopes the closed-week message", async () => {
+  const opponent = forecast(2);
+  const cleared = decisionPlayer(forecast(1));
+  cleared.decision!.bootstrap_known_at = opponent.decision!.bootstrap_known_at;
+  cleared.decision!.recorded_at = opponent.decision!.recorded_at;
+  const { user } = await pair([cleared, opponent]);
+  expect(screen.getByText(/No available trials in the scheduled weeks of this range/)).toBeVisible();
+  await user.click(screen.getByRole("radio", { name: "5 GWs" }));
+  const adjusted = screen.getByRole("row", { name: /Adjusted xP/ });
+  expect(within(adjusted).getByText("7.75")).toBeVisible();
+  expect(within(adjusted).getByText("A +3.75 xP")).toBeVisible();
+  expect(screen.queryByText(/No available trials/)).toBeNull();
+  await user.click(screen.getByText("Weekly xP and fixtures"));
+  expect(screen.getByText("Adjusted 4.25 · If available 4.25")).toBeVisible();
+  expect(screen.getByText("Adjusted 3.50 · If available 3.50")).toBeVisible();
+  expect(screen.queryByText(/Zero after notice date/)).toBeNull();
 });
 
 it("retains raw zero for audit and explains a zero after a notice without a conditional winner", async () => {

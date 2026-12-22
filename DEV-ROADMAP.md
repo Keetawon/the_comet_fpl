@@ -4,6 +4,12 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**22 December 2026 · V3 production repairs.** The live `comet_v3_full_engine`
+now resolves dated bans per fixture, uses incumbent team distributions when SDP
+data fail checks and registers V3 forecasts separately from SDP V2 evidence.
+The dashboard uses finalized current-season fixtures for recent player minutes.
+No accuracy improvement is claimed. See the [dated note](docs/v3-production-fixes-2026-12-22.md).
+
 **17 December 2026 · Comet V3.1 assist allocation.** The
 [paired comparison](docs/comet-v3-1-assists-readout.md) preserves every
 team assist and tests two allocations using position and past playing time.

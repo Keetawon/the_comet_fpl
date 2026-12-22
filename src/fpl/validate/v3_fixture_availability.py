@@ -6,14 +6,15 @@ import re
 from collections import defaultdict
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
-from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, PositiveInt
 
 from fpl.artifacts.prospective_points import (
     ForecastArtifactRow,
     ProspectivePointsArtifact,
+    gameweek_multiplier,
 )
+from fpl.availability import DATED_SUSPENSION_RULE, LONDON, ban_end, cleared, notice_date
 from fpl.validate.v3_evidence_input import (
     is_primary_v3,
     read_evidence_forecast,
@@ -21,11 +22,10 @@ from fpl.validate.v3_evidence_input import (
     utc_instant,
 )
 
+_LONDON = LONDON
 type Data = dict[str, Any]
 Instant = Annotated[datetime, BeforeValidator(utc_instant)]
 Reference = Annotated[str, Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]{0,127}$")]
-_LONDON = ZoneInfo("Europe/London")
-_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
 
 class _Event(BaseModel):
@@ -119,29 +119,7 @@ def _bootstrap(raw: bytes, a: ProspectivePointsArtifact) -> dict[int, _Element]:
 
 
 def _notice(p: _Element | None, year: int) -> date | None:
-    if not p or not p.news:
-        return None
-    if p.status == "s":
-        match = re.fullmatch(r"Suspended until ([0-9]{1,2}) ([A-Z][a-z]{2})", p.news)
-    elif p.status == "n":
-        match = re.fullmatch(
-            r"Ineligible to face parent club - Expected back ([0-9]{1,2}) ([A-Z][a-z]{2})", p.news
-        )
-    elif p.status in {"i", "d"}:
-        match = re.fullmatch(
-            r"(?:[A-Za-z /'-]+ - )?Expected back ([0-9]{1,2}) ([A-Z][a-z]{2})", p.news
-        )
-        if "Suspended" in p.news or "parent club" in p.news:
-            return None
-    else:
-        return None
-    if match:
-        try:
-            month = _MONTHS.index(match[2]) + 1
-            return date(year + (month < 7), month, int(match[1]))
-        except ValueError:
-            return None
-    return None
+    return notice_date(p.status, p.news, year) if p else None
 
 
 def _original_multiplier(status: str, chance: float | None) -> float:
@@ -153,24 +131,49 @@ def _original_multiplier(status: str, chance: float | None) -> float:
     return 0.0 if status in {"i", "s", "u", "n"} else 0.5
 
 
-def _schedule(a: ProspectivePointsArtifact, year: int) -> None:
+def _schedule(a: ProspectivePointsArtifact, year: int, players: dict[int, _Element]) -> None:
     """Reconcile both published sides and each player leg before accepting a decision."""
+    rule = a.manifest.component_modes.get("availability.rule")
+    if rule not in {None, DATED_SUSPENSION_RULE}:
+        raise ValueError("unknown availability rule")
+    legs = {(leg.fixture, leg.code): leg for leg in a.player_fixture_rows}
     sides = {(s.fixture, s.team_id): s for s in a.team_fixture_rows}
     roster: dict[int, tuple[object, ...]] = {}
     clubs: dict[int, int] = {}
     for row in a.rows:
         if not row.team_code or row.team_code < 1:
             raise ValueError("forecast requires permanent club codes")
-        if row.availability_multiplier != _original_multiplier(
-            row.availability_status, row.chance_of_playing
+        original = _original_multiplier(row.availability_status, row.chance_of_playing)
+        expected = original
+        if (
+            rule == DATED_SUSPENSION_RULE
+            and row.fixture_ids
+            and row.availability_status in {"s", "n"}
+            and row.chance_of_playing == 0
         ):
+            if row.code not in players:
+                raise ValueError("dated availability requires the bound bootstrap")
+            p = players[row.code]
+            end = ban_end(p.status, p.chance_of_playing_next_round, p.news, year)
+            if end is not None:
+                inputs = []
+                for fixture in row.fixture_ids:
+                    leg = legs[fixture, row.code]
+                    mult = float(cleared(leg.kickoff_time, end))
+                    if not mult and (
+                        leg.distribution[0] != 1 or any(leg.distribution[1:]) or leg.expected_bonus
+                    ):
+                        raise ValueError("banned leg must be a point mass at zero")
+                    inputs.append((mult, leg.distribution, leg.expected_bonus))
+                expected = gameweek_multiplier(original, inputs)
+        if row.availability_multiplier != expected:
             raise ValueError("forecast availability overlay conflicts with original chance")
         key = (
             row.team_code,
             row.position,
             row.availability_status,
             row.chance_of_playing,
-            row.availability_multiplier,
+            original,
         )
         if (
             roster.setdefault(row.code, key) != key
@@ -315,8 +318,8 @@ def audit_availability(
     ):
         raise ValueError("requires saved fixture rows and schedule capture identity")
     digest = hashlib.sha256(forecast).hexdigest()
-    _schedule(a, year)
     players = _bootstrap(bootstrap, a) if bootstrap is not None else {}
+    _schedule(a, year, players)
     versions = _versions(evidence, a, digest)
     calendar: dict[int, dict[int, tuple[datetime, int]]] = defaultdict(dict)
     team_codes = {s.team_id: s.team_code for s in a.team_fixture_rows}

@@ -41,6 +41,7 @@ from fpl.artifacts.prospective_points import (
     ProspectivePointsArtifact,
     artifact_bytes,
 )
+from fpl.football_configuration import INCUMBENT_TEAM_ENGINE, V3_TEAM_ENGINE
 from fpl.storage import ledger
 from fpl.storage.db import table_exists
 from fpl.storage.ledger import ensure_ledger_schema
@@ -402,27 +403,33 @@ def _verify_membership(
     }
 
 
-def _verify_component_modes(primary_modes: dict[str, Any], shadow_modes: dict[str, Any]) -> None:
+def _verify_component_modes(
+    primary_modes: dict[str, Any], shadow_modes: dict[str, Any], *, v3_registration: bool = False
+) -> None:
     """Only the football-environment modes, forecast role, and adopted CS pair may differ."""
+    expected_cs = V3_TEAM_ENGINE if v3_registration else _SDP_PRIMARY_CS_MODE
+    env_keys = (
+        _ENV_MODE_KEYS | {"football_environment.team_engine"} if v3_registration else _ENV_MODE_KEYS
+    )
     primary_cs = primary_modes.get(_TEAM_CLEAN_SHEET_MODE_KEY)
     shadow_cs = shadow_modes.get(_TEAM_CLEAN_SHEET_MODE_KEY)
     if (primary_cs is not None or shadow_cs is not None) and (
-        primary_cs != _SDP_PRIMARY_CS_MODE or shadow_cs != _INCUMBENT_CS_MODE
+        primary_cs != expected_cs or shadow_cs != _INCUMBENT_CS_MODE
     ):
         raise PairVerificationError(
             f"{_TEAM_CLEAN_SHEET_MODE_KEY} is {primary_cs!r}/{shadow_cs!r} across the pair; "
-            f"only the exact adopted pair (primary {_SDP_PRIMARY_CS_MODE!r}, shadow "
+            f"only the exact adopted pair (primary {expected_cs!r}, shadow "
             f"{_INCUMBENT_CS_MODE!r}) may appear, and only as a difference"
         )
     primary_shared = {
         k: v
         for k, v in primary_modes.items()
-        if k not in _ENV_MODE_KEYS and k != _TEAM_CLEAN_SHEET_MODE_KEY
+        if k not in env_keys and k != _TEAM_CLEAN_SHEET_MODE_KEY
     }
     shadow_shared = {
         k: v
         for k, v in shadow_modes.items()
-        if k not in _ENV_MODE_KEYS and k != _TEAM_CLEAN_SHEET_MODE_KEY
+        if k not in env_keys and k != _TEAM_CLEAN_SHEET_MODE_KEY
     }
     if primary_shared != shadow_shared:
         differing = sorted(
@@ -1095,6 +1102,113 @@ def _fetch_pair_row(con: duckdb.DuckDBPyConnection, prediction_id: str) -> tuple
 _BINDING_COLUMNS: Final[tuple[int, ...]] = (0, 1, 2, 3, 4, 5, 6, 7, 8)
 
 
+def is_v3_forecast(artifact: ProspectivePointsArtifact) -> bool:
+    """Recognize pre-repair V3 runs even when the old CS label says SDP V2."""
+    modes = artifact.manifest.component_modes
+    contract = artifact.manifest.contracts.get("player_components")
+    return (
+        modes.get("football_environment.team_engine") == V3_TEAM_ENGINE
+        or modes.get(_TEAM_CLEAN_SHEET_MODE_KEY) == V3_TEAM_ENGINE
+        or modes.get("player_components.model") == "comet_v3_full_engine"
+        or (contract is not None and contract.name == "comet_v3_full_engine")
+    )
+
+
+def register_v3_primary(
+    con: duckdb.DuckDBPyConnection,
+    *,
+    primary: ProspectivePointsArtifact,
+    primary_sha256: str,
+    shadow: ProspectivePointsArtifact,
+    shadow_sha256: str,
+) -> str:
+    """Register both immutable forecasts and a primary pointer, never a V2 evidence pair."""
+    modes = primary.manifest.component_modes
+    other = shadow.manifest.component_modes
+    contract = primary.manifest.contracts.get("player_components")
+    if (
+        modes.get("football_environment.team_engine") != V3_TEAM_ENGINE
+        or modes.get(_TEAM_CLEAN_SHEET_MODE_KEY) != V3_TEAM_ENGINE
+        or modes.get("football_environment.primary") != _SDP_PRIMARY_ENVIRONMENT
+        or other.get("football_environment.team_engine") != INCUMBENT_TEAM_ENGINE
+        or other.get(_TEAM_CLEAN_SHEET_MODE_KEY) != INCUMBENT_TEAM_ENGINE
+        or modes.get("player_components.model") != "comet_v3_full_engine"
+        or contract is None
+        or contract.name != "comet_v3_full_engine"
+    ):
+        raise PairVerificationError("inconsistent V3 team engine or player contract")
+    primary_sha = _canonical_sha256(primary, primary_sha256)
+    shadow_sha = _canonical_sha256(shadow, shadow_sha256)
+    try:
+        provenance = json.loads(modes["football_environment.provenance"])
+    except (KeyError, ValueError) as error:
+        raise PairVerificationError("missing or malformed V3 provenance") from error
+    if not isinstance(provenance, dict):
+        raise PairVerificationError("malformed V3 provenance")
+    diagnostics = provenance.get("football_engine_v3")
+    if not isinstance(diagnostics, dict) or diagnostics.get("config_sha256") != contract.sha256:
+        raise PairVerificationError("V3 configuration mismatch")
+    fixtures = diagnostics.get("fixtures")
+    if not isinstance(fixtures, dict) or set(fixtures) != {
+        str(r.fixture) for r in primary.team_fixture_rows
+    }:
+        raise PairVerificationError("missing V3 team engine decisions")
+    for item in fixtures.values():
+        if (
+            not isinstance(item, dict)
+            or item.get("engine") not in ("football_engine_v3", INCUMBENT_TEAM_ENGINE)
+            or not item.get("reason")
+            or (item["engine"] == "football_engine_v3") != (item["reason"] == "SDP_DATA_HEALTHY")
+        ):
+            raise PairVerificationError("invalid V3 team engine decision")
+    run_id = ledger.derive_run_id(primary.manifest, primary_sha)
+    shadow_id = ledger.derive_run_id(shadow.manifest, shadow_sha)
+    stamp = _now()
+    ensure_ledger_schema(con)
+    con.execute("""CREATE TABLE IF NOT EXISTS ledger_v3_primary (
+        run_id VARCHAR PRIMARY KEY, artifact_sha256 VARCHAR NOT NULL,
+        registered_at TIMESTAMPTZ NOT NULL, deadline_evidence JSON NOT NULL
+    )""")
+    existing = con.execute(
+        "SELECT artifact_sha256 FROM ledger_v3_primary WHERE run_id=?", [run_id]
+    ).fetchone()
+    if existing is not None:
+        # New registrations verify this inside the transaction. A replay must
+        # also present the original shadow even after the deadline has passed.
+        if (
+            existing[0] != primary_sha
+            or provenance.get("shadow_incumbent_artifact_sha256") != shadow_sha
+        ):
+            raise PairConflictError("V3 registration hash mismatch")
+        return run_id
+    con.execute("BEGIN TRANSACTION")
+    try:
+        primary_row = _ensure_vintage(con, primary, primary_sha, run_id, stamp)
+        shadow_row = _ensure_vintage(con, shadow, shadow_sha, shadow_id, stamp)
+        _, _, deadline = _verify_pair(
+            con,
+            primary=primary,
+            shadow=shadow,
+            primary_sha=primary_sha,
+            shadow_sha=shadow_sha,
+            primary_run_id=run_id,
+            shadow_run_id=shadow_id,
+            primary_row=primary_row,
+            shadow_row=shadow_row,
+            stamp=stamp,
+            v3_registration=True,
+        )
+        con.execute(
+            "INSERT INTO ledger_v3_primary VALUES (?, ?, ?, ?)",
+            [run_id, primary_sha, stamp, deadline],
+        )
+        con.execute("COMMIT")
+    except BaseException:
+        con.execute("ROLLBACK")
+        raise
+    return run_id
+
+
 def record_pair(
     con: duckdb.DuckDBPyConnection,
     *,
@@ -1112,6 +1226,8 @@ def record_pair(
     it stamps new ledger rows and the pair's ``created_at``. An identical repeat of an
     already-recorded pair is an idempotent no-op returning the existing id and stamp.
     """
+    if is_v3_forecast(primary) or is_v3_forecast(shadow):
+        raise PairVerificationError("V3 forecasts are ineligible for SDP V2 evidence")
     ensure_sdp_evidence_schema(con)
     primary_sha = _canonical_sha256(primary, primary_sha256)
     shadow_sha = _canonical_sha256(shadow, shadow_sha256)
@@ -1204,6 +1320,7 @@ def _verify_pair(
     primary_row: _RunRow,
     shadow_row: _RunRow,
     stamp: datetime,
+    v3_registration: bool = False,
 ) -> tuple[str, str, str]:
     """Run every fail-closed check; return the three persisted JSON columns."""
     for name, row in (("primary", primary_row), ("shadow", shadow_row)):
@@ -1231,7 +1348,13 @@ def _verify_pair(
 
     primary_modes = _component_modes(primary_run_id, primary.manifest)
     shadow_modes = _component_modes(shadow_run_id, shadow.manifest)
-    _verify_component_modes(primary_modes, shadow_modes)
+    _verify_component_modes(primary_modes, shadow_modes, v3_registration=v3_registration)
+    if v3_registration and any(
+        (p.availability_multiplier, p.availability_status, p.chance_of_playing)
+        != (s.availability_multiplier, s.availability_status, s.chance_of_playing)
+        for p, s in zip(primary.rows, shadow.rows, strict=True)
+    ):
+        raise PairVerificationError("V3 availability differs between forecast arms")
     as_of = primary.manifest.as_of
     environment = _verify_primary_environment(
         con,

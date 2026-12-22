@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, PositiveInt, field_validator
 
 from fpl.artifacts.prospective_points import ForecastTeamFixtureRow, ProspectivePointsArtifact
 from fpl.artifacts.v3_score_evidence import read_score_evidence
+from fpl.football_configuration import INCUMBENT_TEAM_ENGINE
 from fpl.validate.v3_evidence_input import read_evidence_forecast, unique_fields, utc_instant
 
 type Identifier = Annotated[str, Field(pattern=r"^\S+$")]
@@ -173,7 +174,9 @@ def _engines(artifact: ProspectivePointsArtifact) -> dict[str, str]:
                 record, sides[fixture]
             ):
                 continue
-            engines[fixture] = "football_engine_v3"
+            engine = record.get("engine", "football_engine_v3")
+            if engine in ("football_engine_v3", INCUMBENT_TEAM_ENGINE):
+                engines[fixture] = engine
     return engines
 
 

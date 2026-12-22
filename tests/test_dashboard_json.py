@@ -964,6 +964,7 @@ def test_provisional_actuals_are_separate_v1_files_and_clear_to_empty(
 
     models = build_dashboard_read_models(export_dir)
     documents = render_read_model_files(models)
+    assert _player(models, 1)["avg_minutes_last_5"] is None
     player_document = json.loads(documents[PLAYER_PROVISIONAL_ACTUALS_FILENAME])
     team_document = json.loads(documents[TEAM_PROVISIONAL_ACTUALS_FILENAME])
 
@@ -1482,8 +1483,62 @@ def test_club_form_uses_current_logs_and_player_snapshot_stays_unchanged(tmp_pat
 
     vicario = _player(models, 1)
     assert (vicario["form"]["season"], vicario["form"]["as_at_gw"]) == (PRIOR, 38)
-    assert vicario["avg_minutes_last_5"] == pytest.approx(52.0)  # 260 minutes / 5 rostered
+    archived = vicario["form"]["windows"]["last_5"]
+    assert archived["minutes"] / archived["rostered_fixtures"] == pytest.approx(52.0)
+    assert vicario["avg_minutes_last_5"] is None  # neither current GW is finalized
     assert _player(models, 2)["form"] is None
+    assert _player(models, 2)["avg_minutes_last_5"] is None
+
+
+@pytest.mark.parametrize(
+    ("name", "archived", "minutes", "expected"),
+    [
+        ("Branthwaite", 0, [90, 90, 90, 90, 90], 90.0),
+        ("Haaland", 54, [90, 90, 90, 90, 90], 90.0),
+        ("Tarkowski", 90, [90, 0, 39, 0, 0], 25.8),
+    ],
+)
+def test_current_minutes_replace_stale_average_only(tmp_path, name, archived, minutes, expected):
+    """Synthetic examples reproduce the reported aggregates, not individual match logs."""
+    export_dir = _build_source_export(tmp_path)
+    tables = _source_tables()
+    identity = tables["dim_player_season"]
+    identity[0]["web_name"] = name
+    # The same element ID belonged to another permanent code last season.
+    identity.append(dict(identity[0], season=PRIOR, code=2, web_name="Other"))
+    _rewrite_table(export_dir, "dim_player_season", identity)
+    windows = tables["fact_player_form"]
+    for row in windows:
+        if row["code"] == 1 and row["window"] == "last_5":
+            row["minutes"] = archived * 5
+    _rewrite_table(export_dir, "fact_player_form", windows)
+    fixtures = [dict(row, finished=True) for row in tables["dim_fixture"]]
+    gws = [dict(row, finished=True) for row in tables["dim_gameweek"]]
+    actuals = [
+        dict(row, minutes=m)
+        for row, m in zip(tables["fact_player_fixture_actual"][:3], minutes[:3], strict=True)
+    ]
+    # GW5 kicked off first. Both GW2 legs count. The unfinished GW6 is excluded.
+    for gw, day, value in ((3, 15, minutes[3]), (4, 22, minutes[4]), (5, -2, 17), (6, 29, 61)):
+        kickoff = KICKOFFS[100] + timedelta(days=day)
+        fixtures.append(
+            dict(fixtures[0], gw=gw, fixture=100 + gw, kickoff_time=kickoff, finished=gw != 6)
+        )
+        gws.append(
+            dict(gws[0], gw=gw, first_kickoff=kickoff, last_kickoff=kickoff, finished=gw != 6)
+        )
+        actuals.append(
+            dict(actuals[0], gw=gw, fixture=100 + gw, kickoff_time=kickoff, minutes=value)
+        )
+    _rewrite_table(export_dir, "dim_fixture", fixtures)
+    _rewrite_table(export_dir, "dim_gameweek", gws)
+    _rewrite_table(export_dir, "fact_player_fixture_actual", actuals)
+    models = build_dashboard_read_models(export_dir)
+    p = _player(models, 1)
+    assert p["web_name"] == name
+    assert p["form"]["season"] == PRIOR
+    assert p["form"]["windows"]["last_5"]["minutes"] == archived * 5
+    assert p["avg_minutes_last_5"] == expected
     assert _player(models, 2)["avg_minutes_last_5"] is None
 
 
@@ -1594,6 +1649,8 @@ def test_player_actuals_are_current_season_complete_gameweeks_at_fixture_grain(
         if record["season"] == SEASON and record["code"] == 1
     )
     assert [row["gw"] for row in current["actuals"]] == [2, 2]
+    assert _player(models, 1)["avg_minutes_last_5"] == (90 + 28) / 2
+    assert _player(models, 2)["avg_minutes_last_5"] is None
     assert [
         (
             row["team_code"],
@@ -1661,6 +1718,7 @@ def test_player_actuals_keep_fixture_club_identity_across_a_transfer(tmp_path: P
         team_code=102,
         opponent_team_id=1,
         was_home=True,
+        minutes=0,
         saves=0,
         goals_conceded=0,
     )
@@ -1672,6 +1730,7 @@ def test_player_actuals_keep_fixture_club_identity_across_a_transfer(tmp_path: P
     _mark_final(export_dir)
 
     models = build_dashboard_read_models(export_dir)
+    assert _player(models, 2)["avg_minutes_last_5"] == (90 + 0) / 2
     record = next(
         row for row in models.player_actuals if row["season"] == SEASON and row["code"] == 2
     )
