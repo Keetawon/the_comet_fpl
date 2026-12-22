@@ -1,5 +1,14 @@
 # Repository agent instructions
 
+### V3 production repairs (2026-12-22)
+
+The live engine is `comet_v3_full_engine`. Both arms apply dated suspension and parent-club
+clearances per London fixture date. V3 falls back for both sides on SDP data failure.
+`football_environment.primary` remains the legacy arm selector. Keep V3 registration outside
+SDP V2 evidence. Player average minutes use the latest five finalized fixtures in the run's
+season by permanent code. Preserve the separate archived form label. No accuracy improvement
+is claimed. See [registration and evidence](docs/v3-production-fixes-2026-12-22.md).
+
 ### SDP zero-SOT / xGOT production-health repair (2026-11-28)
 
 A DATA/PLUMBING repair, not a model change: no frozen parameter, frozen source file, selector,

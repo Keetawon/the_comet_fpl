@@ -770,18 +770,14 @@ def _build_current_schedule(
     }
 
 
-def _avg_minutes_last_5(form: dict[str, Any] | None) -> float | None:
-    """Minutes per ROSTERED fixture over the last-5 window: per-match average, DNPs included."""
-    if form is None:
+def _avg_minutes_last_5(actuals: list[dict[str, Any]]) -> float | None:
+    """One season and permanent code. The published history itself is ordered by GW."""
+    latest = sorted(
+        actuals, key=lambda row: (datetime.fromisoformat(row["kickoff_time"]), row["fixture"])
+    )[-5:]
+    if not latest or any(row["minutes"] is None for row in latest):
         return None
-    window = form["windows"].get("last_5")
-    if window is None:
-        return None
-    minutes = window.get("minutes")
-    rostered = window.get("rostered_fixtures")
-    if not isinstance(minutes, (int, float)) or not isinstance(rostered, int) or not rostered:
-        return None  # zero denominator is unmeasured here, never 0.0
-    return float(minutes) / rostered
+    return sum(float(row["minutes"]) for row in latest) / len(latest)
 
 
 def _validated_horizon_pmf(raw: object, subject: str) -> tuple[float, ...]:
@@ -1674,6 +1670,7 @@ def _build_players(
     dim_fixture: pl.DataFrame,
     runs: pl.DataFrame,
     player_form: pl.DataFrame,
+    player_actuals: tuple[dict[str, Any], ...],
 ) -> tuple[dict[str, Any], ...]:
     _require_no_nulls(
         player_gameweek,
@@ -1796,6 +1793,9 @@ def _build_players(
     windows = _latest_form_windows(
         player_form.filter(pl.col("code").is_in(sorted(roster_codes))), "code"
     )
+    recent_minutes = {
+        (p["season"], p["code"]): _avg_minutes_last_5(p["actuals"]) for p in player_actuals
+    }
     involvement = _build_goal_involvement(player_gameweek, runs)
     players: list[dict[str, Any]] = []
     for key in sorted(identities):
@@ -1820,7 +1820,7 @@ def _build_players(
                 # This is the forecast's own provenance flag, not a browser inference from form.
                 "cold_start_player": row["cold_start_player"],
                 "form": windows.get(code),
-                "avg_minutes_last_5": _avg_minutes_last_5(windows.get(code)),
+                "avg_minutes_last_5": recent_minutes.get((season, code)),
                 "fixtures": fixtures.get(key, []),
                 "goal_involvement": involvement.get(key),
             }
@@ -3200,6 +3200,13 @@ def _build(export_dir: Path, manifest: Mapping[str, Any]) -> DashboardReadModels
         frames["dim_forecast_run"],
         manifest,
     )
+    player_actuals = _build_player_actuals(
+        frames["fact_player_fixture_actual"],
+        frames["dim_gameweek"],
+        frames["dim_team_season"],
+        frames["dim_fixture"],
+        frames["fact_forecast_player_gameweek"],
+    )
     players = _build_players(
         frames["fact_forecast_player_gameweek"],
         frames["fact_forecast_player_fixture"],
@@ -3209,13 +3216,7 @@ def _build(export_dir: Path, manifest: Mapping[str, Any]) -> DashboardReadModels
         frames["dim_fixture"],
         frames["dim_forecast_run"],
         frames["fact_player_form"],
-    )
-    player_actuals = _build_player_actuals(
-        frames["fact_player_fixture_actual"],
-        frames["dim_gameweek"],
-        frames["dim_team_season"],
-        frames["dim_fixture"],
-        frames["fact_forecast_player_gameweek"],
+        player_actuals,
     )
     team_actuals = _build_team_actuals(
         frames["fact_team_fixture_actual"],
