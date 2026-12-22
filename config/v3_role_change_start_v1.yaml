@@ -1,0 +1,27 @@
+name: v3_role_change_start_v1
+control_commit: f2d5fe5d2a3750eb1e912ec0c5d5191d1b53d629
+fit_seasons: ["2022-23", "2023-24", "2024-25"]
+held_out_season: "2025-26"
+reproduction:
+  season: "2023-24"
+  gw: 12
+  fixtures: 3
+  familywise_frequency_alpha: 0.001
+simulation:
+  draws: 1400
+  base_seed: 202627
+  max_points: 34
+fit:
+  feature_l2: 1.0
+  logit_input_floor: 0.000001
+  max_steps: 60
+  max_gradient: 0.0000001
+  max_halvings: 30
+metrics:
+  log_loss_floor: 0.000000000001
+  bootstrap_draws: 10000
+  bootstrap_seed: 20261222
+  minimum_control_lift: 0.01
+  max_position_regression: 0.005
+  max_stable_role_regression: 0.01
+  max_crps_regression: 0.005
