@@ -63,3 +63,6 @@ dashboard/worker/.wrangler/
 /.worktrees/
 /.tmp/
 /.pytest_tmp_*/
+
+# Local ad-hoc scorecard and strategy exports
+/exports/
