@@ -112,6 +112,18 @@ the correct no-op, because that generation already carried GW1-GW6 as finalized.
 `tests/test_provisional_republish.py` covers the positive path and every refusal above
 against a synthetic published generation served exactly as R2 serves one.
 
+### Publication scan repair (2026-12-23)
+
+From 2026-11-29, a restatement with automatic corroborated-zero corrections
+could fail during preparation. The public-safety validator tried to remove
+`owner_confirmation_recorded_at` from each correction in its scan copy.
+Automatic corrections carry `policy_recorded_at`. The validator now renames
+the owner timestamp only when present and scans both correction shapes.
+
+Green runs during this period could be no-ops. A capture that already matches
+the published preview exits before publication preparation and leaves
+`published` false.
+
 ## What this is not
 
 Not a forecast refresh, not a replacement for the desktop cycle, and not permission for

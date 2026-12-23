@@ -4,7 +4,7 @@ import gzip
 import hashlib
 import io
 import json
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -394,6 +394,181 @@ def test_public_sdp_correction_timestamp_is_scanned_without_changing_provenance(
     correction["correction_id"] = "manager-123456"
     with pytest.raises(PublicDashboardPackageError, match="private-looking"):
         r2._validate_sdp_public_safe(document)
+
+
+def test_r2_publication_keeps_manual_and_automatic_corrections_unchanged(
+    generation: Path, configured: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Automatic corroborated-zero entries carry policy_recorded_at, never an owner key.
+
+    From the automatic policy cutoff a sidecar can hold an owner-confirmed correction
+    and an auto_corroborated_zero_display_correction side by side. The public-safety
+    scan must rename only the owner timestamp it actually finds and must neither drop
+    nor alter the automatic policy timestamp.
+    """
+    from fpl.storage.db import initialise
+
+    from .test_pl_sdp_revision_pit import CAPTURED, SEASON
+    from .test_player_attacking_usage_export import _write
+    from .test_sdp_primary import _seed_zero_sot_fixture
+    from .test_sdp_stats import _load
+
+    edge = sdp_stats.AUTO_CORROBORATED_ZERO_POLICY_RECORDED_AT
+    with initialise(tmp_path / "automatic.duckdb") as con:
+
+        def mutate(payload: list[dict[str, Any]]) -> None:
+            own = payload[1]["stats"]
+            del own["blockedScoringAtt"]
+            own.update(shotOffTarget=5)
+
+        _seed_zero_sot_fixture(con, mutate=mutate)
+        con.execute("UPDATE stg_pl_sdp_fixture_crosswalk SET resolved_at=?", [CAPTURED])
+        kickoff = con.execute(
+            "SELECT epoch_us(kickoff_time) FROM stg_fixture WHERE season=? AND fixture=103",
+            [SEASON],
+        ).fetchone()
+        assert kickoff is not None
+        # Rebuild the instant in Python; a bare TIMESTAMPTZ would require pytz.
+        kickoff_at = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=kickoff[0])
+        with monkeypatch.context() as patched:
+            patched.setattr(
+                "fpl.publish.sdp_stats._fpl_rows",
+                lambda *_, **__: (
+                    [],
+                    {
+                        103: {
+                            "home": 8,
+                            "away": 3,
+                            "gw": 4,
+                            "kickoff": kickoff_at,
+                            "home_score": 2,
+                            "away_score": 0,
+                            "source_version": "e" * 64,
+                        }
+                    },
+                    CAPTURED,
+                    [],
+                ),
+            )
+            automatic = sdp_stats.build_sdp_stats(con, as_of=edge, season=SEASON)
+    # The real sidecar mixes fully measured rows with the corroborated fixture.
+    automatic_rows = automatic["team_matches"]
+    corroborated = [
+        row for row in automatic_rows if row["dashboard_status"] == "CORROBORATED_VALID"
+    ]
+    assert {row["fixture"] for row in corroborated} == {103} and len(corroborated) == 2
+    automatic_entries = [
+        correction for row in corroborated for correction in row["display_corrections"].values()
+    ]
+    assert automatic_entries
+    assert all(
+        set(correction) == sdp_stats.AUTO_DISPLAY_CORRECTION_FIELDS
+        and correction["evidence_class"] == sdp_stats.AUTO_ZERO_EVIDENCE
+        and datetime.fromisoformat(correction["policy_recorded_at"]) == edge
+        for correction in automatic_entries
+    )
+
+    # An owner-confirmed entry on an uncorrected row, as the committed policy emits it.
+    manual_db = tmp_path / "manual.duckdb"
+    _write(manual_db)
+    manual_document = _load(manual_db, cutoff=edge)
+    manual_row = manual_document["team_matches"][0]
+    manual = {
+        "correction_id": "synthetic-xgot-zero",
+        "value": 0,
+        "evidence_class": "owner_confirmed_display_correction",
+        "provider_field": "expectedGoalsOnTarget",
+        "provider_field_state": "omitted",
+        "corroboration": "owner_confirmed_xgot_with_corroborated_zero_sot",
+        "raw_payload_sha256": "a" * 64,
+        "provider_match_id": 123,
+        "subject_team_code": manual_row["team_code"],
+        "relation": "direct",
+        "source_known_at": manual_row["known_at"],
+        "owner_confirmation_recorded_at": manual_document["as_of"],
+    }
+    manual_row["display_corrections"]["expected_goals_on_target"] = manual
+    assert set(manual) == sdp_stats.DISPLAY_CORRECTION_FIELDS
+
+    sidecar = generation / "public/sdp/sdp_stats.json"
+    mixed = json.loads(sidecar.read_bytes())
+    mixed.update(as_of=edge.isoformat(), team_matches=[*automatic_rows, manual_row])
+    sdp_stats.validate_sdp_stats(mixed)
+    sidecar.write_bytes(_canonical_json_bytes(mixed))
+    seal_receipt(generation)
+    source = sidecar.read_bytes()
+
+    def entries(document: dict[str, Any]) -> list[dict[str, Any]]:
+        return [c for row in document["team_matches"] for c in row["display_corrections"].values()]
+
+    client = FakeS3()
+    report = r2.publish_r2_dashboard(
+        generation, configured, tmp_path / "publication", client=client, published_at=STAMP
+    )
+    assert report["status"] == "COMPLETE"
+    pointer = json.loads(client.objects["current.json"]["Body"])
+    emitted = gzip.decompress(client.objects[pointer["base_path"] + "/sdp/sdp_stats.json"]["Body"])
+    assert emitted == _canonical_json_bytes(mixed, indent=2)
+    assert sidecar.read_bytes() == source
+    published = entries(json.loads(emitted))
+    assert manual in published
+    assert all(correction in published for correction in automatic_entries)
+    assert "owner_confirmation_recorded_at" in manual and "policy_recorded_at" not in manual
+    assert all(
+        "policy_recorded_at" in correction and "owner_confirmation_recorded_at" not in correction
+        for correction in automatic_entries
+    )
+    assert not any("confirmation_recorded_at" in correction for correction in published)
+
+    # The schema still runs first and enforces each evidence class's exact field set.
+    swapped = json.loads(emitted)
+    target = next(
+        c for c in entries(swapped) if c["evidence_class"] == sdp_stats.AUTO_ZERO_EVIDENCE
+    )
+    target["owner_confirmation_recorded_at"] = target.pop("policy_recorded_at")
+    with pytest.raises(ValueError, match="display correction provenance"):
+        r2._validate_sdp_public_safe(swapped)
+    sidecar.write_bytes(_canonical_json_bytes(swapped))
+    seal_receipt(generation)
+    client = FakeS3()
+    report = r2.publish_r2_dashboard(
+        generation, configured, tmp_path / "swapped", client=client, published_at=STAMP
+    )
+    assert (report["status"], report["error_type"], client.puts) == (
+        "FAILED",
+        "ValueError",
+        [],
+    )
+
+    # A private-looking value inside an automatic entry is still scanned end to end.
+    tampered = json.loads(emitted)
+    for correction in entries(tampered):
+        if (
+            correction["evidence_class"] == sdp_stats.AUTO_ZERO_EVIDENCE
+            and correction["provider_field"] == "ontargetScoringAtt"
+        ):
+            correction["correction_id"] = "auto-owner-1"
+    sidecar.write_bytes(_canonical_json_bytes(tampered))
+    seal_receipt(generation)
+    client = FakeS3()
+    report = r2.publish_r2_dashboard(
+        generation, configured, tmp_path / "tampered", client=client, published_at=STAMP
+    )
+    assert (report["status"], report["error_type"], client.puts) == (
+        "FAILED",
+        "PublicDashboardPackageError",
+        [],
+    )
+
+    # Without the schema, the scan alone still blocks an unexpected owner* key on either class.
+    with monkeypatch.context() as patched:
+        patched.setattr(r2, "validate_sdp_stats", lambda _: None)
+        for evidence_class in ("owner_confirmed_display_correction", sdp_stats.AUTO_ZERO_EVIDENCE):
+            leaked = json.loads(emitted)
+            target = next(c for c in entries(leaked) if c["evidence_class"] == evidence_class)
+            target["owner_note"] = "unexpected"
+            with pytest.raises(PublicDashboardPackageError, match=r"unsafe object key.*owner_note"):
+                r2._validate_sdp_public_safe(leaked)
 
 
 def test_upload_verified_before_pointer_last_and_repeat_never_mutates_immutable_keys(
