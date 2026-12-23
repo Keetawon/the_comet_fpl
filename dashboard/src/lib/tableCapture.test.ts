@@ -116,6 +116,7 @@ describe("table image capture", () => {
     vi.stubEnv("VITE_PUBLIC_DATA_POINTER", "https://data.thecometfpl.com/current.json");
     expect(captureMediaUrl(teamBadgeUrl(3))).toBe("https://data.thecometfpl.com/media/badges/70/t3.png");
     expect(captureMediaUrl(playerPhotoUrl(141746))).toBe("https://data.thecometfpl.com/media/players/110x140/141746.png");
+    expect(captureMediaUrl(playerPhotoUrl(141746, 28))).toBe("https://data.thecometfpl.com/media/players/110x140/141746.png");
     expect(captureMediaUrl("https://resources.premierleague.com/premierleague/photos/players/110x140/p141746.png"))
       .toBe("https://data.thecometfpl.com/media/players/110x140/141746.png");
     expect(captureMediaUrl("https://example.com/other.png")).toBeNull();
@@ -123,6 +124,22 @@ describe("table image capture", () => {
     vi.stubEnv("VITE_PUBLIC_DATA_POINTER", "");
     expect(captureMediaUrl(teamBadgeUrl(3))).toBe("/fpl-media/premierleague/badges/70/t3.png");
     expect(captureMediaUrl(playerPhotoUrl(141746))).toBe("/fpl-media/premierleague25/photos/players/110x140/141746.png");
+    expect(captureMediaUrl(playerPhotoUrl(141746, 28))).toBe("/fpl-media/premierleague25/photos/players/40x40/141746.png");
+  });
+
+  it("inlines the R2 portrait for a square avatar in a PNG capture", async () => {
+    vi.stubEnv("VITE_PUBLIC_DATA_POINTER", "https://data.thecometfpl.com/current.json");
+    const bytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(bytes, { headers: { "Content-Type": "image/png" } }),
+    );
+    const root = document.createElement("div");
+    root.innerHTML = `<img src="${playerPhotoUrl(141746, 28)}" data-avatar-fallback="SA">`;
+    await inlineCaptureImages(root, new AbortController().signal);
+    expect(fetchSpy.mock.calls.map(([url]) => String(url))).toEqual([
+      "https://data.thecometfpl.com/media/players/110x140/141746.png",
+    ]);
+    expect(root.querySelector("img")).toHaveAttribute("src", expect.stringMatching(/^data:image\/png;base64,/));
   });
 
   it("deduplicates badge fetches, inlines PNG data URLs, and degrades missing photos to monogram chips", async () => {

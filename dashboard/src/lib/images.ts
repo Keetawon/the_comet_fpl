@@ -8,11 +8,12 @@ const PL_CDN_ORIGIN = "https://resources.premierleague.com/";
 const PUBLIC_R2_POINTER = "https://data.thecometfpl.com/current.json";
 const PUBLIC_R2_MEDIA_BASE = "https://data.thecometfpl.com/media/";
 const BADGE_PATH = /^premierleague\/(badges\/70\/t\d{1,5}\.png)$/;
-const PLAYER_25_PATH = /^premierleague25\/photos\/(players\/110x140\/\d{1,9}\.png)$/;
+const PLAYER_25_PATH = /^premierleague25\/photos\/players\/(?:40x40|110x140)\/(\d{1,9})\.png$/;
 const PLAYER_LEGACY_PATH = /^premierleague\/photos\/players\/110x140\/p(\d{1,9})\.png$/;
 
-export function playerPhotoUrl(code: number): string {
-  return `${PL_CDN_ORIGIN}premierleague25/photos/players/110x140/${code}.png`;
+export function playerPhotoUrl(code: number, cssPixels = Infinity): string {
+  const size = cssPixels <= 40 ? "40x40" : "110x140";
+  return `${PL_CDN_ORIGIN}premierleague25/photos/players/${size}/${code}.png`;
 }
 
 export function legacyPlayerPhotoUrl(code: number): string {
@@ -33,7 +34,7 @@ export function captureMediaUrl(src: string): string | null {
   const r2Subpath = badge
     ? badge[1]
     : player25
-      ? player25[1]
+      ? `players/110x140/${player25[1]}.png`
       : playerLegacy
         ? `players/110x140/${playerLegacy[1]}.png`
         : null;

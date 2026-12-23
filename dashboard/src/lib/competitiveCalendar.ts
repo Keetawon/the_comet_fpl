@@ -125,18 +125,34 @@ export interface CalendarColumn {
   collapsedDays?: number;
 }
 
-/** Group PL by official GW (all DGW legs), cups by their UK calendar week.
- * Cup weekends stay separate and are labelled honestly, never forced into a GW.
+/** Group PL by official GW and cups by UK calendar week.
+ * A Monday cup tie can finish the previous weekend for its own competition.
  */
 export function calendarColumns(rows: CalendarFixture[], breaks: InternationalBreak[] = []): CalendarColumn[] {
   const groups = new Map<string, CalendarColumn>();
-  for (const row of rows) {
-    if (!row.kickoff && row.gw === null) continue;
+  const datedRows = rows.filter(row => row.kickoff || row.gw !== null).map(row => {
     const day = row.kickoff ? footballDate(row.kickoff) : "";
     const monday = new Date(`${day || "2000-01-03"}T12:00:00Z`);
     const weekday = monday.getUTCDay();
     monday.setUTCDate(monday.getUTCDate() - (weekday + 6) % 7);
-    const key = row.gw !== null ? `gw:${row.gw}` : `cups:${monday.toISOString().slice(0, 10)}`;
+    return { row, day, weekday, monday: monday.toISOString().slice(0, 10) };
+  });
+  const weekendCompetitions = new Map<string, Set<string>>();
+  for (const { row, weekday, monday } of datedRows) {
+    if (row.gw !== null || (weekday !== 0 && weekday < 5)) continue;
+    const competitions = weekendCompetitions.get(monday) ?? new Set<string>();
+    competitions.add(row.competition);
+    weekendCompetitions.set(monday, competitions);
+  }
+  for (const { row, day, weekday, monday } of datedRows) {
+    let cupWeek = monday;
+    if (row.gw === null && weekday === 1) {
+      const previous = new Date(`${monday}T12:00:00Z`);
+      previous.setUTCDate(previous.getUTCDate() - 7);
+      const previousWeek = previous.toISOString().slice(0, 10);
+      if (weekendCompetitions.get(previousWeek)?.has(row.competition)) cupWeek = previousWeek;
+    }
+    const key = row.gw !== null ? `gw:${row.gw}` : `cups:${cupWeek}`;
     const group: CalendarColumn = groups.get(key) ?? {key, heading: row.gw !== null ? "Weekend" : "Midweek",
       label: row.gw !== null ? `GW${row.gw}` : "", from: day, to: day, fixtures: []};
     if (row.gw === null && (weekday < 2 || weekday > 4)) group.heading = "Cup week";
@@ -145,6 +161,11 @@ export function calendarColumns(rows: CalendarFixture[], breaks: InternationalBr
     group.to = group.to > day ? group.to : day;
     if (row.gw === null) group.label = [...new Set(group.fixtures.map((f) => f.competition))].sort().join(" · ");
     groups.set(key, group);
+  }
+  for (const group of groups.values()) {
+    group.fixtures.sort((a, b) =>
+      (a.kickoff ? Date.parse(a.kickoff) : Infinity) - (b.kickoff ? Date.parse(b.kickoff) : Infinity)
+      || a.key.localeCompare(b.key));
   }
   for (const window of breaks) {
     const key = `international:${window.from}`;

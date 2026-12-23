@@ -4,7 +4,52 @@ import { calendarColumns, calendarFixtures, calendarRange, collapseInternational
 import { schedule, cups } from "@/data/competitiveSchedule.fixture";
 import { internationalBreaksForRange } from "@/data/internationalBreaks";
 
+function cupTie(key: string, kickoff: string, competition = "FAC") {
+  const base = calendarFixtures(schedule, cups, "2026-27").find(row => row.gw === null)!;
+  return { ...base, key, kickoff, competition };
+}
+
 describe("descriptive all-competition calendar", () => {
+  it("keeps the 14 January FA Cup ties together through Blackburn v Newcastle on Monday", () => {
+    const weekend = Array.from({ length: 13 }, (_, i) =>
+      cupTie(`tie-${i}`, `2027-01-${String(8 + i % 3).padStart(2, "0")}T15:00:00Z`));
+    const monday = cupTie("blackburn-newcastle", "2027-01-11T19:30:00Z");
+    const rows = [...weekend, monday];
+    const columns = calendarColumns(rows);
+    expect(columns).toHaveLength(1);
+    expect(columns[0]).toMatchObject({
+      label: "FAC", heading: "Cup week", from: "2027-01-08", to: "2027-01-11",
+    });
+    expect(columns[0].fixtures).toHaveLength(14);
+    expect(columns[0].fixtures.at(-1)).toBe(monday);
+    expect(calendarColumns([monday, ...weekend.slice(5), ...weekend.slice(0, 5)])).toEqual(columns);
+    expect(dailyCalendarColumns(rows, "2027-01-08", "2027-01-11").at(-1)?.fixtures).toEqual([monday]);
+  });
+
+  it("keeps Monday separate from other competitions, distant weekends and PL gameweeks", () => {
+    const monday = cupTie("fac-monday", "2027-01-11T19:30:00Z");
+    const previous = cupTie("previous-fac", "2027-01-03T19:30:00Z");
+    const weekend = cupTie("lc-weekend", "2027-01-10T19:30:00Z", "LC");
+    const league = { ...cupTie("league", "2027-01-09T19:30:00Z", "PL"), gw: 20 };
+    expect(calendarColumns([monday, previous, weekend, league]).map(c => [c.label, c.from, c.to])).toEqual([
+      ["FAC", "2027-01-03", "2027-01-03"],
+      ["GW20", "2027-01-09", "2027-01-09"],
+      ["LC", "2027-01-10", "2027-01-10"],
+      ["FAC", "2027-01-11", "2027-01-11"],
+    ]);
+  });
+
+  it("does not move Tuesday to Thursday European ties even after a same-competition weekend", () => {
+    const weekend = cupTie("weekend", "2027-01-10T19:30:00Z", "UCL");
+    const midweek = [12, 13, 14].map(day => cupTie(`europe-${day}`, `2027-01-${day}T20:00:00Z`, "UCL"));
+    const columns = calendarColumns([...midweek, weekend]);
+    expect(columns).toHaveLength(2);
+    expect(columns[0].fixtures).toEqual([weekend]);
+    expect(columns[1]).toMatchObject({
+      label: "UCL", heading: "Midweek", from: "2027-01-12", to: "2027-01-14", fixtures: midweek,
+    });
+  });
+
   it("formats fixed-English D-MMM labels deterministically and rejects invalid dates", () => {
     expect(formatShortDayMonth("2026-12-14")).toBe("14-Dec");
     expect(formatShortDayMonth("2026-09-05")).toBe("5-Sep");
