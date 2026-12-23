@@ -1,5 +1,13 @@
 # Repository agent instructions
 
+### V3 goalkeeper bonus residual (2026-12-23)
+
+The live engine is `comet_v3_full_engine`. Production config v2 subtracts only saves
+from the goalkeeper BPS residual on both forecast arms. The manifest records
+`player_components.gk_bps_residual`. Replays resolve the config by its recorded SHA-256,
+including the legacy formula for v1 vintages. No accuracy improvement is claimed.
+The owner is holding adoption until the GW17 forecast is out.
+
 ### V3 production repairs (2026-12-22)
 
 The live engine is `comet_v3_full_engine`. Both arms apply dated suspension and parent-club

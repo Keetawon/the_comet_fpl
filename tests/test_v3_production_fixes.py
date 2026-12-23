@@ -14,9 +14,11 @@ from fpl.artifacts.prospective_points import (
     read_artifact_bytes,
 )
 from fpl.availability import ban_end, cleared
+from fpl.config import config_dir
 from fpl.jobs import pre_deadline_forecast, record_sdp_evidence, refresh_dashboard
 from fpl.jobs.capture_sdp_workload import DDL
 from fpl.jobs.prospective_points_v1 import build_prospective_artifact, predict_prospective_points
+from fpl.models.v3_production_adapter import load_v3_engine_config
 from fpl.optimize.rules import load_squad_rules
 from fpl.optimize.squad import ArtifactIndex, row_utility
 from fpl.storage import sdp_evidence
@@ -101,6 +103,7 @@ def artifact(result):
 
 def test_dated_ban_both_arms_dgw_blank_and_optimizer():
     result = forecast()
+    _, active_sha = load_v3_engine_config(config_dir())
     for arm in (result, result.shadow_incumbent):
         rows = {r.fixture: r for r in arm.records if r.code == 1001}
         assert [r.availability_multiplier for r in rows.values()] == [0, 0, 1, 1, 1]
@@ -108,6 +111,8 @@ def test_dated_ban_both_arms_dgw_blank_and_optimizer():
         assert all(r.availability_multiplier == 0 for r in arm.records if r.code == 1003)
         a = artifact(arm)
         assert a.manifest.component_modes["availability.rule"] == "dated_suspension_v1"
+        assert a.manifest.component_modes["player_components.gk_bps_residual"] == "saves_only_v2"
+        assert a.manifest.contracts["player_components"].sha256 == active_sha
         index = ArtifactIndex.build(a, load_squad_rules())
         weeks = [index.rows[1001, gw] for gw in index.gws]
         assert [w.availability_multiplier for w in weeks] == [0, 1, 1, 0, 1]

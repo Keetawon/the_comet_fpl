@@ -61,15 +61,11 @@ def prepare(
 ) -> ReplayInputs:
     m = artifact.manifest
     season, gw, cutoff = m.season, m.gw_from, m.as_of
-    config, sha = load_v3_engine_config(config_dir())
     engines = _engines(artifact)
-    if (
-        not is_primary_v3(m)
-        or "player_components" not in m.contracts
-        or m.contracts["player_components"].sha256 != sha
-        or set(engines.values()) != {"football_engine_v3"}
-    ):
-        raise ValueError("require primary V3 with matching config and fixture engine evidence")
+    contract = m.contracts.get("player_components")
+    if not is_primary_v3(m) or contract is None or set(engines.values()) != {"football_engine_v3"}:
+        raise ValueError("require primary V3 with fixture engine evidence")
+    config, sha = load_v3_engine_config(config_dir(), expected_sha256=contract.sha256)
     live = m.live_inputs
     payloads = _capture(con, m)
     snap = _snapshot(

@@ -227,9 +227,9 @@ def refresh(
     # even when match sources have not changed and the old forecast is younger than 24h.
     from fpl.config import config_dir
     from fpl.models.player_components_production import load_component_config, load_event_config
-    from fpl.models.v3_production_adapter import load_v3_engine_config
+    from fpl.models.v3_production_adapter import V3_PRODUCTION_CONFIG, load_v3_engine_config
 
-    v3_path = config_dir() / "v3_engine_production.json"
+    v3_path = config_dir() / V3_PRODUCTION_CONFIG
     v3_cfg, v3_sha = load_v3_engine_config(config_dir()) if v3_path.is_file() else (None, "")
     adopted, component_sha = load_component_config(config_dir())
     _, event_sha = load_event_config(config_dir())

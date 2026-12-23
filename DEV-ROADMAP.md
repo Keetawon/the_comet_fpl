@@ -4,6 +4,13 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**23 December 2026 · V3 goalkeeper bonus.** Production config v2 keeps keeper CBI,
+tackles and recoveries in `comet_v3_full_engine`'s fitted BPS residual on both arms.
+Historical replays keep their original config by hash. The owner is holding adoption
+until the GW17 forecast is out. No accuracy improvement is claimed. The remaining
+keeper bonus gap and the small fitting versus simulation weight differences for
+saves, tackles and recoveries remain follow-ups.
+
 **22 December 2026 · V3 production repairs.** The live `comet_v3_full_engine`
 now resolves dated bans per fixture, uses incumbent team distributions when SDP
 data fail checks and registers V3 forecasts separately from SDP V2 evidence.

@@ -173,6 +173,7 @@ from fpl.models.price_starter_prior import (
     apply_price_starter_prior,
 )
 from fpl.models.v3_production_adapter import (
+    V3_PRODUCTION_CONFIG,
     V3PreparedRuntime,
     build_v3_runtime,
     load_v3_engine_config,
@@ -1706,6 +1707,7 @@ def predict_prospective_points(
         adopted_provenance = {
             "model": v3_cfg.name,
             "config_sha256": v3_sha,
+            "gk_bps_residual": v3_cfg.player_hyperparameters.gk_bps_residual,
             "goal_involvement_config_sha256": event_sha,
             "serving": event_config.serving,
             "scientific_status": v3_cfg.scientific_status,
@@ -3063,6 +3065,7 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
         )
         component_modes["player_components.model"] = provenance["model"]
         if provenance["model"] == "comet_v3_full_engine":
+            component_modes["player_components.gk_bps_residual"] = provenance["gk_bps_residual"]
             component_modes["availability.rule"] = DATED_SUSPENSION_RULE
             component_modes["football_environment.team_engine"] = result.component_names[
                 "team_clean_sheet"
@@ -3256,7 +3259,7 @@ def main(argv: list[str] | None = None) -> int:
             player_components=args.player_components
             or (
                 "v3"
-                if (config_dir() / "v3_engine_production.json").is_file()
+                if (config_dir() / V3_PRODUCTION_CONFIG).is_file()
                 and load_v3_engine_config(config_dir())[0].enabled
                 else ("trained" if load_component_config(config_dir())[0].enabled else "incumbent")
             ),
