@@ -1,5 +1,5 @@
 // External-CDN player photos and club badges with a graceful fallback: on load error
-// the <img> tries the legacy bucket (for player photos) and then swaps to a neutral
+// a small player photo tries the portrait and legacy buckets before swapping to a neutral
 // monogram chip, so an offline or missing asset never breaks the row and never implies
 // a different player/club.
 
@@ -8,8 +8,9 @@ import { legacyPlayerPhotoUrl, playerPhotoUrl, teamBadgeUrl } from "@/lib/images
 import { cn } from "@/lib/utils";
 
 const SIZES = {
-  sm: "size-5 text-[8px]",
-  md: "size-7 text-[9px]",
+  sm: { cssPixels: 20, classes: "size-5 text-[8px]" },
+  md: { cssPixels: 28, classes: "size-7 text-[9px]" },
+  lg: { cssPixels: 48, classes: "size-12 text-xs" },
 } as const;
 
 interface AvatarProps {
@@ -23,15 +24,21 @@ export function PlayerPhoto({
   className,
   size = "md",
 }: AvatarProps & { code: number; name: string }) {
-  const [stage, setStage] = useState<"primary" | "legacy" | "failed">("primary");
-  const [prevCode, setPrevCode] = useState(code);
-  if (prevCode !== code) {
-    setPrevCode(code);
-    setStage("primary");
+  const primary = playerPhotoUrl(code, SIZES[size].cssPixels);
+  const portrait = playerPhotoUrl(code);
+  const urls = primary === portrait
+    ? [portrait, legacyPlayerPhotoUrl(code)]
+    : [primary, portrait, legacyPlayerPhotoUrl(code)];
+  const [stage, setStage] = useState(0);
+  const [previousPrimary, setPreviousPrimary] = useState(primary);
+  if (previousPrimary !== primary) {
+    setPreviousPrimary(primary);
+    setStage(0);
   }
-  const box = SIZES[size];
+  const src = urls[stage];
+  const box = SIZES[size].classes;
   const monogram = name.slice(0, 2).toUpperCase();
-  if (stage === "failed") {
+  if (!src) {
     return (
       <span
         aria-hidden
@@ -47,12 +54,12 @@ export function PlayerPhoto({
   }
   return (
     <img
-      src={stage === "primary" ? playerPhotoUrl(code) : legacyPlayerPhotoUrl(code)}
+      src={src}
       alt=""
       data-avatar-fallback={monogram}
       loading="lazy"
       decoding="async"
-      onError={() => setStage(stage === "primary" ? "legacy" : "failed")}
+      onError={() => setStage(stage + 1)}
       className={cn("shrink-0 rounded-sm bg-muted object-cover object-top", box, className)}
     />
   );
@@ -70,7 +77,7 @@ export function TeamBadge({
     setPrevCode(teamCode);
     setFailed(false);
   }
-  const box = SIZES[size];
+  const box = SIZES[size].classes;
   const monogram = shortName.slice(0, 3).toUpperCase();
   if (failed) {
     return (

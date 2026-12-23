@@ -88,8 +88,8 @@
     --comet-veil: rgb(231 245 255 / 16%);
     --comet-shadow: 0 4px 24px rgb(21 88 136 / 9%);
     --comet-hero: linear-gradient(120deg, rgb(246 252 255 / 94%), rgb(212 242 255 / 89%));
-    --comet-desktop-art: url('/images/backgrounds/background-desktop-day.png');
-    --comet-mobile-art: url('/images/backgrounds/background-mobile-day.png');
+    --comet-desktop-art: url('/images/backgrounds/background-desktop-day.webp');
+    --comet-mobile-art: url('/images/backgrounds/background-mobile-day.webp');
 }
 
 .dark {
@@ -131,8 +131,8 @@
     --comet-veil: rgb(0 9 23 / 16%);
     --comet-shadow: 0 4px 28px rgb(0 7 20 / 28%);
     --comet-hero: linear-gradient(120deg, rgb(3 21 42 / 94%), rgb(5 48 76 / 89%));
-    --comet-desktop-art: url('/images/backgrounds/background-desktop-dark.png');
-    --comet-mobile-art: url('/images/backgrounds/background-mobile-dark.png');
+    --comet-desktop-art: url('/images/backgrounds/background-desktop-dark.webp');
+    --comet-mobile-art: url('/images/backgrounds/background-mobile-dark.webp');
 }
 
 @layer base {
