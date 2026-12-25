@@ -72,6 +72,7 @@ class DoubtfulRole:
 
 
 type ReturnRole = tuple[int, int, int] | DoubtfulRole
+type GKBpsResidual = Literal["legacy_v1", "saves_only_v2"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,6 +112,7 @@ class PlayerV3Hyperparameters:
     dc_nb_r: float = 8.5
     gk_saves_pressure_exp: float = 0.35
     bps_sigma: float = 3.55
+    gk_bps_residual: GKBpsResidual = "legacy_v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -748,13 +750,17 @@ class PlayerEngineV3:
                     - 9 * r.red_cards
                 )
                 if r.cbi is not None and r.tackles is not None and r.recoveries is not None:
-                    u_cbi = 3 if r.season >= "2026-27" else 2
-                    dc_ev_bps = (
-                        (r.cbi // u_cbi)
-                        + 1.12 * r.tackles
-                        + 1.70 * (r.recoveries // 3)
-                        + 1.90 * r.saves
-                    )
+                    if t.position == "GK" and p.gk_bps_residual == "saves_only_v2":
+                        # The keeper simulation only adds back the BPS from saves.
+                        dc_ev_bps = 1.90 * r.saves
+                    else:
+                        u_cbi = 3 if r.season >= "2026-27" else 2
+                        dc_ev_bps = (
+                            (r.cbi // u_cbi)
+                            + 1.12 * r.tackles
+                            + 1.70 * (r.recoveries // 3)
+                            + 1.90 * r.saves
+                        )
                     rem_bps = r.bps - exact_ev_bps - dc_ev_bps
                     bps_res_num += w_dc * rem_bps
                     bps_res_90 += w_dc * m90

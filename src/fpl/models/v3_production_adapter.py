@@ -27,6 +27,7 @@ from fpl.models.football_engine_v3 import (
 )
 from fpl.models.player_engine_v3 import (
     AttackDraw,
+    GKBpsResidual,
     MinuteEvidence,
     PlayerEngineV3,
     PlayerHistoryObs,
@@ -37,6 +38,9 @@ from fpl.models.player_engine_v3 import (
     ScoringObserver,
 )
 from fpl.storage.v3_penalty_evidence import PenaltyDecision, SideKey, resolve_v3_penalty_evidence
+
+V3_PRODUCTION_CONFIG = "v3_engine_production_v2.json"
+_V3_REPLAY_CONFIGS = ("v3_engine_production.json", V3_PRODUCTION_CONFIG)
 
 SEASON_ORDER: tuple[str, ...] = (
     "2021-22",
@@ -92,6 +96,7 @@ class V3PlayerParamsConfig(_StrictModel):
     dc_nb_r: float = Field(gt=0)
     gk_saves_pressure_exp: float = Field(ge=0, le=1)
     bps_sigma: float = Field(gt=0)
+    gk_bps_residual: GKBpsResidual = "legacy_v1"
 
 
 class V3EngineProductionConfig(_StrictModel):
@@ -107,11 +112,21 @@ class V3EngineProductionConfig(_StrictModel):
     player_hyperparameters: V3PlayerParamsConfig
 
 
-def load_v3_engine_config(config_directory: Path) -> tuple[V3EngineProductionConfig, str]:
-    path = config_directory / "v3_engine_production.json"
-    body = path.read_bytes()
-    sha = hashlib.sha256(body).hexdigest()
-    return V3EngineProductionConfig.model_validate_json(body), sha
+def load_v3_engine_config(
+    config_directory: Path, *, expected_sha256: str | None = None
+) -> tuple[V3EngineProductionConfig, str]:
+    """Load the production config or resolve a retained artifact's exact config bytes."""
+    if expected_sha256 is None:
+        body = (config_directory / V3_PRODUCTION_CONFIG).read_bytes()
+        return V3EngineProductionConfig.model_validate_json(body), hashlib.sha256(body).hexdigest()
+
+    for filename in _V3_REPLAY_CONFIGS:
+        path = config_directory / filename
+        if path.is_file():
+            body = path.read_bytes()
+            if hashlib.sha256(body).hexdigest() == expected_sha256:
+                return V3EngineProductionConfig.model_validate_json(body), expected_sha256
+    raise ValueError("unknown V3 engine config SHA-256")
 
 
 @dataclass(frozen=True, slots=True)

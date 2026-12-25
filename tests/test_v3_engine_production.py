@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
+
+import pytest
 
 from fpl.config import config_dir
 from fpl.models.football_engine_v3 import (
@@ -21,10 +24,96 @@ from fpl.models.v3_production_adapter import load_v3_engine_config
 
 
 def test_v3_production_config_loads_and_validates() -> None:
-    cfg, sha = load_v3_engine_config(config_dir())
-    assert cfg.name == "comet_v3_full_engine"
-    assert cfg.version == 1
-    assert len(sha) == 64
+    old_hash = "4aac542e88f353fddc4aff89bee4b82dde59bfd9afd943a88884f87162893f5e"
+    legacy, legacy_sha = load_v3_engine_config(config_dir(), expected_sha256=old_hash)
+    assert legacy.name == "comet_v3_full_engine"
+    assert legacy.version == 1 and legacy_sha == old_hash
+    assert legacy.player_hyperparameters.gk_bps_residual == "legacy_v1"
+    active, active_sha = load_v3_engine_config(config_dir())
+    assert active.name == legacy.name
+    assert active.version == 2 and len(active_sha) == 64 and active_sha != legacy_sha
+    assert active.player_hyperparameters.gk_bps_residual == "saves_only_v2"
+    assert load_v3_engine_config(config_dir(), expected_sha256=active_sha) == (active, active_sha)
+    assert legacy.model_dump() == {
+        **active.model_dump(),
+        "version": 1,
+        "player_hyperparameters": {
+            **active.player_hyperparameters.model_dump(),
+            "gk_bps_residual": "legacy_v1",
+        },
+    }
+
+
+def test_v3_replay_rejects_unknown_config_hash() -> None:
+    with pytest.raises(ValueError, match="unknown V3 engine config SHA-256"):
+        load_v3_engine_config(config_dir(), expected_sha256="0" * 64)
+
+
+def test_keeper_residual_keeps_recoveries_cbi_and_tackles() -> None:
+    kickoff = 1_760_000_000.0
+    keeper = PlayerHistoryObs(
+        season="2026-27",
+        season_idx=5,
+        gw=4,
+        fixture=41,
+        kickoff_ts=kickoff,
+        code=100,
+        position="GK",
+        team_code=1,
+        opponent_code=2,
+        was_home=True,
+        minutes=90,
+        starts=1,
+        goals=0,
+        est_pen_goals=0,
+        pen_attempts=0,
+        assists=0,
+        clean_sheets=1,
+        goals_conceded=0,
+        saves=4,
+        penalties_saved=0,
+        penalties_missed=0,
+        own_goals=0,
+        yellow_cards=0,
+        red_cards=0,
+        bps=48,
+        bonus=3,
+        npxg=0.0,
+        xa=0.0,
+        threat=0.0,
+        creativity=0.0,
+        influence=10.0,
+        cbi=6,
+        tackles=2,
+        recoveries=30,
+        value=55,
+    )
+    defender = replace(keeper, code=101, position="DEF", saves=0)
+    roster = [
+        RosterPlayerTarget(row.code, row.position, row.position, row.team_code, 55)
+        for row in (keeper, defender)
+    ]
+    old = PlayerEngineV3(PlayerV3Hyperparameters())
+    new = PlayerEngineV3(PlayerV3Hyperparameters(gk_bps_residual="saves_only_v2"))
+    for engine in (old, new):
+        engine.fit(
+            [keeper, defender],
+            target_season="2026-27",
+            target_season_idx=5,
+            cutoff_ts=kickoff + 86_400,
+        )
+    legacy_gk, legacy_def = old._prepare_club_roster(roster)
+    fixed_gk, fixed_def = new._prepare_club_roster(roster)
+    weight = 0.5 ** (1 / 95.0)
+    saves_only = keeper.bps - (6 + 12) - 1.90 * keeper.saves
+    dropped_actions = 2 + 1.12 * 2 + 1.70 * 10
+    assert fixed_gk.bps_base_90 == pytest.approx(weight * saves_only / (weight + 5.0))
+    assert legacy_gk.bps_base_90 == pytest.approx(
+        weight * (saves_only - dropped_actions) / (weight + 5.0)
+    )
+    assert fixed_gk.bps_base_90 > legacy_gk.bps_base_90
+    assert fixed_gk == replace(legacy_gk, bps_base_90=fixed_gk.bps_base_90)
+    assert fixed_def == legacy_def
 
 
 def test_football_and_player_engine_v3_conservation_and_overlay() -> None:

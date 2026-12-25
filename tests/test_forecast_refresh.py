@@ -1,6 +1,7 @@
 """Automation triggers never change the frozen forecaster or admit future evidence."""
 
 import copy
+import hashlib
 import json
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -8,8 +9,11 @@ from types import SimpleNamespace
 import duckdb
 import pytest
 
+from fpl.config import config_dir
 from fpl.ingest.live_snapshot import _manifest, capture_payload
 from fpl.jobs import forecast_refresh as job
+from fpl.models.player_components_production import load_component_config, load_event_config
+from fpl.models.v3_production_adapter import V3_PRODUCTION_CONFIG, load_v3_engine_config
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
 SEASON = "2026-27"
@@ -235,11 +239,7 @@ def test_registered_baseline_controls_repeat_and_recovers_partial_receipt(
     original = sidecar.read_bytes()
     monkeypatch.setattr(job, "source_state", lambda *a, **kw: state)
     monkeypatch.setattr(refresh_dashboard, "latest_primary", lambda *a: (primary, SEASON, "run"))
-    from fpl.config import config_dir
-    from fpl.models.player_components_production import load_component_config, load_event_config
-    from fpl.models.v3_production_adapter import load_v3_engine_config
-
-    v3_path = config_dir() / "v3_engine_production.json"
+    v3_path = config_dir() / V3_PRODUCTION_CONFIG
     v3_cfg, v3_sha = load_v3_engine_config(config_dir()) if v3_path.is_file() else (None, "")
     active_sha = (
         v3_sha
@@ -285,6 +285,80 @@ def test_registered_baseline_controls_repeat_and_recovers_partial_receipt(
         with pytest.raises(ValueError, match="binding mismatch"):
             job.refresh(**kwargs)
     assert sidecar.read_bytes() == original
+
+
+def test_v3_config_adoption_requests_one_fresh_vintage(tmp_path, monkeypatch):
+    from fpl.jobs import refresh_dashboard
+
+    now = datetime.now(UTC)
+    database = tmp_path / "db.duckdb"
+    with duckdb.connect(str(database)) as con:
+        con.execute("CREATE TABLE ledger_v3_primary(id INT)")
+        con.execute("INSERT INTO ledger_v3_primary VALUES (1)")
+    state = {
+        "schema_version": 1,
+        "season": SEASON,
+        "gw_from": 17,
+        "gw_to": 21,
+        "deadline": (now + timedelta(days=2)).isoformat(),
+        "match_sources_sha256": "match",
+        "schedule_sha256": "schedule",
+    }
+    primary = tmp_path / "old.jsonl"
+    primary.write_bytes(b"registered with config v1")
+    primary.with_suffix(".refresh.json").write_text(
+        json.dumps({**state, "artifact_sha256": job._sha256(primary)})
+    )
+    old_sha = hashlib.sha256((config_dir() / "v3_engine_production.json").read_bytes()).hexdigest()
+    _, active_sha = load_v3_engine_config(config_dir())
+    assert active_sha != old_sha
+    model_hashes = {primary: old_sha}
+    generated = []
+
+    def read_artifact(path):
+        return SimpleNamespace(
+            manifest=SimpleNamespace(
+                season=SEASON,
+                as_of=now,
+                gw_from=17,
+                gw_to=21,
+                contracts={
+                    "player_components": SimpleNamespace(sha256=model_hashes[path]),
+                    "goal_involvement": SimpleNamespace(sha256=load_event_config(config_dir())[1]),
+                },
+            )
+        )
+
+    def generate(**kwargs):
+        path = kwargs["output"]
+        path.write_bytes(b"registered with config v2")
+        model_hashes[path] = active_sha
+        generated.append(path)
+        return 0
+
+    monkeypatch.setattr(job, "source_state", lambda *a, **kw: state)
+    monkeypatch.setattr(job, "read_artifact", read_artifact)
+    monkeypatch.setattr(
+        refresh_dashboard,
+        "latest_primary",
+        lambda *a: ((generated or [primary])[-1], SEASON, "run"),
+    )
+    monkeypatch.setattr(job.pre_deadline_forecast, "_refresh_receipt", lambda *a: (tmp_path, 0))
+    monkeypatch.setattr(job.pre_deadline_forecast, "generate_from_capture", generate)
+    kwargs = {
+        "database": database,
+        "destination": tmp_path,
+        "forecasts": tmp_path,
+        "capture_root": tmp_path,
+        "capture_status": 0,
+        "started_at": now,
+    }
+    first = job.refresh(**kwargs)
+    assert first["status"] == "COMPLETE"
+    assert first["reasons"] == ["owner_adopted_player_model_changed"]
+    second = job.refresh(**kwargs)
+    assert second["status"] == "NOT_DUE" and second["reasons"] == []
+    assert len(generated) == 1
 
 
 @pytest.mark.parametrize("status", [0, 1])

@@ -14,7 +14,9 @@ from scripts.v31_recovery_review import _table
 from scripts.v31_return_trial import _digest
 
 from fpl.artifacts.v3_score_evidence import ScoreEvidence
+from fpl.config import config_dir
 from fpl.jobs.v31_replay import Row, write_report
+from fpl.models.v3_production_adapter import load_v3_engine_config
 from fpl.validate.v3_evidence_input import unique_fields, utc_instant
 from fpl.validate.v3_penalty_audit import audit_penalties
 
@@ -130,19 +132,20 @@ def player_tables(r: Row) -> tuple[list[Row], list[Row]]:
 
 
 def summarize(history: Row, games: Row, r: Row) -> tuple[Row, list[Row]]:
-    config = (Path(__file__).resolve().parents[1] / "config/v3_engine_production.json").read_bytes()
-    if (
-        history["season"] != r["season"]
-        or any(games[k] != r[k] for k in ("season", "as_of", "forecast_sha256", "database_sha256"))
-        or hashlib.sha256(config).hexdigest() != r["config_sha256"]
+    if history["season"] != r["season"] or any(
+        games[k] != r[k] for k in ("season", "as_of", "forecast_sha256", "database_sha256")
     ):
         raise ValueError("mismatched forecast or historical sources")
-    params = json.loads(config)["player_hyperparameters"]
+    config_sha256 = r["config_sha256"]
+    if not isinstance(config_sha256, str):
+        raise ValueError("missing V3 engine config SHA-256")
+    config, _ = load_v3_engine_config(config_dir(), expected_sha256=config_sha256)
+    params = config.player_hyperparameters
     sides = reconcile(
         history["sides"],
         games["fixtures"],
-        params["open_play_assist_prob"],
-        params["pen_assist_prob"],
+        params.open_play_assist_prob,
+        params.pen_assist_prob,
     )
     budgets = {}
     for name, venue in (("home", True), ("away", False), ("all", None)):
