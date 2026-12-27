@@ -15,7 +15,11 @@ historical evidence; they are not instructions to rerun an experiment.
 | Forecast artifact and identity | [Points artifact contract](prospective-points-artifact.md) |
 | Descriptive attacking usage | [Scouting guide](player-attacking-usage-scouting-2026-09-08.md) |
 
-Retained scientific anchors:
+## Proposed designs
+
+- [Facebook match previews, publishing and engagement](superpowers/specs/2026-12-27-facebook-match-preview-design.md)
+
+## Retained scientific anchors
 
 - [Owner-directed SDP adoption](sdp-primary-architecture-decision-2026-09-07.md)
 - [Completed football program](football-program-completion-2026-09-07.md)
