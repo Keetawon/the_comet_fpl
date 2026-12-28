@@ -4,5 +4,5 @@
     "lib": ["ES2023", "DOM"], "strict": true, "noEmit": true,
     "skipLibCheck": true, "types": []
   },
-  "include": ["worker/manager-import.ts"]
+  "include": ["worker/manager-import.ts", "worker/official-fpl-scheduler.ts"]
 }

@@ -1,0 +1,25 @@
+{
+  "name": "the-comet-official-fpl-scheduler",
+  "main": "official-fpl-scheduler.ts",
+  "compatibility_date": "2026-12-28",
+  "workers_dev": false,
+  "preview_urls": false,
+  "triggers": {
+    "crons": ["17,47 * * * *"]
+  },
+  "vars": {
+    "GITHUB_REPOSITORY": "Keetawon/the_comet_fpl",
+    "WORKFLOW_FILE": "official-fpl-refresh.yml",
+    "WORKFLOW_REF": "main",
+    "LIVE_FPL_URL": "https://data.thecometfpl.com/live-fpl/current.json",
+    "MIN_AGE_MINUTES": "25"
+  },
+  // Set GITHUB_DISPATCH_TOKEN (fine-grained PAT with Actions: Read and write
+  // scoped strictly to Keetawon/the_comet_fpl) via:
+  //   npx wrangler@4 secret put GITHUB_DISPATCH_TOKEN --config worker/wrangler.official-fpl-scheduler.jsonc
+  "observability": {
+    "enabled": true,
+    "logs": { "enabled": true, "head_sampling_rate": 1 },
+    "traces": { "enabled": true, "head_sampling_rate": 1 }
+  }
+}

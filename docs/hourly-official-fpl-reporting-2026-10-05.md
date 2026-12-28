@@ -1,5 +1,34 @@
 # Hourly official FPL reporting
 
+## December 28 freshness diagnosis & Cloudflare Cron dispatcher
+
+An 80-day audit of `official-fpl-refresh.yml` (285 runs from 9 October to 28 December 2026)
+confirmed that GitHub Actions `on: schedule` dropped ~80% of hourly triggers, firing only
+2–5 times per day with 4–11 hour gaps even though every run completed cleanly in 35–45 s.
+Manual `workflow_dispatch` starts immediately (`created_at == run_started_at`). Dispatching
+run `52278227001` on `main` at `2026-12-28T10:42:51Z` completed in 31 s, refreshed
+`live-fpl/current.json` to `2026-12-28T10:43:21Z`, and cleared all ten GW18 staleness holds
+on the public Matchday review check (`age_minutes: 0.6`, `holds: []`).
+
+To keep `live-fpl/current.json` consistently inside the 90-minute safety limit without
+relaxing freshness gates or duplicating Python validation in JS, a scheduled-only Cloudflare
+Worker (`dashboard/worker/official-fpl-scheduler.ts`, config
+`dashboard/worker/wrangler.official-fpl-scheduler.jsonc`) runs every 30 minutes
+(`17,47 * * * *`), sends a lightweight `HEAD` check to
+`https://data.thecometfpl.com/live-fpl/current.json` (< 1 ms CPU, safe on Workers Free), and
+dispatches `official-fpl-refresh.yml` on `main` whenever `Last-Modified` is >= 25 minutes old
+or unreadable. It exposes no HTTP route (`fetch` returns 404, `workers_dev: false`) and holds
+no R2 write credentials; `production-fpl` remains the sole cloud R2 publisher.
+
+Owner deployment (from `dashboard/` after authenticating Cloudflare):
+
+```sh
+npx wrangler@4 login
+# Create a fine-grained GitHub PAT with Actions: Read and write on Keetawon/the_comet_fpl only
+npx wrangler@4 secret put GITHUB_DISPATCH_TOKEN --config worker/wrangler.official-fpl-scheduler.jsonc
+npx wrangler@4 deploy --config worker/wrangler.official-fpl-scheduler.jsonc
+```
+
 ## October 9 activation — complete
 
 The owner explicitly approved transferring the existing R2 publishing credentials
