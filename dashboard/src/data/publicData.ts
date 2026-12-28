@@ -55,6 +55,15 @@ async function readGeneration(configuredPointer: string): Promise<Generation> {
   return { base, files: pointer.files as Generation["files"] };
 }
 
+export function prefetchPublicPointer(): void {
+  const pointer = import.meta.env.VITE_PUBLIC_DATA_POINTER?.trim();
+  if (!pointer || pinnedGeneration) return;
+  const pending = readGeneration(pointer);
+  pinnedGeneration = pending;
+  // Swallow unhandled rejections until an active page actually awaits resolveDataUrl.
+  pending.catch(() => {});
+}
+
 export async function resolveDataUrl(relative: string): Promise<string> {
   if (!RELATIVE_FILE.test(relative)) throw new Error("Invalid dashboard data file path.");
   const pointer = import.meta.env.VITE_PUBLIC_DATA_POINTER?.trim();

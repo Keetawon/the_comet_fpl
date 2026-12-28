@@ -27,6 +27,24 @@ export default defineConfig({
       '@': import.meta.dirname + '/src',
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // Consolidate shared vendor & tiny utility modules to avoid multi-hop cold TTFB misses.
+        manualChunks(id) {
+          if (id.includes('node_modules')) {
+            if (id.includes('react-dom') || id.includes('/react/') || id.includes('\\react\\')) return 'vendor-react'
+            if (id.includes('radix-ui') || id.includes('lucide-react')) return 'vendor-ui'
+            if (id.includes('@tanstack')) return 'vendor-table'
+            return undefined
+          }
+          const norm = id.replaceAll('\\', '/')
+          if (norm.includes('/src/components/ui/') || norm.includes('/src/data/publicData.ts')) return 'app-shared'
+          return undefined
+        },
+      },
+    },
+  },
   server: {
     proxy: FPL_MEDIA_PROXY,
     watch: {

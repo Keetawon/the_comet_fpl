@@ -146,17 +146,33 @@ export function metricValue(rows: readonly SdpMatch[], metric: SdpMetric, mode: 
 
 export function selectSdpEntities(rows: readonly SdpMatch[], scope: SdpScope, filters: SdpFilters): SdpEntity[] {
   const grouped = new Map<string, SdpMatch[]>();
-  for (const row of rows) {
+  const wantHome = filters.venue === "home";
+  for (let i = 0; i < rows.length; i += 1) {
+    const row = rows[i];
     if (row.season !== filters.season || row.gw < filters.from || row.gw > filters.to ||
         (filters.team !== "all" && String(row.team_code) !== filters.team) ||
-        (filters.venue !== "all" && row.was_home !== (filters.venue === "home")) ||
+        (filters.venue !== "all" && row.was_home !== wantHome) ||
         (scope === "player" && filters.position !== "all" && row.position !== filters.position)) continue;
     const id = entityId(row, scope);
-    grouped.set(id, [...grouped.get(id) ?? [], row]);
+    let bucket = grouped.get(id);
+    if (!bucket) {
+      bucket = [];
+      grouped.set(id, bucket);
+    }
+    bucket.push(row);
   }
   const entities: SdpEntity[] = [];
+  const kickoffCache = new Map<string, number>();
+  const kickoffMs = (iso: string): number => {
+    let ms = kickoffCache.get(iso);
+    if (ms === undefined) {
+      ms = Date.parse(iso);
+      kickoffCache.set(iso, ms);
+    }
+    return ms;
+  };
   for (const [id, allRows] of grouped) {
-    const ordered = allRows.sort((a, b) => Date.parse(a.kickoff_time) - Date.parse(b.kickoff_time) || a.fixture - b.fixture);
+    const ordered = allRows.sort((a, b) => kickoffMs(a.kickoff_time) - kickoffMs(b.kickoff_time) || a.fixture - b.fixture);
     const selected = filters.recent === "all" ? ordered : ordered.slice(-Number(filters.recent));
     const latest = selected.at(-1)!;
     const name = scope === "team" ? latest.team_name : latest.web_name ?? `SDP player ${latest.provider_player_id}`;
