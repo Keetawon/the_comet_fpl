@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>Content Studio · The Comet FPL</title>
+  <link rel="stylesheet" href="/studio/style.css">
+  <script defer src="/studio/app.js"></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap bar">
+      <div class="brand">
+        <svg aria-hidden="true" viewBox="0 0 44 20" fill="currentColor" shape-rendering="crispEdges">
+          <path d="M1 17h5v2H1zM6 14h7v2H6zM13 11h6v2h-6zM18 9h6v2h-6zM8 9h4v2H8zM12 6h5v2h-5zM17 4h9v2h-9z"/>
+          <path d="M33 1h2v3h2v3h6v2h-3v2h-2v3h2v4h-3v-2h-2v-2h-2v2h-3v2h-2v-4h1v-3h-2V9h-3V7h7V4h2z"/>
+        </svg>
+        THE COMET FPL
+      </div>
+      <span id="mode" class="mode">Connecting</span>
+      <button id="stop" disabled>Emergency Pause</button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <h1>Content Studio</h1>
+      <nav id="tabs" aria-label="Studio"></nav>
+    </div>
+    <div id="notice" role="alert" hidden></div>
+    <div id="health" role="status" hidden></div>
+    <div id="screen" aria-busy="true"><p class="empty">Loading the matchday queue…</p></div>
+    <footer>
+      <span id="sync"></span>
+      <button data-do="refresh">Refresh</button>
+      <button data-do="logout">Sign out</button>
+    </footer>
+  </main>
+  <dialog id="upload" aria-labelledby="upload-title"></dialog>
+  <form id="logout" action="/logout" method="post"></form>
+  <div id="toast" role="status" hidden></div>
+</body>
+</html>

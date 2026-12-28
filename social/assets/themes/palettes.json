@@ -1,0 +1,7 @@
+{
+  "classic":   {"name":"Comet Classic",   "ink":"#041536","table":"#0b2850","gold":"#ffdb39","cyan":"#5eeeff","sky":"#104491","tint":0},
+  "daydream":  {"name":"Comet Daydream",  "ink":"#072b56","table":"#124575","gold":"#ffe875","cyan":"#85f9ff","sky":"#40abf5","tint":55},
+  "night":     {"name":"Comet Night",     "ink":"#0c0930","table":"#20194c","gold":"#ffda71","cyan":"#9be4ff","sky":"#372671","tint":70},
+  "christmas": {"name":"Christmas",       "ink":"#091e36","table":"#0f3e50","gold":"#ffdc3b","cyan":"#8affd4","sky":"#00696f","tint":45},
+  "new_year":  {"name":"New Year",        "ink":"#210c29","table":"#421838","gold":"#ffcf62","cyan":"#ffb8e2","sky":"#9a2561","tint":55}
+}

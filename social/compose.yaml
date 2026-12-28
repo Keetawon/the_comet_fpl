@@ -1,0 +1,31 @@
+name: comet-matchday
+services:
+  studio:
+    profiles: [studio]
+    build:
+      context: ..
+      dockerfile: social/Dockerfile
+    env_file:
+      - path: ${CONTENT_ENV_FILE:?Set CONTENT_ENV_FILE to an absolute private path outside the checkout}
+        format: raw
+    restart: unless-stopped
+    stop_grace_period: 45s
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8787/health', timeout=5).close()"]
+      interval: 1m
+      timeout: 10s
+      start_period: 3m
+      retries: 2
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs: ["/tmp:rw,nosuid,nodev,noexec,size=128m"]
+    ports: ["127.0.0.1:8787:8787"]
+    volumes: ["private:/state"]
+    logging:
+      options:
+        max-size: 10m
+        max-file: "3"
+volumes:
+  private: {}

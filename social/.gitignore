@@ -1,0 +1,7 @@
+.state/
+*.sqlite*
+.venv/
+.env
+*.log
+*.session
+downloads/
