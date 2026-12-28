@@ -700,6 +700,8 @@ def prior_season_appearance_rate(
         if str(season) > latest_season.get(player, ""):
             latest_season[player] = str(season)
             played_by_code[player] = []
+        elif str(season) < latest_season.get(player, ""):
+            continue
         played_by_code[player].append(float(played))
     return {
         code: (math.fsum(values) / len(values), len(values))

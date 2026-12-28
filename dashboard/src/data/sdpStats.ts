@@ -213,6 +213,12 @@ export function parseSdpStats(payload: unknown): SdpStatsData {
     const value = payload.coverage[key];
     if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) return fail();
   }
+  if (
+    payload.team_matches.length !== payload.coverage.team_matches ||
+    payload.player_matches.length !== payload.coverage.player_matches
+  ) {
+    return fail();
+  }
   if (!Array.isArray(payload.coverage.seasons) || payload.coverage.seasons.some(v => typeof v !== "string")) return fail();
   const gameweeks = new Set<string>();
   for (const gw of payload.gameweeks) {

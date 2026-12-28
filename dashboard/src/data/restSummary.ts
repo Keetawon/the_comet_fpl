@@ -84,7 +84,10 @@ const asOfMs = Date.parse(value.as_of);
           (row.midweek_load === "none_no_fixture") !== (row.verdict === "full_rest" && row.midweek_fixtures === 0) ||
           (["light", "heavy"].includes(String(row.midweek_load)) && (row.verdict !== "midweek_played" || typeof row.midweek_nominal_minutes !== "number")) ||
           (row.midweek_load === "light" && Number(row.midweek_nominal_minutes) > 45) ||
-          (row.midweek_load === "heavy" && Number(row.midweek_nominal_minutes) <= 45)) throw new Error("Invalid midweek load evidence.");
+          (row.midweek_load === "heavy" && Number(row.midweek_nominal_minutes) <= 45) ||
+          (row.verdict === "midweek_played" &&
+            typeof row.midweek_nominal_minutes === "number" &&
+            row.midweek_load === "unknown")) throw new Error("Invalid midweek load evidence.");
     }
     const last = row.last_appearance;
     if (last !== null && (!object(last) || !date(last.kickoff) || Date.parse(last.kickoff) >= asOfMs ||
@@ -98,6 +101,9 @@ const asOfMs = Date.parse(value.as_of);
         !nullableText(next.opponent_name) || (next.was_home !== null && typeof next.was_home !== "boolean") ||
         (next.fixture_id != null && (!natural(next.fixture_id) || next.fixture_id === 0)))) throw new Error("Invalid next rest fixture.");
     if ((last === null || next === null || next.kickoff === null) && (row.rest_days !== null || row.rest_hours !== null)) throw new Error("Rest gap has missing endpoints.");
+    if (last !== null && next !== null && next.kickoff !== null && Date.parse(next.kickoff as string) < Date.parse(last.kickoff as string)) {
+      throw new Error("Invalid rest fixture ordering.");
+    }
     if (row.evidence_versions !== undefined && (!Array.isArray(row.evidence_versions) || row.evidence_versions.some((source: unknown) =>
       !object(source) || !natural(source.provider_match_id) || !nullableText(source.version_id) ||
       (source.known_at !== null && (!date(source.known_at) || Date.parse(source.known_at) > asOfMs)) || typeof source.roster_proven !== "boolean"))) throw new Error("Invalid rest source cutoff.");

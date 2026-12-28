@@ -36,8 +36,8 @@ def poisson_pmf(rate: float, max_goals: int = MAX_GOALS) -> GoalCountDistributio
     the scoring layer applies a numeric floor (`scoring_calibration.log_probability_floor`),
     which is scoring-only numerics and not model smoothing.
     """
-    if rate < 0:
-        raise ValueError(f"rate must be non-negative, got {rate}")
+    if not math.isfinite(rate) or rate < 0:
+        raise ValueError(f"rate must be finite and non-negative, got {rate}")
     if rate == 0.0:
         # Degenerate Poisson at rate 0: certain zero goals. Exact, not floored.
         return (1.0,) + (0.0,) * max_goals

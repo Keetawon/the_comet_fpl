@@ -69,9 +69,18 @@ export function accuracyRunRole(
     return "unclassified";
   }
   if (modes.forecast_role === "shadow_incumbent") return "incumbent_shadow";
-  const eraAppearance = isPreSwitch(createdAt) ? "seasonal" : "rostered_decay";
-  if (matchesModes(modes, "v3", "coupled", eraAppearance)) return "prospective_default";
-  if (matchesModes(modes, "v1", "v1", eraAppearance)) return "diagnostic_comparator";
+  const preSwitch = isPreSwitch(createdAt);
+  const eraAppearance = preSwitch ? "seasonal" : "rostered_decay";
+  const priorRule = modes["appearance.prior_rule"];
+  const expectedPriorRule = preSwitch ? "none" : "min5_apps_v1";
+  const priorRuleCompatible =
+    typeof priorRule !== "string" || priorRule.length === 0 || priorRule === expectedPriorRule;
+  if (priorRuleCompatible && matchesModes(modes, "v3", "coupled", eraAppearance)) {
+    return "prospective_default";
+  }
+  if (priorRuleCompatible && matchesModes(modes, "v1", "v1", eraAppearance)) {
+    return "diagnostic_comparator";
+  }
   return "recorded_sensitivity";
 }
 
@@ -91,18 +100,24 @@ export function accuracyRunRoleLabel(role: AccuracyRunRole): string {
 }
 
 export function accuracyComponentLabel(modes: ComponentModes | null): string {
+  const priorRule =
+    typeof modes?.["appearance.prior_rule"] === "string" && modes["appearance.prior_rule"].length > 0
+      ? `prior ${modes["appearance.prior_rule"]}`
+      : null;
   if (modes?.["player_components.model"] === "comet_v3_full_engine") {
     return [
       "Comet V3 Engine",
       ...(modes?.["football_environment.primary"] === "sdp_v2"
         ? ["Football V3 + Player V3"]
         : ["Incumbent env + Player V3"]),
+      ...(priorRule ? [priorRule] : []),
     ].join(" · ");
   }
   return [
     `goals ${modes?.attacking_mode ?? "?"}`,
     `assists ${modes?.assists_mode ?? "?"}`,
     `appearance ${modes?.appearance_mode ?? "?"}`,
+    ...(priorRule ? [priorRule] : []),
     ...(modes?.["football_environment.primary"] === "sdp_v2" ? ["SDP V2 + fallback"] : []),
   ].join(" · ");
 }

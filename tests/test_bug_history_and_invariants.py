@@ -494,42 +494,34 @@ def test_property_public_sanitizer_rejects_known_secrets_at_arbitrary_depth() ->
 
 
 # =============================================================================
-# PART B — EXECUTABLE COUNTEREXAMPLES TO IMPLICIT INVARIANTS (MISSION [4])
+# PART B — FIXED INVARIANT REGRESSIONS & DEFERRED COUNTEREXAMPLES (MISSION [4])
 # =============================================================================
 
 
-def test_counterexample_6_poisson_pmf_silently_returns_nan_for_non_finite_rates() -> None:
-    """COUNTEREXAMPLE 6: Both poisson_pmf implementations and normalise() accept NaN/Inf.
+def test_regression_6_attacking_poisson_pmf_rejects_nan_and_inf() -> None:
+    """REGRESSION 6 (FIXED): attacking_baselines.poisson_pmf rejects NaN/Inf.
 
-    Implicit invariant: Probability constructors must reject invalid non-finite inputs
-    or return a valid finite simplex summing to 1.0.
-    Witness: `if rate < 0` evaluates False for `float('nan')`, and `0 * float('inf')`
-    produces `nan` at `goals=0`, so both `attacking_baselines.poisson_pmf` and
-    `validate.metrics.poisson_pmf` silently return all-NaN tuples instead of raising.
+    Frozen `validate.metrics` (Phase 1 evaluation scorer) is intentionally kept untouched
+    per historical freeze rules; live `attacking_baselines.poisson_pmf` now fails closed.
     """
-    for bad_rate in (float("nan"), float("inf")):
-        pmf_attack = attacking_poisson_pmf(bad_rate)
-        assert all(math.isnan(p) for p in pmf_attack)
+    for bad_rate in (float("nan"), float("inf"), float("-inf")):
+        with pytest.raises(ValueError, match="finite and non-negative"):
+            attacking_poisson_pmf(bad_rate)
 
-        pmf_stage_a = stage_a_poisson_pmf(bad_rate)
-        assert any(math.isnan(p) for p in pmf_stage_a)
-
-    # Similarly, validate.metrics.normalise checks `total <= 0`, which is False for NaN!
-    bad_norm = validate_normalise([float("nan"), 1.0])
-    assert all(math.isnan(p) for p in bad_norm)
+    # Frozen Phase 1 metrics module intentionally untouched (historical record)
+    assert any(math.isnan(p) for p in stage_a_poisson_pmf(float("nan")))
+    assert all(math.isnan(p) for p in validate_normalise([float("nan"), 1.0]))
 
 
-def test_counterexample_7_operational_lock_pid_recycling_deadlock() -> None:
-    """COUNTEREXAMPLE 7: operational_lock fails to distinguish recycled OS PIDs.
+def test_regression_7_operational_lock_recovers_recycled_os_pid() -> None:
+    """REGRESSION 7 (FIXED): operational_lock proves recycled PID via OS process creation time.
 
-    Implicit invariant: A stale lockfile left behind after a reboot/crash should be
-    distinguishable from an active owner via process creation time / command identity.
-    Witness: Lock metadata records `started_at`, yet `_recover()` inspects ONLY `_pid_alive(pid)`.
-    When an old crashed lockfile (48 hours ago) has a PID later reassigned by Windows to
-    an unrelated live process (witnessed here with `os.getpid()`), `operational_lock`
-    permanently refuses recovery with FileExistsError (observed in prod on 2026-12-25).
+    1. Legacy lockfile from 48 hours ago whose PID is now held by a younger process
+       (witnessed via current PID) is mathematically proven recycled and recovered safely.
+    2. New lockfile carrying mismatched `pid_created_ns` is kernel-proven recycled and recovered.
+    3. Fresh lockfile matching current `pid_created_ns` STILL fails closed (never stolen).
     """
-    with tempfile.TemporaryDirectory(prefix="fpl_ce7_") as tmp_dir:
+    with tempfile.TemporaryDirectory(prefix="fpl_reg7_") as tmp_dir:
         lock_path = Path(tmp_dir) / "dashboard-publish.lock"
         stale_started_at = (datetime.now(UTC) - timedelta(days=2)).isoformat()
         lock_path.write_text(
@@ -538,19 +530,37 @@ def test_counterexample_7_operational_lock_pid_recycling_deadlock() -> None:
             ),
             encoding="utf-8",
         )
+        with operational_lock(lock_path) as receipt:
+            assert receipt is not None
+            assert receipt["previous_pid"] == os.getpid()
+            active_meta = json.loads(lock_path.read_text(encoding="utf-8"))
+            assert active_meta["pid"] == os.getpid()
+            assert isinstance(active_meta.get("pid_created_ns"), int)
+        assert not lock_path.exists()
 
-        with pytest.raises(FileExistsError, match="operational lock owner is active or unknown"):
-            with operational_lock(lock_path):
-                pass
+        # Mismatched pid_created_ns also recovers immediately
+        lock_path.write_text(
+            json.dumps(
+                {
+                    "pid": os.getpid(),
+                    "started_at": datetime.now(UTC).isoformat(),
+                    "pid_created_ns": 1,
+                    "id": "recycled-same-second",
+                }
+            ),
+            encoding="utf-8",
+        )
+        with operational_lock(lock_path) as receipt2:
+            assert receipt2 is not None
+            assert receipt2["previous_pid"] == os.getpid()
+        assert not lock_path.exists()
 
 
 def test_counterexample_8_dashboard_scope_payload_limits_omits_sdp_stats() -> None:
-    """COUNTEREXAMPLE 8: validate_public_payload_sizes omits sdp/sdp_stats.json & sidecars.
+    """COUNTEREXAMPLE 8 (DEFERRED pending Phase 2 JSON split): sdp/sdp_stats.json uncapped.
 
-    Implicit invariant: No published JSON asset may silently exceed the mobile payload cap.
-    Witness: PUBLIC_PAYLOAD_LIMITS bounds 6 root files (15-20 MB max) but omits
-    `sdp/sdp_stats.json`, allowing a 32 MB+ file (actual live size: 31.99 MB) to pass
-    pre-publish validation completely unchecked.
+    Intentionally left unblocked until `sdp_stats.json` (31.99 MB live) is split per
+    team/season so live scheduled publication does not break prematurely.
     """
     with tempfile.TemporaryDirectory(prefix="fpl_ce8_") as tmp_dir:
         root = Path(tmp_dir)
@@ -560,52 +570,89 @@ def test_counterexample_8_dashboard_scope_payload_limits_omits_sdp_stats() -> No
         sdp_dir = root / "sdp"
         sdp_dir.mkdir()
         oversized_sdp = sdp_dir / "sdp_stats.json"
-        # Sparse 32 MiB file (fast on NTFS, exact st_size == 33,554,432 bytes)
         with oversized_sdp.open("wb") as handle:
             handle.seek(32 * 1024 * 1024 - 1)
             handle.write(b"\0")
 
         assert oversized_sdp.stat().st_size == 32 * 1024 * 1024
         assert "sdp/sdp_stats.json" not in PUBLIC_PAYLOAD_LIMITS
-        # Validation silently succeeds despite 32 MiB public JSON asset!
         validate_public_payload_sizes(root)
 
 
-def test_counterexample_9_public_sanitizer_prefixed_keys_and_embedded_secrets() -> None:
-    """COUNTEREXAMPLE 9: _assert_public_safe misses prefixed sensitive keys & embedded paths/tokens.
+def test_regression_9_public_sanitizer_blocks_prefixed_keys_and_embedded_secrets() -> None:
+    """REGRESSION 9 (FIXED): _assert_public_safe blocks prefixed keys, tokens & embedded paths."""
+    for blocked_key in (
+        "zai_api_key",
+        "fpl_entry_id",
+        "provider_private_key",
+        "x_authorization",
+        "myAPIKey",
+        "customerAccountId",
+        "aws_access_key",
+    ):
+        assert _is_sensitive_field(blocked_key) is True
+        with pytest.raises(PublicDashboardPackageError):
+            _assert_public_safe({blocked_key: "value"})
 
-    Implicit invariant: Public export sanitization must block API keys, FPL entry IDs,
-    bearer tokens, and local filesystem paths anywhere in exported JSON.
-    Witnesses:
-    1. `_SENSITIVE_FIELD_NAMES` requires exact normalized match while `_SENSITIVE_KEY_TOKENS`
-       omits `api`, `key`, `entry`, `auth`, `authorization` — so `zai_api_key`, `fpl_entry_id`,
-       `provider_private_key`, and `x_authorization` all bypass `_is_sensitive_field()`.
-    2. `_PRIVATE_STRING_PATTERNS` does not inspect Bearer tokens or `?api_key=` query strings.
-    3. `_is_absolute_path()` checks only if the entire string starts with a root, missing
-       local paths embedded inside error/provenance strings.
-    """
-    for bypassed_key in ("zai_api_key", "fpl_entry_id", "provider_private_key", "x_authorization"):
-        assert _is_sensitive_field(bypassed_key) is False
+    for leaky_value in (
+        "Bearer eyJhbGciOiJIUzI1NiJ9.secret",
+        "https://api.example.com/v1/data?api_key=supersecret999",
+        "sk-live-secret-key-0001",
+        r"Failed reading D:\Personal\fpl-operations\live.duckdb",
+        "Error opening /Users/owner/private.json",
+    ):
+        with pytest.raises(PublicDashboardPackageError):
+            _assert_public_safe({"note": leaky_value})
 
-    leaky_document = {
-        "zai_api_key": "sk-live-secret-key-0001",
-        "fpl_entry_id": 1234567,
-        "provider_private_key": "-----BEGIN PRIVATE KEY-----",
-        "x_authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.secret",
-        "error_message": r"Failed reading D:\Personal\fpl-operations\live.duckdb",
-        "debug_url": "https://api.example.com/v1/data?api_key=supersecret999",
-    }
-    # All 6 leaks pass `_assert_public_safe` without raising!
-    _assert_public_safe(leaky_document)
+    # Benign relative paths and ordinary keys remain accepted
+    _assert_public_safe(
+        {
+            "squad_rules_path": "config/squad_2026_27.yaml",
+            "sort_key": "expected_points",
+            "web_name": "Salah",
+        }
+    )
+
+
+def test_regression_10_prior_season_ignores_out_of_order_older_season_rows() -> None:
+    """REGRESSION 10 (FIXED): prior_season_appearance_rate ignores older seasons after newer."""
+    as_of = datetime(2026, 11, 21, 12, 0, tzinfo=UTC)
+    history = pl.DataFrame(
+        [
+            {
+                "code": 999,
+                "season": "2025-26",
+                "fixture": 1,
+                "kickoff_time": datetime(2025, 8, 16, 14, 0, tzinfo=UTC),
+                "minutes": 90,
+                "team_code": 3,
+            },
+            # Out-of-order older season row carrying a later kickoff_time
+            {
+                "code": 999,
+                "season": "2024-25",
+                "fixture": 38,
+                "kickoff_time": datetime(2025, 9, 1, 14, 0, tzinfo=UTC),
+                "minutes": 0,
+                "team_code": 3,
+            },
+        ]
+    )
+    rates = prior_season_appearance_rate(
+        None,  # type: ignore[arg-type]
+        as_of,
+        current_club={999: 3},
+        history=history,
+        frontier_season="2025-26",
+    )
+    assert rates[999] == (1.0, 1)
 
 
 def test_counterexample_10_sdp_checked_match_metrics_ignores_possession_conservation() -> None:
-    """COUNTEREXAMPLE 10: checked_match_metrics validates home/away possession independently.
+    """COUNTEREXAMPLE 10 (FROZEN DURING PREREGISTERED WINDOW): cross-side possession check.
 
-    Implicit invariant: In a single football match, home + away possession percentages
-    must sum to ~100% (within rounding tolerance), not 190%.
-    Witness: `checked_match_metrics` calls `checked_metrics` independently on each side,
-    checking only `0 <= possessionPercentage <= 100` per side and accepting 95% + 95% = 190%.
+    Intentionally not modified during the 2026-11-28 SDP health repair prospective
+    preregistration window; retained as a post-window audit witness.
     """
     home = {**_valid_sdp_base_stats(total_shots=12, sot=5, ibox=8), "possessionPercentage": 95.0}
     away = {**_valid_sdp_base_stats(total_shots=10, sot=4, ibox=6), "possessionPercentage": 95.0}

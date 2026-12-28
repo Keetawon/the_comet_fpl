@@ -13,6 +13,78 @@ from pathlib import Path
 from typing import Any, BinaryIO
 from uuid import uuid4
 
+_WINDOWS_EPOCH_OFFSET_100NS = 116_444_736_000_000_000
+_PID_RECYCLE_CLOCK_SKEW_NS = 60_000_000_000  # 60 seconds conservative clock-skew margin
+
+
+def _pid_creation_time_ns(pid: int) -> int | None:
+    """Return the OS kernel creation timestamp (Unix epoch ns) for ``pid``, or None if unknown."""
+    if pid <= 0:
+        return None
+    if sys.platform == "win32":
+        import ctypes
+        from ctypes import wintypes
+
+        class _FileTime(ctypes.Structure):
+            _fields_ = [("dwLowDateTime", wintypes.DWORD), ("dwHighDateTime", wintypes.DWORD)]
+
+        if pid > 0xFFFFFFFF:
+            return None
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        kernel.OpenProcess.restype = wintypes.HANDLE
+        kernel.GetProcessTimes.argtypes = [
+            wintypes.HANDLE,
+            ctypes.POINTER(_FileTime),
+            ctypes.POINTER(_FileTime),
+            ctypes.POINTER(_FileTime),
+            ctypes.POINTER(_FileTime),
+        ]
+        kernel.GetProcessTimes.restype = wintypes.BOOL
+        kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+        kernel.CloseHandle.restype = wintypes.BOOL
+        # PROCESS_QUERY_LIMITED_INFORMATION (0x1000) reads creation time without write access.
+        handle = kernel.OpenProcess(0x1000, False, pid)
+        if not handle:
+            return None
+        try:
+            creation, exited, kernel_t, user_t = _FileTime(), _FileTime(), _FileTime(), _FileTime()
+            if not kernel.GetProcessTimes(
+                handle,
+                ctypes.byref(creation),
+                ctypes.byref(exited),
+                ctypes.byref(kernel_t),
+                ctypes.byref(user_t),
+            ):
+                return None
+            ticks = (int(creation.dwHighDateTime) << 32) | int(creation.dwLowDateTime)
+            if ticks < _WINDOWS_EPOCH_OFFSET_100NS:
+                return None
+            return (ticks - _WINDOWS_EPOCH_OFFSET_100NS) * 100
+        finally:
+            kernel.CloseHandle(handle)
+    return None
+
+
+def _is_pid_recycled(pid: int, metadata: dict[str, Any]) -> bool:
+    """Return True only when OS creation time proves ``pid`` now belongs to a newer process."""
+    current_created_ns = _pid_creation_time_ns(pid)
+    if current_created_ns is None:
+        return False
+    recorded_created_ns = metadata.get("pid_created_ns")
+    if isinstance(recorded_created_ns, int) and not isinstance(recorded_created_ns, bool):
+        return current_created_ns != recorded_created_ns
+    started_at = metadata.get("started_at")
+    if isinstance(started_at, str):
+        try:
+            started_dt = datetime.fromisoformat(started_at)
+        except ValueError:
+            return False
+        if started_dt.tzinfo is not None:
+            started_ns = int(started_dt.timestamp() * 1_000_000_000)
+            return current_created_ns > started_ns + _PID_RECYCLE_CLOCK_SKEW_NS
+    return False
+
 
 def _pid_alive(pid: int) -> bool | None:
     """Return False only after the operating system proves the process has exited."""
@@ -84,7 +156,8 @@ def _recover(
             raise ValueError("missing or invalid PID")
     except (ValueError, UnicodeError) as exc:
         raise FileExistsError(f"unrecognized operational lock metadata: {path}") from exc
-    if _pid_alive(pid) is not False:
+    alive = _pid_alive(pid)
+    if alive is not False and not (alive is True and _is_pid_recycled(pid, metadata)):
         raise FileExistsError(f"operational lock owner is active or unknown (PID {pid}): {path}")
     _check_wal(wal)
     if validate_recovery is not None:
@@ -141,9 +214,15 @@ def operational_lock(
         try:
             _check_wal(wal)
             recovered = _recover(path, wal=wal, validate_recovery=validate_recovery)
-            metadata = json.dumps(
-                {"pid": os.getpid(), "started_at": datetime.now(UTC).isoformat(), "id": uuid4().hex}
-            ).encode("utf-8")
+            meta_obj: dict[str, Any] = {
+                "pid": os.getpid(),
+                "started_at": datetime.now(UTC).isoformat(),
+                "id": uuid4().hex,
+            }
+            created_ns = _pid_creation_time_ns(os.getpid())
+            if created_ns is not None:
+                meta_obj["pid_created_ns"] = created_ns
+            metadata = json.dumps(meta_obj).encode("utf-8")
             with path.open("xb") as sidecar:
                 sidecar.write(metadata)
                 sidecar.flush()

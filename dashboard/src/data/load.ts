@@ -1261,10 +1261,19 @@ function validatePlayerCoverage(value: unknown, subject: string): PlayerForecast
   ] as const;
   const coverage = strictObject(value, keys, subject);
   for (const key of keys) integerValue(coverage[key], `${subject}.${key}`);
+  const forecastRows = coverage.forecast_rows as number;
+  const pendingRows = coverage.pending_rows as number;
+  const finalEligibleRows = coverage.final_eligible_rows as number;
+  const missingOutcomeRows = coverage.missing_outcome_rows as number;
+  const legacyUnavailableRows = coverage.legacy_unavailable_rows as number;
+  const scoredRows = coverage.scored_rows as number;
+  const distributionScoredRows = coverage.distribution_scored_rows as number;
   if (
-    (coverage.scored_rows as number) > (coverage.final_eligible_rows as number) ||
-    (coverage.final_eligible_rows as number) > (coverage.forecast_rows as number) ||
-    (coverage.distribution_scored_rows as number) > (coverage.scored_rows as number)
+    scoredRows > finalEligibleRows ||
+    finalEligibleRows > forecastRows ||
+    distributionScoredRows > scoredRows ||
+    pendingRows + finalEligibleRows !== forecastRows ||
+    scoredRows + missingOutcomeRows + legacyUnavailableRows !== finalEligibleRows
   ) {
     throw new Error(`invalid ${subject}: scored/final/distribution coverage is inconsistent`);
   }

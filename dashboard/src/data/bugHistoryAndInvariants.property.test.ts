@@ -200,6 +200,7 @@ describe("Mission [3] — Historical bug regressions as property-based tests", (
         sdp: { ...direct.sdp, shots_on_target: 3, shots_on_target_allowed: null },
         display_corrections: { shots_on_target_allowed: { ...shared, relation: "opponent_mirror" } },
       });
+      data.coverage.team_matches = data.team_matches.length;
 
       // Valid pair passes & keeps raw NULL
       const parsed = parseSdpStats(data);
@@ -313,8 +314,8 @@ describe("Mission [3] — Historical bug regressions as property-based tests", (
 // MISSION [4]: Executable Counterexamples to Implicit Invariants
 // =============================================================================
 
-describe("Mission [4] — Executable counterexamples for discovered implicit invariant gaps", () => {
-  it("Counterexample 1: forecastAccuracyRuns shares identical role & label across different appearance.prior_rule semantics (violating AGENTS.md)", () => {
+describe("Mission [4] — Fixed invariant regressions & remaining documented gaps", () => {
+  it("Regression 1 (FIXED): forecastAccuracyRuns separates role & label across different appearance.prior_rule semantics", () => {
     const createdAt = "2026-12-01T10:00:00Z";
     const withMin5 = {
       attacking_mode: "v3",
@@ -328,25 +329,24 @@ describe("Mission [4] — Executable counterexamples for discovered implicit inv
       appearance_mode: "rostered_decay",
       "appearance.prior_rule": "none",
     };
-    // WITNESS: Both receive identical role AND identical component label despite opposite prior_rule!
-    expect(accuracyRunRole(withMin5, createdAt)).toBe(accuracyRunRole(withoutMin5, createdAt));
-    expect(accuracyComponentLabel(withMin5)).toBe(accuracyComponentLabel(withoutMin5));
+    expect(accuracyRunRole(withMin5, createdAt)).toBe("prospective_default");
+    expect(accuracyRunRole(withoutMin5, createdAt)).toBe("recorded_sensitivity");
+    expect(accuracyComponentLabel(withMin5)).not.toBe(accuracyComponentLabel(withoutMin5));
+    expect(accuracyComponentLabel(withMin5)).toContain("prior min5_apps_v1");
+    expect(accuracyComponentLabel(withoutMin5)).toContain("prior none");
   });
 
-  it("Counterexample 2: parseSdpStats accepts truncated arrays that contradict declared coverage counts", () => {
+  it("Regression 2 (FIXED): parseSdpStats rejects truncated arrays that contradict declared coverage counts", () => {
     const truncated = sdpFixture();
     truncated.coverage.team_matches = 4140;
     truncated.coverage.player_matches = 11327;
     truncated.team_matches = [];
     truncated.player_matches = [];
-    // WITNESS: Claims 15,467 rows in coverage while shipping 0 rows, yet parseSdpStats accepts it!
-    const parsed = parseSdpStats(truncated);
-    expect(parsed.coverage.team_matches).toBe(4140);
-    expect(parsed.team_matches).toHaveLength(0);
+    expect(() => parseSdpStats(truncated)).toThrow(/invalid or incompatible/);
   });
 
-  it("Counterexample 3: parseRestSummary accepts inverted kickoff timestamps & contradictory midweek_load='unknown'", () => {
-    const counterexample: RestSummary = {
+  it("Regression 3 (FIXED): parseRestSummary rejects inverted kickoff timestamps & contradictory midweek_load='unknown'", () => {
+    const baseValid: RestSummary = {
       schema_version: 1,
       semantics: "descriptive_observed_rest_not_forecast",
       season: "2026-27",
@@ -364,35 +364,40 @@ describe("Mission [4] — Executable counterexamples for discovered implicit inv
             competition_id: 8,
             competition_name: "Premier League",
             provider_match_id: 999,
-            kickoff: "2026-12-27T15:00:00Z", // AFTER next_fixture.kickoff!
+            kickoff: "2026-12-27T15:00:00Z",
             opponent_name: "Chelsea",
             nominal_minutes: 90,
           },
           next_fixture: {
             gw: 18,
             fixture_id: 180,
-            kickoff: "2020-01-01T15:00:00Z", // 6 years BEFORE last_appearance!
+            kickoff: "2026-12-30T15:00:00Z",
             opponent_name: "Arsenal",
             was_home: true,
           },
-          rest_hours: 999999, // Completely fabricated rest_hours!
-          rest_days: 9999,
+          rest_hours: 72,
+          rest_days: 3,
           midweek_appearances: 1,
-          midweek_nominal_minutes: 90, // Known 90 minutes...
+          midweek_nominal_minutes: 90,
           midweek_fixtures: 1,
-          midweek_load: "unknown", // ...yet contradicts with "unknown" instead of "heavy"!
+          midweek_load: "heavy",
           international_window_overlap: false,
           unknown_reasons: [],
         },
       ],
     };
-    // WITNESS: parseRestSummary accepts both the inverted dates and the contradictory midweek_load!
-    const parsed = parseRestSummary(counterexample);
-    expect(parsed.players[0].rest_hours).toBe(999999);
-    expect(parsed.players[0].midweek_load).toBe("unknown");
+    expect(parseRestSummary(baseValid)).toBe(baseValid);
+
+    const invertedKickoff = structuredClone(baseValid);
+    invertedKickoff.players[0].next_fixture!.kickoff = "2020-01-01T15:00:00Z";
+    expect(() => parseRestSummary(invertedKickoff)).toThrow(/Invalid rest fixture ordering/);
+
+    const contradictoryLoad = structuredClone(baseValid);
+    contradictoryLoad.players[0].midweek_load = "unknown";
+    expect(() => parseRestSummary(contradictoryLoad)).toThrow(/Invalid midweek load evidence/);
   });
 
-  it("Counterexample 4: publicData PAYLOAD_LIMITS omits sdp/sdp_stats.json, allowing 32 MB+ payloads past the mobile guard", async () => {
+  it("Counterexample 4 (DEFERRED pending Phase 2 JSON split): publicData PAYLOAD_LIMITS omits sdp/sdp_stats.json", async () => {
     vi.resetModules();
     const pointerUrl = "https://data.thecometfpl.com/current.json";
     vi.stubEnv("VITE_PUBLIC_DATA_POINTER", pointerUrl);
@@ -404,18 +409,17 @@ describe("Mission [4] — Executable counterexamples for discovered implicit inv
       published_at: "2026-12-28T04:44:46Z",
       files: {
         "data/players.json": { sha256: "b".repeat(64), size_bytes: 16_000_000 }, // > 15 MB limit -> REJECTED
-        "sdp/sdp_stats.json": { sha256: "c".repeat(64), size_bytes: 100_000_000 }, // 100 MB -> ACCEPTED!
+        "sdp/sdp_stats.json": { sha256: "c".repeat(64), size_bytes: 100_000_000 }, // awaits split
       },
     };
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(pointer), { status: 200 })));
     const { resolveDataUrl: resolveFresh } = await import("./publicData");
     await expect(resolveFresh("data/players.json")).rejects.toThrow(/mobile size limit/);
-    // WITNESS: 100 MB sdp_stats.json bypasses mobile size guard completely!
     const allowedUrl = await resolveFresh("sdp/sdp_stats.json");
     expect(allowedUrl).toContain("sdp/sdp_stats.json");
   });
 
-  it("Counterexample 5: loadPlayerForecastVsActual accepts inconsistent pending/missing/legacy coverage partition sums", async () => {
+  it("Regression 5 (FIXED): loadPlayerForecastVsActual rejects inconsistent pending/missing/legacy coverage partition sums", async () => {
     vi.resetModules();
     vi.stubEnv("VITE_PUBLIC_DATA_POINTER", "");
     const brokenCoverage = {
@@ -435,9 +439,9 @@ describe("Mission [4] — Executable counterexamples for discovered implicit inv
           component_modes: null,
           coverage: {
             forecast_rows: 10,
-            pending_rows: 999999, // Impossible: exceeds forecast_rows!
+            pending_rows: 999999,
             final_eligible_rows: 10,
-            missing_outcome_rows: 50000, // Impossible: exceeds final_eligible_rows!
+            missing_outcome_rows: 50000,
             legacy_unavailable_rows: 50000,
             scored_rows: 0,
             distribution_scored_rows: 0,
@@ -460,9 +464,7 @@ describe("Mission [4] — Executable counterexamples for discovered implicit inv
       return new Response(JSON.stringify(brokenCoverage), { status: 200 });
     }));
     const { loadPlayerForecastVsActual } = await import("./load");
-    // WITNESS: pending_rows=999999 > forecast_rows=10 passes validation!
-    const loaded = await loadPlayerForecastVsActual();
-    expect(loaded.runs[0].coverage.pending_rows).toBe(999999);
+    await expect(loadPlayerForecastVsActual()).rejects.toThrow(/coverage is inconsistent/);
   });
 });
 
