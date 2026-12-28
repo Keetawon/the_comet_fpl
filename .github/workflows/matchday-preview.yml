@@ -1,0 +1,57 @@
+name: Matchday preview pack
+
+on:
+  workflow_dispatch:
+    inputs:
+      fresh_capture:
+        description: "Read a separate official FPL capture for this preview only"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: matchday-review
+  cancel-in-progress: false
+
+jobs:
+  preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
+        with:
+          python-version: "3.12"
+      - name: Prepare the isolated renderer
+        working-directory: social
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libfribidi0
+          uv sync --frozen --no-dev --python 3.12
+      - name: Read FPL without publishing to R2
+        if: inputs.fresh_capture
+        run: |
+          uv run --frozen --no-dev --python 3.12 python social/tools/capture_official.py --output "$RUNNER_TEMP/official"
+      - name: Make labelled drafts or record holds
+        working-directory: social
+        env:
+          FRESH_CAPTURE: ${{ inputs.fresh_capture }}
+        shell: bash
+        run: |
+          args=()
+          if [[ "$FRESH_CAPTURE" == "true" ]]; then
+            args+=(--capture "$RUNNER_TEMP/official")
+          fi
+          .venv/bin/python -m tools.upcoming --output "$RUNNER_TEMP/review" "${args[@]}"
+      - name: Retain only the review folder
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: matchday-preview-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/review/
+          retention-days: 3
+          if-no-files-found: error

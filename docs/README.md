@@ -8,6 +8,7 @@ historical evidence; they are not instructions to rerun an experiment.
 | Open the right checkout; start, refresh, check status | [Workspace and paths](workspace-organization-2026-09-16.md) |
 | Capture, pre-deadline flow, scheduling, health | [SDP operations](sdp-primary-operations.md) |
 | Dashboard application and local UI | [Dashboard README](../dashboard/README.md) |
+| Matchday graphics, private Studio, approvals and Facebook delivery | [Content automation](content-automation/README.md) · [คู่มือภาษาไทย](content-automation/admin-th.md) |
 | Fresh exports, forecast vintages and monitoring pages | [Dashboard refresh](dashboard-plan-monitoring-refresh-2026-09-16.md) |
 | Public dashboard boundaries and security | [Public readiness](dashboard-public-readiness-security-2026-09-15.md) |
 | Paired prospective predictions and outcomes | [Evidence contract](sdp-prospective-evidence.md) |

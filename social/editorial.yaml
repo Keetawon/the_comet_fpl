@@ -1,0 +1,32 @@
+series:
+  matchday:
+    mode: DRY_RUN
+    # Minutes before kickoff except finished, which is minutes AFTER kickoff.
+    discover: 1440
+    draft: 360
+    final: 180
+    publish: 120
+    lineup: 60
+    cutoff: 15
+    finished: 120
+    max_per_day: 5
+    gap: 60
+    group_minutes: 0
+    max_album: 6
+    standalone: []
+    priority: []
+    excluded: []
+    windows: [[0, 1440]]
+    theme: classic
+    style: friendly
+    # Use "single" for the previous full analytical card.
+    layout: poster
+    max_forecast_hours: 168
+    max_export_hours: 168
+    max_official_minutes: 90
+    max_availability_minutes: 90
+    max_news_hours: 168
+    max_rest_hours: 72
+    ownership_limit: 10
+    min_expected_minutes: 45
+    min_xp: 3

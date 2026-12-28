@@ -1,0 +1,17 @@
+**
+!config/scoring_2026_27.yaml
+!social/pyproject.toml
+!social/uv.lock
+!social/editorial.yaml
+!social/comet_social/*.py
+!social/comet_social/schema.sql
+!social/studio/*.html
+!social/studio/*.css
+!social/studio/*.js
+!social/assets/fonts/Kanit-*.ttf
+!social/assets/fonts/OFL.txt
+!social/assets/themes/palettes.json
+!social/assets/themes/clubs.json
+!social/assets/stadiums/night.png
+!social/assets/stadiums/impact.png
+!social/assets/stadiums/classic.png
