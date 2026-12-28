@@ -12,7 +12,6 @@ from __future__ import annotations
 import argparse
 import json
 import logging
-import os
 import subprocess
 import sys
 import uuid
@@ -35,6 +34,8 @@ from fpl.ingest.pl_sdp import (
 )
 from fpl.jobs import capture_pl_sdp, daily_snapshot
 from fpl.jobs.build_db import _prepare_temporary_database, _sha256, _wal_path
+from fpl.jobs.operational_disk import check_disk_space
+from fpl.jobs.operational_lock import operational_lock
 from fpl.storage.db import connect, default_db_path
 from fpl.transform.pl_sdp import (
     KICKOFF_TOLERANCE_SECONDS,
@@ -53,28 +54,64 @@ def _write(path: Path, value: object) -> None:
 
 @contextmanager
 def writer_lock(
-    database: Path, *, backup: Path | None = None
+    database: Path,
+    *,
+    backup: Path | None = None,
+    cycle_backup: dict[str, str] | None = None,
+    require_current_backup: bool = False,
 ) -> Iterator[duckdb.DuckDBPyConnection]:
-    """Fail closed on overlap, stale locks, unresolved WALs, or external DB writers.
+    """Recover proven-dead owners; refuse overlap, unknown owners and unresolved WALs.
 
     The sidecar covers cooperating jobs; the held DuckDB write connection excludes other
     processes, including callers that ignore the sidecar. The backup is made first under a
     DuckDB read lease (Windows cannot copy a writer-open file), then the write lease covers
-    every ingestion/staging operation. A crash leaves the sidecar for explicit diagnosis.
+    every ingestion/staging operation. A recovered sidecar is retained as evidence.
     """
     lock = database.with_name(database.name + ".daily-sdp.lock")
-    with lock.open("x", encoding="utf-8") as handle:
-        json.dump({"pid": os.getpid(), "started_at": datetime.now(UTC)}, handle, default=str)
-    try:
+    with operational_lock(
+        lock, wal=_wal_path(database), validate_recovery=lambda: validate_idle_database(database)
+    ) as recovered:
+        if recovered:
+            logger.warning("Recovered abandoned database sidecar: %s", recovered)
         if _wal_path(database).exists():
             raise RuntimeError("unresolved WAL: close writers and inspect recovery before retrying")
-        if backup is not None:
+        if backup is not None and cycle_backup is not None:
+            raise ValueError("choose a new backup or the verified cycle backup, not both")
+        if backup is not None or cycle_backup is not None:
             with connect(database, read_only=True):
-                _prepare_temporary_database(database, backup)
+                if cycle_backup is not None:
+                    validate_cycle_backup(database, cycle_backup, current=require_current_backup)
+                elif backup is not None:
+                    check_disk_space(backup, database.stat().st_size)
+                    _prepare_temporary_database(database, backup)
         with connect(database) as con:
             yield con
-    finally:
-        lock.unlink()
+
+
+def validate_cycle_backup(database: Path, backup: dict[str, str], *, current: bool) -> None:
+    """Validate one immutable pre-cycle rollback copy, never reinterpret it as post-capture."""
+    path = Path(backup["path"])
+    if (
+        path.is_symlink()
+        or not path.is_file()
+        or path.resolve() == database.resolve()
+        or _wal_path(path).exists()
+        or _wal_path(database).exists()
+    ):
+        raise ValueError("cycle backup must be a distinct existing file without a WAL")
+    expected = backup["sha256"]
+    if _sha256(path) != expected:
+        raise ValueError("cycle recovery backup differs from its verified receipt")
+    if current and _sha256(database) != expected:
+        raise ValueError("pre-cycle recovery backup differs from the current database")
+
+
+def validate_idle_database(database: Path) -> None:
+    """Never recover a sidecar by opening a WAL or displacing another DB writer."""
+    if _wal_path(database).exists():
+        raise RuntimeError("unresolved WAL: inspect recovery before retrying")
+    with connect(database, read_only=True) as con:
+        con.execute("SELECT 1")
 
 
 def inventory(con: duckdb.DuckDBPyConnection, *, season: str, now: datetime) -> dict[str, Any]:
@@ -262,6 +299,7 @@ def run(
     include_workload: bool = False,
     lookback_days: int = 7,
     player_history: bool = False,
+    cycle_backup: dict[str, str] | None = None,
 ) -> int:
     """One local cycle. Partial raw successes survive a later network or staging failure."""
     database = database.resolve(strict=True)
@@ -309,13 +347,26 @@ def run(
                 "src/fpl/storage/schema.sql",
             )
         }
-        backup = destination / "before.duckdb"
-        with writer_lock(database, backup=backup) as con:
-            report["backup"] = {
-                "path": str(backup),
-                "sha256": _sha256(backup),
-                "policy": "read lease; no WAL; source/copy SHA256 equality; then write lease",
-            }
+        backup = None if cycle_backup is not None else destination / "before.duckdb"
+        with writer_lock(
+            database,
+            backup=backup,
+            cycle_backup=cycle_backup,
+            require_current_backup=True,
+        ) as con:
+            if cycle_backup is not None:
+                report["backup"] = {
+                    **cycle_backup,
+                    "semantics": "pre_cycle",
+                    "policy": "verified shared cycle rollback; no additional full database copy",
+                }
+            else:
+                assert backup is not None
+                report["backup"] = {
+                    "path": str(backup),
+                    "sha256": _sha256(backup),
+                    "policy": "read lease; no WAL; source/copy SHA256 equality; then write lease",
+                }
             _write(
                 destination / "before.json", inventory(con, season=season, now=datetime.now(UTC))
             )

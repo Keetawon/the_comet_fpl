@@ -13,8 +13,8 @@ import { ThemeToggle, initTheme } from "@/components/ThemeToggle";
 import { initLanguage, useLanguage } from "@/lib/i18n";
 import { isPageAvailable } from "@/lib/pageAccess";
 import { canonicalFixtureHash } from "@/lib/fixtureRoute";
+import { SummaryPage } from "@/pages/SummaryPage";
 
-const SummaryPage = lazy(() => import("@/pages/SummaryPage").then(m => ({ default: m.SummaryPage })));
 const PlayerForecastVsActualPage = lazy(() => import("@/pages/PlayerForecastVsActualPage").then(m => ({ default: m.PlayerForecastVsActualPage })));
 
 const DEFAULT_ROUTE = "summary";

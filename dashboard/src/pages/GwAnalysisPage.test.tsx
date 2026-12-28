@@ -6,7 +6,7 @@ import { setLanguage } from "@/lib/i18n";
 import { GwMatchupsView } from "./GwAnalysisPage";
 import { loadFixtureMatrix, loadSummary, type FixtureMatrixData } from "@/data/load";
 import { loadSdpStats } from "@/data/sdpStats";
-import type { SummaryData, TeamFixture, TeamRecord } from "@/data/types";
+import type { SummaryData, TeamFixture, TeamRecord, VenueUnit } from "@/data/types";
 import { copyGwBriefing, downloadGwBriefing, prepareGwBriefingFacebook, shareGwBriefing } from "@/lib/gwBriefingShare";
 import { fetchInsightStatus, fetchInsightSummary } from "@/lib/planServer";
 
@@ -85,6 +85,7 @@ it("shows published goal averages, team clean-sheet chances and a collapsed brie
   render(<GwAnalysisPage />);
   const text = await ready();
   expect(screen.getByRole("heading", { name: "The fixture outlook" })).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Home & away records" })).toBeNull();
   expect(text).not.toBeVisible();
   fireEvent.click(screen.getByText("Show message text"));
   expect(text).toBeVisible();
@@ -228,4 +229,139 @@ it("honors a linked GW5 and shows its kickoff in Bangkok time", async () => {
   const match = await screen.findByRole("article", { name: "Alpha v Beta" });
   expect(screen.getByRole("combobox", { name: "เลือก Gameweek" })).toHaveValue("5");
   expect(within(match).getByText("อา. 20 ก.ย. 21:00 น.")).toBeVisible();
+});
+
+function withHistory() {
+  const data = matrix();
+  const unit = (mean: number, rank: number | null, partial = false): VenueUnit => {
+    const measure = (value: number, measured = 6) => ({
+      mean: value, measured, paired: 3, references: 8, peer_gap: rank === 14 ? 0.37 : -0.16,
+      by_tier: {
+        weak: { mean: null, measured: 0 },
+        normal: { mean: value, measured: 2 },
+        strong: { mean: value, measured: 1 },
+      },
+    });
+    return {
+      games: 6, goals: 7, rank,
+      tier: (rank === null ? null : rank === 14 ? "weak" : rank === 7 ? "strong" : "normal"),
+      groups: { weak: 0, normal: 2, strong: 1, unclassified: 3 },
+      measures: {
+        expected_goals: measure(mean, partial ? 4 : 6), shots_inside_box: measure(8),
+        shots_outside_box: measure(0), touches_in_opposition_box: measure(17), penalty_area_entries: measure(21),
+      },
+    };
+  };
+  for (const team of data.teams) {
+    const first = team.team_code === 1;
+    if (team.run_id === "latest-record") {
+      team.fixtures[1].was_home = !first;
+    }
+    team.matchup = {
+      schema_version: 1, competition: "EPL", season: team.season, team_code: team.team_code,
+      run_id: team.run_id, as_of: team.as_of.replace("Z", "+00:00"), bootstrap_known_at: team.as_of,
+      source_sha256: "a".repeat(64), last_final_gw: 2, revised_kickoffs: 1,
+      home: { attack: unit(first ? (team.run_id === "old-record" ? 1.97 : 1.23) : 2.24, 7, first), defence: unit(0.84, 13.5) },
+      away: { attack: unit(1.89, null), defence: unit(first ? 1.05 : 0.73, 14) },
+    };
+  }
+  return data;
+}
+
+it("displays only the selected fixture's venue records and drops stale values across gameweeks and vintages", async () => {
+  const data = withHistory();
+  const saved = structuredClone(data.teams);
+  vi.mocked(loadFixtureMatrix).mockResolvedValue(data);
+  render(<GwAnalysisPage />);
+  const text = await ready();
+  const panel = () => within(screen.getByRole("region", { name: "Home & away records" }));
+  expect(panel().getByText("Alpha create at home")).toBeVisible();
+  expect(panel().getByText("Beta allow away")).toBeVisible();
+  expect(screen.getByText("4/6")).toBeVisible();
+  const values = () => within(panel().getByRole("table", { name: "Full venue records" })).getByText("Expected goals (xG)").closest("tr");
+  expect(values()).toHaveTextContent(/1\.23.*0\.73/);
+  expect(panel().getByText("Weak · #14")).toBeVisible();
+  expect(panel().getByText("Strong · #7")).toBeVisible();
+  expect(panel().getByText(/0 of 6.*unavailable/i)).toBeVisible();
+  fireEvent.change(panel().getByLabelText("Club"), { target: { value: "2" } });
+  expect(panel().getByText("Beta create away")).toBeVisible();
+  expect(panel().getByText("Alpha allow at home")).toBeVisible();
+  expect(panel().getByText("Normal · #13.5")).toBeVisible();
+  expect(panel().getByText("Unranked")).toBeVisible();
+  fireEvent.click(panel().getByRole("button", { name: "Defence" }));
+  expect(values()).toHaveTextContent(/0\.73.*1\.23/);
+  fireEvent.click(panel().getByText("Against the same opponents"));
+  const peerTable = within(panel().getByRole("table", { name: "Same opponents" }));
+  expect(peerTable.getByText("Expected goals (xG)").closest("tr")).toHaveTextContent(/\+0\.37.*-0\.16/);
+  expect(text.value).toContain("ALP 1.80 – 1.80 BET");
+  expect(data.teams).toEqual(saved);
+  fireEvent.change(screen.getByLabelText("Gameweek"), { target: { value: "7" } });
+  expect(panel().getByText("Beta create at home")).toBeVisible();
+  expect(values()).toHaveTextContent(/2\.24.*1\.05/);
+  expect(panel().queryByText("0.73")).toBeNull();
+  sources();
+  fireEvent.change(screen.getByLabelText("Forecast record"), { target: { value: "old-record" } });
+  expect(values()).toHaveTextContent(/1\.97.*0\.73/);
+  expect(panel().queryByText("2.24")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it("keeps the original forecast when venue evidence is absent or inconsistent", async () => {
+  const data = withHistory();
+  data.teams[1].matchup!.source_sha256 = "b".repeat(64);
+  vi.mocked(loadFixtureMatrix).mockResolvedValue(data);
+  render(<GwAnalysisPage />);
+  expect((await ready()).value).toContain("ALP 1.80 – 1.80 BET");
+  expect(screen.queryByText("Home & away records")).toBeNull();
+});
+
+it("shows historical groups, uncertain measures and peer counts for both units in either language", async () => {
+  const data = withHistory();
+  const measures = data.teams[0].matchup!.home.attack.measures;
+  measures.expected_goals.by_tier.normal.mean = 1.44;
+  const shot = measures.shots_inside_box;
+  Object.assign(shot, { mean: null, measured: 0, peer_gap: null, paired: 0, references: 0 });
+  for (const split of Object.values(shot.by_tier)) Object.assign(split, { mean: null, measured: 0 });
+  vi.mocked(loadFixtureMatrix).mockResolvedValue(data);
+  render(<GwAnalysisPage />); await ready();
+  const region = screen.getByRole("region", { name: "Home & away records" });
+  const panel = within(region);
+  expect(panel.getByText("0/6")).toBeVisible();
+  expect(within(panel.getByRole("table", { name: "Full venue records" })).getByText("Shots inside box").closest("tr")).toHaveTextContent("—");
+  expect(within(panel.getByRole("table", { name: "Full venue records" })).getByText("Shots outside box").closest("tr")).toHaveTextContent("0.00");
+  fireEvent.click(panel.getByRole("button", { name: /Normal.*2/ }));
+  expect(panel.getByText(/2 of 6.*small sample/i)).toBeVisible();
+  expect(panel.getByText(/3 unclassified/)).toBeVisible();
+  expect(panel.getByText("1.44")).toBeVisible();
+  expect(panel.getByText("1.23")).toBeVisible();
+  expect(panel.getByText("0/2")).toBeVisible();
+  fireEvent.click(panel.getByText("Against the same opponents"));
+  const peers = within(panel.getByRole("table", { name: "Same opponents" }));
+  expect(peers.getByText("Expected goals (xG)").closest("tr")).toHaveTextContent(/-0\.16.*\+0\.37/);
+  expect(panel.getAllByText("3 paired · 8 references")[0]).toBeVisible();
+  expect(panel.getByText(/more conceded/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "TH" }));
+  expect(panel.getByText("Alpha เกมรุกในบ้าน")).toBeVisible();
+  expect(panel.getByText("Beta เกมรับนอกบ้าน")).toBeVisible();
+  expect(panel.getByText(/ตัวอย่างน้อย/)).toBeVisible();
+});
+
+it("suppresses evidence with impossible classified coverage while retaining forecast cards", async () => {
+  const data = withHistory();
+  const xg = data.teams[0].matchup!.home.attack.measures.expected_goals;
+  xg.measured = 2;
+  xg.paired = 2;
+  vi.mocked(loadFixtureMatrix).mockResolvedValue(data);
+  render(<GwAnalysisPage />); await ready();
+  expect(screen.getByRole("article", { name: "Alpha v Beta" })).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Home & away records" })).toBeNull();
+});
+
+it("does not combine unrelated cutoffs inside a single forecast record", async () => {
+  const data = withHistory();
+  data.teams.push({ ...data.teams[0], team_code: 3, as_of: "2026-09-18T09:00:00Z", fixtures: [] });
+  vi.mocked(loadFixtureMatrix).mockResolvedValue(data);
+  render(<GwAnalysisPage />); await ready();
+  expect(screen.getByRole("article", { name: "Alpha v Beta" })).toBeVisible();
+  expect(screen.queryByRole("region", { name: "Home & away records" })).toBeNull();
 });

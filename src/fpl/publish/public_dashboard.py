@@ -97,6 +97,8 @@ _SENSITIVE_FIELD_NAMES: Final[frozenset[str]] = frozenset(
 )
 _SENSITIVE_KEY_TOKENS: Final[frozenset[str]] = frozenset(
     {
+        "apikey",
+        "authorization",
         "cookie",
         "credential",
         "email",
@@ -109,6 +111,17 @@ _SENSITIVE_KEY_TOKENS: Final[frozenset[str]] = frozenset(
         "token",
     }
 )
+_SENSITIVE_KEY_BIGRAMS: Final[frozenset[tuple[str, str]]] = frozenset(
+    {
+        ("access", "key"),
+        ("account", "id"),
+        ("api", "key"),
+        ("client", "secret"),
+        ("entry", "id"),
+        ("private", "key"),
+        ("user", "id"),
+    }
+)
 _PRIVATE_STRING_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     re.compile(
         r"(?i)(?<![\w.+-])[\w.!#$%&'*+/=?^`{|}~-]+@[a-z0-9-]+"
@@ -116,6 +129,15 @@ _PRIVATE_STRING_PATTERNS: Final[tuple[re.Pattern[str], ...]] = (
     ),
     re.compile(r"(?i)\b(?:manager|owner|entry|user)(?:[\s_:#-]*(?:id)?[\s_:#-]*)?\d+\b"),
     re.compile(r"(?i)\buser[_ -]?custom\b"),
+    re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{8,}"),
+    re.compile(
+        r"(?i)[?&](?:api[_-]?key|access[_-]?token|auth[_-]?token|token|secret|password|passwd)=[^&\s]+"
+    ),
+    re.compile(
+        r"\b(?:sk-(?:live|proj|test)-[A-Za-z0-9_-]{8,}|ghp_[A-Za-z0-9]{16,}|github_pat_[A-Za-z0-9_]{16,}|AKIA[0-9A-Z]{16})\b"
+    ),
+    re.compile(r"(?i)(?:^|[\s'\"(\[])[A-Z]:\\[^\s'\")\]<>|]+"),
+    re.compile(r"(?:^|[\s'\"(\[])/(?:Users|home|etc|var|root|tmp|private)/[^\s'\")\]]+"),
 )
 _FORMAL_FORBIDDEN_POLICY_FIELDS: Final[frozenset[str]] = frozenset(
     {
@@ -411,8 +433,11 @@ def _is_absolute_path(value: str) -> bool:
 def _is_sensitive_field(key: str) -> bool:
     snake_case = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", key).casefold()
     normalized = re.sub(r"[^a-z0-9]+", "_", snake_case).strip("_")
-    tokens = frozenset(part for part in normalized.split("_") if part)
-    return normalized in _SENSITIVE_FIELD_NAMES or bool(tokens & _SENSITIVE_KEY_TOKENS)
+    parts = [part for part in normalized.split("_") if part]
+    tokens = frozenset(parts)
+    if normalized in _SENSITIVE_FIELD_NAMES or bool(tokens & _SENSITIVE_KEY_TOKENS):
+        return True
+    return any((parts[i], parts[i + 1]) in _SENSITIVE_KEY_BIGRAMS for i in range(len(parts) - 1))
 
 
 def _assert_public_safe(value: object, location: str = "$") -> None:

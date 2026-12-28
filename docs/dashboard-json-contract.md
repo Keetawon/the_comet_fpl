@@ -248,6 +248,18 @@ the ledger's not-yet-persisted fixture-level player probabilities are all passed
 
 ## fixture_matrix.json — one object per (run_id, season, team_code)
 
+The optional [V3.1 venue comparison](comet-v3-1-matchups.md) is present as `matchup` on
+all 20 club rows of an enriched primary run. Its independent schema version is 1.
+The object repeats season, run ID, cutoff and permanent club code and records EPL,
+bootstrap time, evidence SHA-256, latest included official GW and count of revised
+kickoffs. Both `home` and `away` hold `attack` and `defence`. Each unit reports games,
+goals, average tied rank, tier, four group counts including unclassified, and five
+measures. Each measure records mean, measured games, paired games, reference games,
+mean difference against peers, and the mean and measured count by historical tier.
+Missing ranks, averages and gaps are null. An absent extension leaves the original
+fixture matrix and matchups usable. The local builder alone writes these aggregates.
+No form, environment, ease index or scoring calculation consumes them.
+
 The population is every club with rows in `fact_forecast_team_fixture` for that vintage; a
 legacy schema-1 vintage with no fixture transport contributes zero team objects.
 
@@ -423,6 +435,16 @@ not populate `players.json`. The failure-atomic local development database rebui
 BI/static publication completed successfully on 2026-08-19, and that local generation now contains
 the populated values. The final deadline vintage must still repeat rebuild/export/republish through
 P0; the refreshed development generation does not replace the deadline artifact.
+
+### Optional V3.1 player evidence
+
+Only a separate, validated copy built with [the player decisions command](comet-v3-1-player-decisions.md) gains a `decision` member. Either every player in the selected forecast has it or none do. The remaining forecasts and all existing fields are unchanged. Do not infer the presence of this extension from the dashboard schema number.
+
+- The enclosing player supplies `run_id`, `season`, `code`, `team_code`, `as_of`, original status, chance and multiplier. The extension requires `schema_version=1`, `player_model=comet_v3_full_engine` and `forecast_role=primary`. It records `next_gw`, `bootstrap_known_at` and `recorded_at`. Source capture, cutoff, registration, BI export and dashboard generation must be chronologically ordered. An independent `current_availability` report never replaces the original input.
+- `recent` is null when there is no finalized club window. Otherwise it contains `games` (1–5), `minutes_games`, `starts_games`, `minutes`, `sixty` and `starts`. Minutes and matches of at least 60 minutes share the measured minutes denominator. Starts require explicit start records. A zero denominator requires null totals. Teammates share the same club window and can have different measured counts. The window excludes other seasons, provisional matches, appearances for other clubs and kickoffs at or after the source capture.
+- `weeks` appears in gameweek order and covers the whole run. Each week carries `gw`, `schedule` (`scheduled`, `blank`, `missing`), `raw_xp`, `if_available_xp`, `adjusted_xp`, `input_role` (`next_round` or `carried_forward`) and `legs`. Check fixture membership against the original club schedule. A missing leg leaves the recorded audit values intact and invalidates comparisons through that week. A confirmed blank contributes zero. For zero availability the conditional field is null even when the raw field is zero. Only aggregate complete weeks, once per player-week.
+- A leg contains `fixture` and `date_relation` (`before`, `on`, `after`, `unknown`). `notice_kind` and `notice_date` are both JSON null unless the original source supports a dated injury, suspension or parent-club notice. Dates are ISO calendar dates. Compare them with the kickoff date in Europe/London. This is advisory evidence only. The new field carries no free-text news, manager details or private picks.
+- Use the stored weekly values on the Players page only when both venues are selected. Price ratios and goal-involvement probabilities retain their published definitions. The browser cannot divide an adjusted double among its legs, reconstruct distributions, apply another multiplier or infer forecast minutes from the recent window. A legacy package retains the raw table.
 
 ## player_actuals.json — one object per (season, code)
 
@@ -828,6 +850,44 @@ Positive attack residual means more goals scored than forecast. Positive defence
 more goals conceded than forecast and is therefore worse. Each run publishes coverage plus attack,
 defence, and clean-sheet score blocks and slices. A team fixture is eligible only after the two
 official-score outcome sides have been attached reciprocally.
+
+## Optional V3.1 deadline report
+
+The local [deadline monitor](comet-v3-1-monitoring.md) adds one identical, independently
+versioned `deadline_monitor` object to `player_forecast_vs_actual.json` and
+`team_forecast_vs_actual.json`. Version 1 requires both copies or neither. All
+pre-existing keys, run records, distributions, raw errors and semantics stay unchanged.
+The builder updates the two file digests and the data manifest digest. An ordinary
+legacy package needs no migration.
+
+The report contains the season, V3 player model, anchor run, forecast cutoff, FPL
+snapshot time, retained export time, source digest, last checked GW and population
+counts. The primary total includes late primaries, which are counted separately and
+excluded from selection. Incumbent shadows and older player engines have separate
+counts. Earlier origins may be outside the dashboard subset. The anchor must be visible
+in the manifest and both monitoring documents. The source digest binds the dashboard
+source, anchor and sorted on-time run IDs, original artifact hashes and recording times.
+
+Each origin has an opening GW, selected run ID, eligible update count, deadline, data
+cutoff, recording time, locked or preview status, leads, complete-horizon diagnostics
+and the league-wide captain check. Each lead covers one target GW. Player support
+counts player-weeks. Team support counts fixture sides with confirmed V3 engine
+evidence. Other and unknown engines are reported separately. Each coverage block
+balances scored, blank, changed, pending and missing counts against its total.
+A complete GW can still have missing player or team outcomes.
+
+The two player scalar errors use identical rows. Bias is signed replay points minus
+forecast. MAE averages absolute differences. Team measures are goals-for CRPS and
+clean-sheet Brier score. Absent support gives null, including every open preview.
+The three- and five-week totals require complete scheduled weeks and include adjusted
+rank correlations by position where defined. Captain eligibility is determined at
+the deadline, with the selected player's code, adjusted xP and undoubled points
+withheld together if the result is absent. Appearance and 60-minute calibration
+remain null. The report carries no private squad or raw capture information.
+
+Create this preview after sanitizing and scoping the original dashboard. The public
+packager does not accept the enrichment. Neither the existing vintage selector nor
+the automatic insight summaries use it.
 
 ## summary.json — the landing snapshot (P1.7d)
 

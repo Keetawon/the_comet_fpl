@@ -770,18 +770,14 @@ def _build_current_schedule(
     }
 
 
-def _avg_minutes_last_5(form: dict[str, Any] | None) -> float | None:
-    """Minutes per ROSTERED fixture over the last-5 window: per-match average, DNPs included."""
-    if form is None:
+def _avg_minutes_last_5(actuals: list[dict[str, Any]]) -> float | None:
+    """One season and permanent code. The published history itself is ordered by GW."""
+    latest = sorted(
+        actuals, key=lambda row: (datetime.fromisoformat(row["kickoff_time"]), row["fixture"])
+    )[-5:]
+    if not latest or any(row["minutes"] is None for row in latest):
         return None
-    window = form["windows"].get("last_5")
-    if window is None:
-        return None
-    minutes = window.get("minutes")
-    rostered = window.get("rostered_fixtures")
-    if not isinstance(minutes, (int, float)) or not isinstance(rostered, int) or not rostered:
-        return None  # zero denominator is unmeasured here, never 0.0
-    return float(minutes) / rostered
+    return sum(float(row["minutes"]) for row in latest) / len(latest)
 
 
 def _validated_horizon_pmf(raw: object, subject: str) -> tuple[float, ...]:
@@ -1598,6 +1594,73 @@ def _build_team_provisional_actuals(
     return records, _provisional_captured_at(selected, "team provisional read model")
 
 
+def _build_goal_involvement(
+    player_gameweek: pl.DataFrame, runs: pl.DataFrame
+) -> dict[tuple[str, str, int], dict[str, Any]]:
+    """Publish stored whole-GW event probabilities and exact five-GW arithmetic means."""
+    modes = _component_modes(runs)
+    run_rows = {row["run_id"]: row for row in runs.iter_rows(named=True)}
+    columns = (
+        "probability_ga_ge_2",
+        "component_probability_ga_ge_2",
+        "shadow_probability_ga_ge_2",
+    )
+    groups: dict[tuple[str, str, int], dict[int, float]] = {}
+    for row in player_gameweek.iter_rows(named=True):
+        run_id = row["run_id"]
+        serving = modes[run_id].get("goal_involvement.serving")
+        values = [row.get(column) for column in columns]
+        if serving is None:
+            if any(value is not None for value in values):
+                raise DashboardJsonError("legacy forecast has unattributed G+A probabilities")
+            continue
+        if serving not in ("component_baseline", "trained_event"):
+            raise DashboardJsonError("unknown G+A serving model")
+        if any(
+            isinstance(value, bool)
+            or not isinstance(value, (int, float))
+            or not math.isfinite(value)
+            or not 0 <= value <= 1
+            for value in values
+        ):
+            raise DashboardJsonError("new forecast requires three finite G+A probabilities")
+        first = values[0]
+        assert isinstance(first, (int, float))  # validated above
+        served = float(first)
+        reference = values[1] if serving == "component_baseline" else values[2]
+        if served != reference:
+            raise DashboardJsonError("published G+A probability differs from its serving model")
+        key = (run_id, row["season"], int(row["code"]))
+        gameweeks = groups.setdefault(key, {})
+        if row["gw"] in gameweeks:
+            raise DashboardJsonError("duplicate G+A player-gameweek")
+        gameweeks[row["gw"]] = served
+    result = {}
+    for key, gameweeks in groups.items():
+        run = run_rows[key[0]]
+        if key[1] != run["season"] or set(gameweeks) != set(
+            range(run["gw_from"], run["gw_to"] + 1)
+        ):
+            raise DashboardJsonError("G+A forecast does not cover its exact season and GW horizon")
+        result[key] = {
+            "schema_version": 1,
+            "threshold": 2,
+            "model": modes[key[0]]["goal_involvement.serving"],
+            "semantics": "whole_gameweek_probability_and_mean_next_5",
+            "gameweeks": [
+                {
+                    "gw": gw,
+                    "probability_ge_2": probability,
+                    "mean_next_5": math.fsum(gameweeks[g] for g in range(gw, gw + 5)) / 5
+                    if gw + 4 <= 38 and all(g in gameweeks for g in range(gw, gw + 5))
+                    else None,
+                }
+                for gw, probability in sorted(gameweeks.items())
+            ],
+        }
+    return result
+
+
 def _build_players(
     player_gameweek: pl.DataFrame,
     player_fixture: pl.DataFrame,
@@ -1607,6 +1670,7 @@ def _build_players(
     dim_fixture: pl.DataFrame,
     runs: pl.DataFrame,
     player_form: pl.DataFrame,
+    player_actuals: tuple[dict[str, Any], ...],
 ) -> tuple[dict[str, Any], ...]:
     _require_no_nulls(
         player_gameweek,
@@ -1729,6 +1793,10 @@ def _build_players(
     windows = _latest_form_windows(
         player_form.filter(pl.col("code").is_in(sorted(roster_codes))), "code"
     )
+    recent_minutes = {
+        (p["season"], p["code"]): _avg_minutes_last_5(p["actuals"]) for p in player_actuals
+    }
+    involvement = _build_goal_involvement(player_gameweek, runs)
     players: list[dict[str, Any]] = []
     for key in sorted(identities):
         run_id, season, code = key
@@ -1748,13 +1816,13 @@ def _build_players(
                 "availability_status": row["availability_status"],
                 "chance_of_playing": row["chance_of_playing"],
                 "availability_multiplier": row["availability_multiplier"],
-                # Availability is a reported overlay valid for the first forecast gameweek;
-                # the ledger repeats it for later ones.  Passed through, never folded in.
+                # First forecast GW only. Later V3 multipliers may differ by fixture date.
                 # This is the forecast's own provenance flag, not a browser inference from form.
                 "cold_start_player": row["cold_start_player"],
                 "form": windows.get(code),
-                "avg_minutes_last_5": _avg_minutes_last_5(windows.get(code)),
+                "avg_minutes_last_5": recent_minutes.get((season, code)),
                 "fixtures": fixtures.get(key, []),
+                "goal_involvement": involvement.get(key),
             }
         )
     return tuple(players)
@@ -3086,6 +3154,7 @@ def _build_optimizer_audit(dim_optimizer_run: pl.DataFrame, runs: pl.DataFrame) 
 
 def _run_records(runs: pl.DataFrame, manifest: Mapping[str, Any]) -> tuple[dict[str, Any], ...]:
     records: list[dict[str, Any]] = []
+    modes = _component_modes(runs)
     for row in runs.sort("run_id").iter_rows(named=True):
         gw_from, gw_to = row["gw_from"], row["gw_to"]
         if not isinstance(gw_from, int) or not isinstance(gw_to, int) or gw_from > gw_to:
@@ -3100,6 +3169,11 @@ def _run_records(runs: pl.DataFrame, manifest: Mapping[str, Any]) -> tuple[dict[
                 "gw_from": gw_from,
                 "gw_to": gw_to,
                 "horizon_gameweeks": gw_to - gw_from + 1,
+                **(
+                    {"goal_involvement_model": modes[row["run_id"]]["goal_involvement.serving"]}
+                    if "goal_involvement.serving" in modes[row["run_id"]]
+                    else {}
+                ),
             }
         )
     declared = manifest.get("exported_run_ids")
@@ -3126,6 +3200,13 @@ def _build(export_dir: Path, manifest: Mapping[str, Any]) -> DashboardReadModels
         frames["dim_forecast_run"],
         manifest,
     )
+    player_actuals = _build_player_actuals(
+        frames["fact_player_fixture_actual"],
+        frames["dim_gameweek"],
+        frames["dim_team_season"],
+        frames["dim_fixture"],
+        frames["fact_forecast_player_gameweek"],
+    )
     players = _build_players(
         frames["fact_forecast_player_gameweek"],
         frames["fact_forecast_player_fixture"],
@@ -3135,13 +3216,7 @@ def _build(export_dir: Path, manifest: Mapping[str, Any]) -> DashboardReadModels
         frames["dim_fixture"],
         frames["dim_forecast_run"],
         frames["fact_player_form"],
-    )
-    player_actuals = _build_player_actuals(
-        frames["fact_player_fixture_actual"],
-        frames["dim_gameweek"],
-        frames["dim_team_season"],
-        frames["dim_fixture"],
-        frames["fact_forecast_player_gameweek"],
+        player_actuals,
     )
     team_actuals = _build_team_actuals(
         frames["fact_team_fixture_actual"],
@@ -3473,15 +3548,21 @@ def _validate_player_horizon_document(document: Mapping[str, Any]) -> None:
         horizons = player["horizons"]
         if not isinstance(horizons, list) or not horizons:
             raise DashboardJsonError(f"player_horizons.json {player_key} has no horizons")
+        scale = 10**_HORIZON_VALUE_DECIMAL_PLACES
         previous_gw = 0
-        previous_xp = -math.inf
-        previous_le_2 = math.inf
-        previous_ge = dict.fromkeys(probability_keys[1:], -math.inf)
+        previous_xp_units: int | None = None
+        previous_le_2_units: int | None = None
+        previous_ge_units: dict[str, int | None] = dict.fromkeys(probability_keys[1:], None)
         for raw_horizon in horizons:
             if not isinstance(raw_horizon, list) or len(raw_horizon) != len(_HORIZON_FIELDS):
                 raise DashboardJsonError(f"player_horizons.json {player_key} has a malformed row")
             horizon = dict(zip(_HORIZON_FIELDS, raw_horizon, strict=True))
             gw_to, xp = horizon["gw_to"], horizon["xp"]
+            xp_units = (
+                round(float(xp) * scale)
+                if isinstance(xp, (int, float)) and not isinstance(xp, bool) and math.isfinite(xp)
+                else -1
+            )
             if (
                 not isinstance(gw_to, int)
                 or isinstance(gw_to, bool)
@@ -3490,12 +3571,13 @@ def _validate_player_horizon_document(document: Mapping[str, Any]) -> None:
                 or isinstance(xp, bool)
                 or not math.isfinite(xp)
                 or xp < 0.0
-                or xp < previous_xp - _HORIZON_WIRE_ABSOLUTE_TOLERANCE
                 or float(xp) != round(float(xp), _HORIZON_VALUE_DECIMAL_PLACES)
+                or (previous_xp_units is not None and xp_units < previous_xp_units - 1)
             ):
                 raise DashboardJsonError(
                     f"player_horizons.json {player_key} horizons are not ordered cumulative values"
                 )
+            prob_units: dict[str, int] = {}
             for key in probability_keys:
                 value = horizon[key]
                 if (
@@ -3508,28 +3590,31 @@ def _validate_player_horizon_document(document: Mapping[str, Any]) -> None:
                     raise DashboardJsonError(
                         f"player_horizons.json {player_key} {key} is not a probability"
                     )
-            if horizon["p_le_2"] > previous_le_2 + _HORIZON_WIRE_ABSOLUTE_TOLERANCE or any(
-                horizon[key] < previous_ge[key] - _HORIZON_WIRE_ABSOLUTE_TOLERANCE
+                prob_units[key] = round(float(value) * scale)
+            if (
+                previous_le_2_units is not None and prob_units["p_le_2"] > previous_le_2_units + 1
+            ) or any(
+                (prev_u := previous_ge_units[key]) is not None and prob_units[key] < prev_u - 1
                 for key in probability_keys[1:]
             ):
                 raise DashboardJsonError(
                     f"player_horizons.json {player_key} probabilities are not cumulative"
                 )
             if any(
-                horizon[left] < horizon[right] - _HORIZON_WIRE_ABSOLUTE_TOLERANCE
+                prob_units[left] < prob_units[right] - 1
                 for left, right in pairwise(probability_keys[1:])
             ):
                 raise DashboardJsonError(
                     f"player_horizons.json {player_key} threshold tails are not ordered"
                 )
-            if horizon["p_le_2"] + horizon["p_ge_2"] < 1.0 - _HORIZON_WIRE_ABSOLUTE_TOLERANCE:
+            if prob_units["p_le_2"] + prob_units["p_ge_2"] < scale - 1:
                 raise DashboardJsonError(
                     f"player_horizons.json {player_key} violates inclusive score-2 overlap"
                 )
             previous_gw = gw_to
-            previous_xp = float(xp)
-            previous_le_2 = float(horizon["p_le_2"])
-            previous_ge = {key: float(horizon[key]) for key in probability_keys[1:]}
+            previous_xp_units = xp_units
+            previous_le_2_units = prob_units["p_le_2"]
+            previous_ge_units = {key: prob_units[key] for key in probability_keys[1:]}
 
 
 def _validate_player_actual_document(document: Mapping[str, Any]) -> None:
@@ -4053,6 +4138,57 @@ def _validate_provisional_actual_generation(
         raise DashboardJsonError("a team fixture is published as both final and provisional")
 
 
+def _validate_goal_involvement_player(player: Mapping[str, Any], run: Mapping[str, Any]) -> None:
+    """Validate the additive public block, including the five-GW arithmetic in Python."""
+    serving = run.get("goal_involvement_model")
+    event = player.get("goal_involvement")
+    if event is None:
+        if serving is not None:
+            raise DashboardJsonError("new forecast lost its G+A probability block")
+        return
+    if (
+        not isinstance(event, dict)
+        or set(event) != {"schema_version", "threshold", "model", "semantics", "gameweeks"}
+        or type(event["schema_version"]) is not int
+        or event["schema_version"] != 1
+        or event["threshold"] != 2
+        or event["model"] not in ("component_baseline", "trained_event")
+        or event["model"] != serving
+        or event["semantics"] != "whole_gameweek_probability_and_mean_next_5"
+        or not isinstance(event["gameweeks"], list)
+    ):
+        raise DashboardJsonError("invalid G+A probability block")
+    rows = event["gameweeks"]
+    if len(rows) != run["gw_to"] - run["gw_from"] + 1:
+        raise DashboardJsonError("incomplete G+A probability horizon")
+    for gw, row in zip(range(run["gw_from"], run["gw_to"] + 1), rows, strict=True):
+        if (
+            not isinstance(row, dict)
+            or set(row) != {"gw", "probability_ge_2", "mean_next_5"}
+            or type(row["gw"]) is not int
+            or row["gw"] != gw
+            or not 1 <= gw <= 38
+        ):
+            raise DashboardJsonError("invalid G+A probability gameweek")
+        for field in ("probability_ge_2", "mean_next_5"):
+            value = row[field]
+            if field == "mean_next_5" and value is None:
+                continue
+            if type(value) not in (int, float) or not math.isfinite(value) or not 0 <= value <= 1:
+                raise DashboardJsonError("invalid published G+A probability")
+    for index, row in enumerate(rows):
+        expected = (
+            math.fsum(r["probability_ge_2"] for r in rows[index : index + 5]) / 5
+            if index + 5 <= len(rows)
+            else None
+        )
+        actual = row["mean_next_5"]
+        if (actual is None) != (expected is None) or (
+            expected is not None and not math.isclose(actual, expected, rel_tol=0, abs_tol=1e-12)
+        ):
+            raise DashboardJsonError("G+A mean does not match exactly five published gameweeks")
+
+
 def _validate_player_horizon_generation(
     documents: Mapping[str, Mapping[str, Any]], manifest: Mapping[str, Any]
 ) -> None:
@@ -4181,6 +4317,17 @@ def _validate_directory(
             raise DashboardJsonError(f"{filename} does not match the manifest SHA-256")
         document = _strict_json_loads(payload.decode("utf-8"))
         if (
+            filename == PLAYERS_FILENAME
+            and isinstance(document.get("players"), list)
+            and any(isinstance(row, dict) and "decision" in row for row in document["players"])
+        ):
+            from fpl.validate.v3_evidence_input import unique_fields
+
+            try:
+                json.loads(payload, object_pairs_hook=unique_fields)
+            except ValueError as exc:
+                raise DashboardJsonError("players.json has duplicate evidence fields") from exc
+        if (
             document.get("schema") != _FILE_SCHEMA[filename]
             or document.get("json_schema_version") != _FILE_JSON_SCHEMA_VERSION[filename]
         ):
@@ -4216,7 +4363,9 @@ def _validate_directory(
     if run_ids != sorted(run_ids):
         raise DashboardJsonError("read-model manifest run ids are not deterministically ordered")
     _validate_player_horizon_generation(documents, manifest)
+    event_runs = {run["run_id"]: run for run in manifest["runs"]}
     for player in documents[PLAYERS_FILENAME]["players"]:
+        _validate_goal_involvement_player(player, event_runs[player["run_id"]])
         try:
             validate_current_availability(player, exported_at=manifest["generated_at"])
         except (ValueError, TypeError) as exc:
@@ -4225,8 +4374,37 @@ def _validate_directory(
             validate_current_price(player, exported_at=manifest["generated_at"])
         except (ValueError, TypeError) as exc:
             raise DashboardJsonError(f"players.json current price: {exc}") from exc
+    if any("decision" in player for player in documents[PLAYERS_FILENAME]["players"]):
+        from fpl.publish.v31_player_decisions import validate_decisions
+
+        try:
+            validate_decisions(documents, manifest)
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+            raise DashboardJsonError("players.json has invalid decision evidence") from exc
     _validate_player_actual_generation(documents)
     _validate_team_actual_generation(documents)
+    monitoring = (PLAYER_FORECAST_VS_ACTUAL_FILENAME, TEAM_FORECAST_VS_ACTUAL_FILENAME)
+    if any("deadline_monitor" in documents[name] for name in monitoring):
+        from fpl.publish.v31_monitor_copy import validate_monitor_pair
+
+        try:
+            validate_monitor_pair(directory, manifest)
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+            raise DashboardJsonError("invalid deadline monitor pair") from exc
+    if any(
+        isinstance(team, dict) and "matchup" in team
+        for team in documents[FIXTURE_MATRIX_FILENAME]["teams"]
+    ):
+        from fpl.publish.v31_matchup_copy import validate_matchups
+        from fpl.validate.v3_evidence_input import unique_fields
+
+        try:
+            json.loads(
+                (directory / FIXTURE_MATRIX_FILENAME).read_bytes(), object_pairs_hook=unique_fields
+            )
+            validate_matchups(documents, manifest)
+        except (KeyError, TypeError, ValueError, AttributeError, OverflowError) as exc:
+            raise DashboardJsonError("fixture_matrix.json has invalid matchup evidence") from exc
     provisional_files = _PROVISIONAL_READ_MODEL_FILENAMES & documents.keys()
     if provisional_files and provisional_files != _PROVISIONAL_READ_MODEL_FILENAMES:
         raise DashboardJsonError("provisional player/team read models must be present as a pair")

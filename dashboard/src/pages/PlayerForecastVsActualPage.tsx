@@ -1,3 +1,4 @@
+import { DeadlineMonitor } from "@/components/DeadlineMonitor";
 import { isHostedStatic } from "@/lib/pageAccess";
 import { PublicationStatus } from "@/components/PublicationStatus";
 import { AccuracyObservationTable, AccuracyDelta } from "@/components/AccuracyObservationTable";
@@ -161,7 +162,7 @@ export function PlayerForecastVsActualPage() {
     return (
       <div className="p-6">
         <h1 className="text-lg font-semibold">Player prediction vs actual</h1>
-        <p className="mt-3 text-sm text-muted-foreground">No recorded player forecast runs are published yet.</p>
+        <p className="mt-3 text-sm text-muted-foreground">No recorded player forecast runs are published yet.</p><DeadlineMonitor report={state.data.deadline_monitor} view="players" />
       </div>
     );
   }
@@ -262,6 +263,8 @@ export function PlayerForecastVsActualPage() {
           </label>
         </div>
       </div>
+
+      <DeadlineMonitor report={state.data.deadline_monitor} view="players" />
 
       <div className="flex flex-wrap gap-2 text-sm" aria-label="Monitoring vintage shortcuts">
         <button className="rounded-md border px-3 py-2" onClick={() => { setRunId(defaultAccuracyRun(runOptions)?.run_id ?? ""); setGwFilter("all"); }}>{tx("Latest scored forecast", "รอบล่าสุดที่มีผลตรวจแล้ว")}</button>

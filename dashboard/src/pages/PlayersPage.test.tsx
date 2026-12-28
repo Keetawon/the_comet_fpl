@@ -12,6 +12,7 @@ import teamsSample from "@/data/sampleFixtureMatrix.json";
 import nextGwSample from "@/data/sampleNextGw.json";
 import horizonsSample from "@/data/samplePlayerHorizons.json";
 import summarySample from "@/data/sampleSummary.json";
+import { decisionPlayer } from "@/lib/__fixtures__/datedAvailability";
 import type {
   NextGwPlan,
   PlayerActualFixture,
@@ -318,6 +319,104 @@ afterEach(() => {
 });
 
 describe("PlayersPage", () => {
+  it("shows the adjusted total and weekly xP after a dated suspension", async () => {
+    const user = userEvent.setup();
+    const player = decisionPlayer(playersWithActuals[0]);
+    vi.mocked(loadPlayers).mockResolvedValueOnce({ players: [player], manifest: null });
+    render(<PlayersPage />);
+    const header = await screen.findByRole("columnheader", { name: "5GW Adjusted xP" });
+    const index = within(header.closest("table")!).getAllByRole("columnheader").indexOf(header);
+    const expand = screen.getByRole("button", { name: "Expand fixtures" });
+    expect(within(expand.closest("tr")!).getAllByRole("cell")[index]).toHaveTextContent("7.75");
+    expect(screen.getByTitle("Adjusted xP GW2")).toHaveTextContent("4.25");
+    expect(screen.getByTitle("Adjusted xP GW3")).toHaveTextContent("3.50");
+    await user.click(expand);
+    expect(screen.getAllByText(/No available trials this week/)).toHaveLength(1);
+  });
+
+  it("ranks one V3 basis across filters, current reports, saved sorts and vintage changes", async () => {
+    const user = userEvent.setup();
+    const source = playersWithActuals[0];
+    function forecast(code: number, web_name: string, xp: number, adjusted: number): PlayerRecord {
+      return {
+        ...source, code, web_name, availability_status: "d", chance_of_playing: 75,
+        availability_multiplier: .75,
+        current_availability: {
+          source: "FPL", season: source.season, code, status: "a", chance_of_playing_next_round: 100,
+          news: "Recovered", news_added: null, captured_at: "2026-09-17T06:34:00Z", capture_id: "latest",
+          source_sha256: "a".repeat(64), next_gw: 5, semantics: "current_reported_not_forecast",
+        },
+        fixtures: [{ ...source.fixtures[0], gw: 1, fixture: 10, expected_points: xp }],
+        decision: {
+          schema_version: 1, player_model: "comet_v3_full_engine", forecast_role: "primary",
+          recorded_at: source.as_of, bootstrap_known_at: source.as_of, next_gw: 1,
+          notice_kind: null, notice_date: null, recent: null,
+          weeks: [1, 2, 3, 4, 5].map(gw => ({
+            gw, schedule: gw === 1 ? "scheduled" : "blank",
+            raw_xp: gw === 1 ? xp : 0, adjusted_xp: gw === 1 ? adjusted : 0,
+            if_available_xp: gw === 1 ? xp : 0, input_role: gw === 1 ? "next_round" : "carried_forward",
+            legs: gw === 1 ? [{ fixture: 10, date_relation: "unknown" }] : [],
+          })),
+        },
+      };
+    }
+    const a = forecast(1, "Alpha", 4.16, 3.12);
+    const b = { ...forecast(2, "Beta", 4, 4), availability_status: "a", availability_multiplier: 1, chance_of_playing: 100 };
+    const missing = { ...forecast(3, "Unknown", 10, 7.5), decision: undefined };
+    vi.mocked(loadPlayers).mockResolvedValueOnce({
+      players: [missing, a, b, { ...source, run_id: "run-b" }], manifest: null,
+    });
+    vi.mocked(loadPlayerHorizons).mockResolvedValueOnce({
+      ...horizonsData, players: [...horizonsData.players, { ...horizonsData.players[0], run_id: "run-b" }],
+    });
+    render(<PlayersPage />);
+    const first = () => screen.getAllByRole("button", { name: "Expand fixtures" })[0].closest("tr")!;
+    expect(await screen.findByRole("radio", { name: "Adjusted" })).toBeChecked();
+    expect(screen.getByText(/Published whole-gameweek GA probabilities stay the same when you switch xP basis/)).toBeVisible();
+    expect(screen.getByRole("radiogroup", { name: /V3 player engine/ })).toHaveTextContent("V3.1 xP");
+    expect(first()).toHaveTextContent("Beta");
+    const fiveWeekHeader = screen.getByRole("columnheader", { name: "5GW Adjusted xP" });
+    const index = within(fiveWeekHeader.closest("table")!).getAllByRole("columnheader").indexOf(fiveWeekHeader);
+    expect(within(first()).getAllByRole("cell")[index]).toHaveTextContent("4.00");
+    const unknown = screen.getByText("Unknown").closest("tr")!;
+    expect(within(unknown).getAllByRole("cell")[index]).toHaveTextContent("–");
+    expect(within(unknown).getAllByText("Missing")).toHaveLength(5);
+    expect(screen.getByRole("columnheader", { name: "Raw 5GW xP/£m" })).toBeVisible();
+    expect(screen.getByTestId("insight-summary-panel")).toHaveTextContent(/Beta.*Adjusted xP.*4.000/);
+    expect(screen.getByRole("button", { name: "Explain with AI" })).toBeDisabled();
+    expect(screen.getByText(/AI explanation is unavailable for V3/)).toBeVisible();
+    await user.click(screen.getByRole("radio", { name: "If available" }));
+    expect(first()).toHaveTextContent("Alpha");
+    expect(within(first()).getAllByRole("cell")[index]).toHaveTextContent("4.16");
+    await user.click(within(first()).getByRole("button", { name: "Expand fixtures" }));
+    expect(screen.getByText("Recovered")).toBeVisible();
+    expect(screen.getByText(/Original flag/)).toHaveTextContent(/d.*75%/);
+    expect(screen.getByText(/If available 4.16/)).toBeVisible();
+    expect(screen.getByText(/Adjusted 3.12/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Player" }));
+    await user.click(screen.getByRole("radio", { name: "Adjusted" }));
+    expect(first()).toHaveTextContent("Alpha");
+    await user.click(screen.getByRole("radio", { name: "Away" }));
+    expect(screen.getByText(/Raw xP only.*venue/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Compare players" }));
+    expect(screen.getByText(/Select both venues to compare/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Player A" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Clear filters" }));
+    expect(screen.getByRole("radio", { name: "Adjusted" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Player A" }));
+    await user.keyboard("Alpha{Enter}");
+    await user.click(screen.getByRole("button", { name: "Player B" }));
+    await user.keyboard("Beta{Enter}");
+    expect(screen.getByText("B +0.88 xP")).toBeVisible();
+    expect(screen.getByText("A +0.16 xP")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Explain with AI" })).toBeDisabled();
+    await user.click(screen.getByRole("combobox", { name: "Forecast vintage" }));
+    await user.click(screen.getByRole("option", { name: /run-b/ }));
+    expect(screen.getByText(/Raw xP only.*forecast/)).toBeVisible();
+    expect(screen.getByText(/Comparison needs V3 weekly estimates/)).toBeVisible();
+    expect(screen.queryByRole("radio", { name: "Adjusted" })).toBeNull();
+  });
+
   it("ranks five-GW xP per current £m, retaining missing values and frozen forecasts", async () => {
     const user = userEvent.setup();
     const source = playersWithActuals[0];
@@ -1604,12 +1703,13 @@ describe("PlayersPage", () => {
     expect(within(alpha).getByText("17.0")).toBeInTheDocument();
   });
 
-  it("selects the exact cumulative xP endpoint while leaving probability detail to Player analytics", async () => {
+  it("selects the exact cumulative xP endpoint without directing readers to retired analytics", async () => {
     const user = userEvent.setup();
     render(<PlayersPage />);
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Explain with AI" })).toBeInTheDocument();
     const alpha = () => screen.getByText("Alpha").closest("tr")!;
+    expect(screen.getByTestId("insight-summary-panel")).not.toHaveTextContent(/Player analytics/i);
     expect(within(alpha()).getByText("27.0")).toBeInTheDocument();
 
     await user.click(screen.getByRole("combobox", { name: "To gameweek" }));
@@ -2106,6 +2206,28 @@ describe("PlayersPage", () => {
     expect(order()).toEqual(["Blank xP", "Double xP", "High xP", "Missing xP"]);
   });
 
+  it("keeps unavailable totals after measured zero when switching to a venue filter", async () => {
+    const user = userEvent.setup();
+    const base = playersWithActuals[0];
+    const names = ["Missing", "Zero", "Positive"];
+    const players = names.map((web_name, i) => ({
+      ...base, code: i + 1, web_name,
+      fixtures: [{ ...base.fixtures[0], gw: 1, was_home: i !== 0, expected_points: i === 1 ? 0 : 4 }],
+    }));
+    vi.mocked(loadPlayers).mockResolvedValueOnce({ players, manifest: null });
+    render(<PlayersPage />);
+    const header = await screen.findByRole("columnheader", { name: "xP GW1-5" });
+    await user.click(within(header).getByRole("button"));
+    await user.click(screen.getByRole("radio", { name: "Home" }));
+    const order = () => screen.getAllByRole("button", { name: "Expand fixtures" })
+      .map(button => names.find(name => button.closest("tr")!.textContent!.includes(name)));
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    expect(order()).toEqual(["Positive", "Zero", "Missing"]);
+    await user.click(within(header).getByRole("button"));
+    expect(header).toHaveAttribute("aria-sort", "ascending");
+    expect(order()).toEqual(["Zero", "Positive", "Missing"]);
+  });
+
   it("shows stored GA probabilities after horizon xP, sorts them and follows Forecast From", async () => {
     const user = userEvent.setup();
     const players: PlayerRecord[] = playersWithActuals.map((player, index) => ({
@@ -2125,13 +2247,15 @@ describe("PlayersPage", () => {
     await waitFor(() => expect(screen.getByText("Alpha")).toBeInTheDocument());
     const headers = screen.getAllByRole("columnheader").map((h) => h.textContent?.trim());
     expect(headers.slice(headers.indexOf("xP GW1-5") + 1, headers.indexOf("xP GW1-5") + 3))
-      .toEqual(["GA≥2 GW1", "Avg_GA≥2 5GWs"]);
+      .toEqual(["GA≥2 GW1 Published", "Avg_GA≥2 5GWs Published"]);
+    expect(screen.getByText("Published GA probabilities cover whole gameweeks and stay the same across xP bases.")).toBeVisible();
+    expect(screen.getAllByTitle(/Published whole-gameweek probabilities.*xP basis/)).toHaveLength(2);
     const alpha = () => within(screen.getByText("Alpha").closest("tr")!);
     expect(alpha().getByText("42.0%")).toBeInTheDocument();
     expect(alpha().getByText("12.3%")).toBeInTheDocument();
     const legacy = within(screen.getByText("Beta").closest("tr")!);
     expect(legacy.getAllByTitle("Probability unavailable for this forecast or filter")).toHaveLength(2);
-    const header = screen.getByRole("columnheader", { name: "GA≥2 GW1" });
+    const header = screen.getByRole("columnheader", { name: "GA≥2 GW1 Published" });
     await user.click(within(header).getByRole("button"));
     expect(header).not.toHaveAttribute("aria-sort", "none");
     const body = header.closest("table")!.querySelector("tbody")!;
@@ -2141,7 +2265,7 @@ describe("PlayersPage", () => {
 
     await user.click(screen.getByRole("combobox", { name: "From gameweek" }));
     await user.click(screen.getByRole("option", { name: "GW2" }));
-    expect(screen.getByRole("columnheader", { name: "GA≥2 GW2" })).toBeInTheDocument();
+    expect(screen.getByRole("columnheader", { name: "GA≥2 GW2 Published" })).toBeInTheDocument();
     expect(alpha().getByText("0.0%")).toBeInTheDocument();
     expect(alpha().getByText("20.0%")).toBeInTheDocument();
     expect(screen.getByRole("combobox", { name: "Actual from" })).toHaveTextContent("2026-27 GW1");

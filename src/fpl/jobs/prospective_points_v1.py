@@ -72,9 +72,9 @@ Prospective-specific behaviour, all documented in the output record:
     semantics of its immutable 2026-08-07 run.
   * **No transfer rescaling.** Stage C V1 carries a transferred player's own trailing rate to his
     new club without rescaling to the destination team's scale (a documented Stage C V1 limitation).
-  * **Availability overlay.** The raw model does NOT consume availability. A transparent post-model
-    overlay (``status`` / ``chance_of_playing_next_round`` from the deadline bootstrap) is reported
-    ALONGSIDE the raw expected points, never folded into the distribution.
+  * **Availability overlay.** V3 also uses the cutoff-known probabilities in team sheets and
+    missing-player impact, with dated suspensions resolved per fixture. Earlier player engines
+    report a player-level overlay alongside raw expected points.
   * **BPS residual proxies are trailing.** A future fixture has no realised ICT, so the BPS
     residual's ``influence`` / ``creativity`` inputs are each player's trailing mean under the
     cutoff (0 when the player has no history), never a realised target value.
@@ -106,11 +106,14 @@ from fpl.artifacts.prospective_points import (
     ForecastArtifactManifest,
     ForecastPlayerFixtureRow,
     ForecastTeamFixtureRow,
+    GoalInvolvementFixture,
+    GoalInvolvementForecast,
     LiveInputProvenance,
     ProspectivePointsArtifact,
     build_artifact_rows,
     write_artifact_atomic,
 )
+from fpl.availability import DATED_SUSPENSION_RULE, ban_end, cleared
 from fpl.config import (
     config_dir,
     load_phase2_evaluation,
@@ -119,7 +122,11 @@ from fpl.config import (
     repo_root,
 )
 from fpl.features.pit import AsOf, FeatureSource, PointInTimeView
-from fpl.football_configuration import load_football_environment
+from fpl.football_configuration import (
+    INCUMBENT_TEAM_ENGINE,
+    V3_TEAM_ENGINE,
+    load_football_environment,
+)
 from fpl.ingest.player_registry import selectable_player_registry_sha256
 from fpl.models.attacking_assists_baselines import AssistHistoryRow
 from fpl.models.attacking_baselines import (
@@ -132,13 +139,22 @@ from fpl.models.attacking_baselines import (
 from fpl.models.attacking_v2 import _RosterEntry, mean_trailing_signal, season_signal_kind
 from fpl.models.attacking_v3 import allocate_minutes_gated_rates
 from fpl.models.bps_bonus import BpsSimConfig, fit_residual_model
+from fpl.models.component_followup import Observation, Target
 from fpl.models.defensive_contribution_v1 import DcHistoryRow
 from fpl.models.gk_saves_v1 import GkSavesHistoryRow, GkSavesV1
+from fpl.models.goal_involvement import fixture_low_counts, gameweek_probability
 from fpl.models.minutes_shrinkage import (
     MINUTES_SHRINKAGE_ALPHA,
     MINUTES_SHRINKAGE_MIN_PRIOR_ROWS,
     shrink_minute_bins,
 )
+from fpl.models.player_components_production import (
+    FrozenPlayerAdapter,
+    GoalInvolvementConfig,
+    load_component_config,
+    load_event_config,
+)
+from fpl.models.player_engine_v3 import PlayerPredictionV3
 from fpl.models.points_composition import (
     DEFAULT_MAX_POINTS_FULL,
     MEASURED_CONCEDED_EXPOSURE,
@@ -155,6 +171,13 @@ from fpl.models.points_composition import (
 from fpl.models.price_starter_prior import (
     INCUMBENT_APPEARANCE_THRESHOLD,
     apply_price_starter_prior,
+)
+from fpl.models.v3_production_adapter import (
+    V3_PRODUCTION_CONFIG,
+    V3PreparedRuntime,
+    build_v3_runtime,
+    load_v3_engine_config,
+    predict_horizon_v3,
 )
 from fpl.storage.db import connect, default_db_path
 from fpl.types import Position
@@ -262,6 +285,7 @@ class LivePlayerMetadata:
     selected_by_percent: float | None
     status: str
     chance_of_playing: float | None
+    news: str | None = None
 
 
 def live_bootstrap_snapshot(
@@ -309,8 +333,7 @@ def team_code_map_live(snapshot: LiveBootstrapSnapshot) -> dict[int, int]:
 def player_metadata_live(snapshot: LiveBootstrapSnapshot) -> dict[int, LivePlayerMetadata]:
     """Deadline-known bootstrap metadata keyed by stable player ``code``.
 
-    Nullable ownership and chance values stay nullable. They feed the artifact and the reported
-    availability overlay only; neither changes a stored raw points distribution.
+    Nullable ownership and chance values stay nullable. Only V3 uses dated notices.
     """
     out: dict[int, LivePlayerMetadata] = {}
     for element in snapshot.data["elements"]:
@@ -329,6 +352,7 @@ def player_metadata_live(snapshot: LiveBootstrapSnapshot) -> dict[int, LivePlaye
             selected_by_percent=None if selected is None else float(selected),
             status=str(element.get("status", "a")),
             chance_of_playing=None if chance is None else float(chance),
+            news=element.get("news"),
         )
     return out
 
@@ -676,6 +700,8 @@ def prior_season_appearance_rate(
         if str(season) > latest_season.get(player, ""):
             latest_season[player] = str(season)
             played_by_code[player] = []
+        elif str(season) < latest_season.get(player, ""):
+            continue
         played_by_code[player].append(float(played))
     return {
         code: (math.fsum(values) / len(values), len(values))
@@ -1394,6 +1420,7 @@ class ProspectivePointsRecord:
     cold_start_player: bool
     transferred_no_rescale: bool
     distribution: Distribution
+    goal_involvement: GoalInvolvementFixture | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1495,6 +1522,8 @@ class ProspectivePointsResult:
     football_environment_provenance: dict[str, Any] | None = None
     shadow_incumbent: ProspectivePointsResult | None = None
     player_history_provenance: dict[str, Any] | None = None
+    player_components_provenance: dict[str, str] | None = None
+    goal_involvement_parameters: str | None = None
 
 
 def _stage_a_uses_league_average(
@@ -1536,6 +1565,7 @@ def predict_prospective_points(
     appearance: str = "rostered_decay",
     share_signal: str = "auto",
     assists: str = "coupled",
+    player_components: str = "incumbent",
     suite: PointsComponentSuite | None = None,
     draws: int = DEFAULT_DRAWS,
     base_seed: int = BASE_SEED,
@@ -1544,8 +1574,13 @@ def predict_prospective_points(
     repo: Path | None = None,
     football_environment_primary: str | None = None,
     sdp_refresh_failure: str | None = None,
+    include_v3_score_evidence: bool = False,
 ) -> ProspectivePointsResult:
     """Compose prospective full-points xP for ``season`` GW ``gw_from``..``gw_to`` at ``as_of``."""
+    if player_components not in {"incumbent", "trained", "v3"}:
+        raise ValueError("unknown player component mode")
+    if player_components in {"trained", "v3"} and (attacking != "v3" or assists != "coupled"):
+        raise ValueError("trained/v3 player components require coupled goals and assists")
     if gw_to < gw_from:
         raise ValueError(f"gw_to ({gw_to}) < gw_from ({gw_from})")
     if attacking not in {"v1", "v3"}:
@@ -1576,6 +1611,11 @@ def predict_prospective_points(
         and (football_environment_primary or environment_config.football_environment_primary)
         == "sdp_v2"
     )
+
+    if include_v3_score_evidence and (player_components != "v3" or not use_sdp):
+        raise ValueError(
+            "V3 score evidence requires primary V3 with sdp_v2 and v3 player components"
+        )
 
     # 0. Freshness gate: refuse to emit if the current season's most-recent-completed gameweek is
     #    not captured. Season start is a legitimate cold start and passes.
@@ -1641,6 +1681,82 @@ def predict_prospective_points(
     ):
         raise ValueError("latest completed GW is captured but absent from consumed player history")
     frontier = _trailing_frontier_season(con, as_of)
+    adopted_adapter = None
+    adopted_provenance = None
+    event_parameters = None
+    v3_runtime: V3PreparedRuntime | None = None
+    if player_components == "v3":
+        v3_cfg, v3_sha = load_v3_engine_config(config_dir())
+        event_config, event_sha = load_event_config(config_dir())
+        event_parameters = (
+            (config_dir() / "goal_involvement_production.json").read_bytes().decode("utf-8")
+        )
+        if hashlib.sha256(event_parameters.encode()).hexdigest() != event_sha:
+            raise ValueError("event configuration changed while loading")
+        if not v3_cfg.enabled:
+            raise ValueError("v3 engine configuration is disabled")
+        v3_runtime = build_v3_runtime(
+            con,
+            repo=repo or repo_root(),
+            config=v3_cfg,
+            config_sha256=v3_sha,
+            as_of=as_of,
+            season=season,
+            player_history=player_history,
+            bootstrap_data=bootstrap.data,
+            team_map=team_map,
+        )
+        adopted_provenance = {
+            "model": v3_cfg.name,
+            "config_sha256": v3_sha,
+            "gk_bps_residual": v3_cfg.player_hyperparameters.gk_bps_residual,
+            "goal_involvement_config_sha256": event_sha,
+            "serving": event_config.serving,
+            "scientific_status": v3_cfg.scientific_status,
+        }
+    elif player_components == "trained":
+        adopted, adopted_sha = load_component_config(config_dir())
+        event_config, event_sha = load_event_config(config_dir())
+        event_parameters = (
+            (config_dir() / "goal_involvement_production.json").read_bytes().decode("utf-8")
+        )
+        if hashlib.sha256(event_parameters.encode()).hexdigest() != event_sha:
+            raise ValueError("event configuration changed while loading")
+        if as_of <= event_config.training_cutoff or not adopted.enabled:
+            raise ValueError("trained player configuration is disabled or not cutoff-known")
+        observations = [
+            Observation(
+                season=r["season"],
+                gw=r["gw"],
+                fixture=r["fixture"],
+                code=r["code"],
+                team_code=r["team_code"],
+                position=Position.from_archive_label(r["position"]),
+                kickoff=r["kickoff_time"],
+                minutes=r["minutes"],
+                goals=r["goals_scored"],
+                assists=r["assists"],
+                xg=r["expected_goals"],
+                xa=r["expected_assists"],
+                dc=r["defensive_contribution"],
+            )
+            for r in player_history.iter_rows(named=True)
+        ]
+        adopted_adapter = FrozenPlayerAdapter(
+            observations,
+            cutoff=as_of,
+            season=season,
+            gw=gw_from,
+            frontier_season=frontier or season,
+            config=adopted,
+        )
+        adopted_provenance = {
+            "model": adopted.name,
+            "config_sha256": adopted_sha,
+            "goal_involvement_config_sha256": event_sha,
+            "serving": event_config.serving,
+            "scientific_status": adopted.scientific_status,
+        }
     trailing_history = player_history.filter(
         pl.col("code").is_in(list(current_club))
         & (
@@ -1786,8 +1902,12 @@ def predict_prospective_points(
     league_conceded_dist = poisson_pmf(max(league_conceded, 1e-6))
 
     environment_provenance = None
+    incumbent_scored = team_scored
+    incumbent_codes = known_team_codes
+    data_health: dict[int, str | None] = {}
     if use_sdp:
         from fpl.models.sdp_environment import FrozenSdpModel, select_environments
+        from fpl.storage.sdp_diagnostics import fixture_data_health
         from fpl.storage.sdp_runtime import SdpHealthError, SdpState, load_sdp_state
 
         assert environment_config is not None
@@ -1809,6 +1929,10 @@ def predict_prospective_points(
                 error.reason if isinstance(error, SdpHealthError) else "SDP_SCHEMA_FALLBACK"
             )
             state.diagnostics.append(str(error))
+        if v3_runtime is not None:
+            data_health = fixture_data_health(
+                state=state, cutoff=as_of, season=season, schedule=schedule, team_map=team_map
+            )
         team_scored, environment_provenance = select_environments(
             state=state,
             model=model,
@@ -2263,11 +2387,142 @@ def predict_prospective_points(
         return out
 
     # 5. Joint per-fixture composition -> full-points distribution per player.
+    v3_player_preds: dict[tuple[int, int], PlayerPredictionV3] = {}
+    if v3_runtime is not None:
+        overrides: dict[tuple[int, int], float] = {}
+        for player in player_metadata:
+            meta = live_metadata[player.code]
+            end = ban_end(meta.status, meta.chance_of_playing, meta.news, int(season[:4]))
+            if end is not None:
+                for leg in fixtures_by_team.get(player.team_id, ()):
+                    if cleared(leg["kickoff_time"], end):
+                        overrides[leg["fixture"], player.code] = 1.0
+        v3_roster_dicts = [
+            {
+                "code": m.code,
+                "web_name": m.web_name,
+                "position": m.position,
+                "team_id": m.team_id,
+                "team_code": m.team_code,
+                "now_cost": m.now_cost,
+                "avail_mult": m.availability_multiplier,
+            }
+            for m in player_metadata
+        ]
+        v3_team_scored, v3_player_preds, v3_fix_diag = predict_horizon_v3(
+            v3_runtime,
+            season=season,
+            gw_from=gw_from,
+            schedule=schedule,
+            team_map=team_map,
+            roster_players=v3_roster_dicts,
+            fixture_availability=overrides or None,
+            use_sdp_football_v3=use_sdp,
+            include_v3_score_evidence=include_v3_score_evidence,
+            incumbent_team_scored=incumbent_scored,
+            sdp_data_health=data_health if use_sdp else None,
+            base_seed=base_seed,
+            draws=max(draws, 1400),
+            max_points=max_points,
+        )
+        if use_sdp:
+            team_scored = v3_team_scored
+            known_team_codes = v3_runtime.football_engine.known_team_codes
+            if environment_provenance is not None:
+                environment_provenance["football_engine_v3"] = {
+                    "config_sha256": v3_runtime.config_sha256,
+                    "fixtures": {str(k): v for k, v in sorted(v3_fix_diag.items())},
+                }
+
     records: list[ProspectivePointsRecord] = []
     for fixture in sorted(by_fixture):
         targets = by_fixture[fixture]
+        if v3_runtime is not None:
+            for t in targets:
+                v3_pred = v3_player_preds[(fixture, t.code)]
+                expected = _expected_points(v3_pred.distribution)
+                metadata = live_metadata[t.code]
+                status = metadata.status
+                chance = metadata.chance_of_playing
+                mult = overrides.get((fixture, t.code), availability_multiplier(status, chance))
+                opp_code_v3 = team_map.get(t.opponent_team_id)
+                v3_league_avg = _stage_a_uses_league_average(
+                    team_code=t.team_code,
+                    opponent_code=opp_code_v3,
+                    known_team_codes=incumbent_codes
+                    if data_health.get(fixture)
+                    else known_team_codes,
+                    opponent_conceded_unresolved=team_scored.get((fixture, opp_code_v3)) is None
+                    if opp_code_v3 is not None
+                    else True,
+                )
+                records.append(
+                    ProspectivePointsRecord(
+                        season=season,
+                        gw=t.gw,
+                        fixture=fixture,
+                        kickoff_time=t.kickoff_time,
+                        code=t.code,
+                        position=t.position.value,
+                        team_id=t.team_id,
+                        team_code=t.team_code,
+                        opponent_team_id=t.opponent_team_id,
+                        was_home=t.was_home,
+                        expected_points=expected,
+                        expected_bonus=v3_pred.expected_bonus,
+                        availability_status=status,
+                        availability_multiplier=mult,
+                        availability_adjusted_points=mult * expected,
+                        stage_a_league_average_team=v3_league_avg,
+                        cold_start_player=t.cold_start,
+                        transferred_no_rescale=False,
+                        distribution=v3_pred.distribution,
+                        goal_involvement=GoalInvolvementFixture(
+                            probability_zero=v3_pred.ga_prob_zero,
+                            probability_one=v3_pred.ga_prob_one,
+                            probability_appears=v3_pred.prob_appears_if_fit,
+                        ),
+                    )
+                )
+            continue
         goals_by_code = _fixture_goals(targets, fixture)
         assists_by_code = _fixture_assists(targets, fixture)
+        dc_by_code: dict[int, tuple[float, ...] | None] = {}
+        if adopted_adapter is not None:
+            roster_groups: dict[int, list[Target]] = defaultdict(list)
+            for t in targets:
+                if t.team_code is None:
+                    raise ValueError(
+                        "trained player components require exact permanent club identity"
+                    )
+                roster_groups[t.team_code].append(
+                    Target(
+                        t.code,
+                        t.team_code,
+                        t.position,
+                        t.minutes,
+                        goals_by_code[t.code],
+                        assists_by_code[t.code],
+                        t.dc_hit_probability,
+                    )
+                )
+            for club_code, club_roster in roster_groups.items():
+                own_scored = team_scored.get((fixture, club_code))
+                if own_scored is None:
+                    raise ValueError(
+                        "trained player allocation is missing its exact team goal budget"
+                    )
+                budget = sum(i * p for i, p in enumerate(own_scored))
+                predicted = adopted_adapter.predict_roster(
+                    club_roster,
+                    goal_budget=budget,
+                    assist_budget=budget * assist_rate,
+                    thresholds=rules.defensive_contribution.thresholds,
+                )
+                for code, prediction in predicted.items():
+                    goals_by_code[code] = prediction.goals
+                    assists_by_code[code] = prediction.assists
+                    dc_by_code[code] = prediction.dc_by_minutes
         players = [
             FixturePlayer(
                 code=t.code,
@@ -2279,6 +2534,7 @@ def predict_prospective_points(
                     team_goals_conceded=t.team_goals_conceded,
                     saves=t.saves,
                     dc_hit_probability=t.dc_hit_probability,
+                    dc_by_minutes=dc_by_code.get(t.code),
                 ),
                 residual_mean=t.residual_mean,
                 residual_sigma=t.residual_sigma,
@@ -2324,6 +2580,19 @@ def predict_prospective_points(
                     cold_start_player=t.cold_start,
                     transferred_no_rescale=t.transferred,
                     distribution=result.distribution,
+                    goal_involvement=(
+                        GoalInvolvementFixture(
+                            probability_zero=fixture_low_counts(
+                                t.minutes, goals_by_code[t.code], assists_by_code[t.code]
+                            )[0],
+                            probability_one=fixture_low_counts(
+                                t.minutes, goals_by_code[t.code], assists_by_code[t.code]
+                            )[1],
+                            probability_appears=t.p_play,
+                        )
+                        if adopted_adapter is not None
+                        else None
+                    ),
                 )
             )
 
@@ -2345,7 +2614,7 @@ def predict_prospective_points(
         stage_a_league_average = _stage_a_uses_league_average(
             team_code=team_code,
             opponent_code=opponent_code,
-            known_team_codes=known_team_codes,
+            known_team_codes=incumbent_codes if data_health.get(fixture) else known_team_codes,
             opponent_conceded_unresolved=opponent_scored is None,
         )
         scored = own_scored if own_scored is not None else league_conceded_dist
@@ -2491,7 +2760,34 @@ def predict_prospective_points(
         ),
         football_environment_provenance=environment_provenance,
         player_history_provenance=player_history_evidence,
+        player_components_provenance=adopted_provenance,
+        goal_involvement_parameters=event_parameters,
     )
+    if adopted_provenance is not None:
+        if v3_runtime is not None:
+            prospective_result = replace(
+                prospective_result,
+                component_names={
+                    **prospective_result.component_names,
+                    "team_clean_sheet": V3_TEAM_ENGINE if use_sdp else INCUMBENT_TEAM_ENGINE,
+                    "minutes": "context_aware_two_stage_minutes_v3",
+                    "goals": "hierarchical_per90_npxg_explicit_penalty_v3",
+                    "assists": "hierarchical_per90_xa_setpiece_v3",
+                    "saves": "opponent_pressure_gk_saves_v3",
+                    "defensive_contribution": "opponent_pressure_nb_subcomponents_dc_v3",
+                    "bonus": "joint_22_player_2026_27_bps_simulator_v3",
+                },
+            )
+        else:
+            prospective_result = replace(
+                prospective_result,
+                component_names={
+                    **prospective_result.component_names,
+                    "goals": "sparse_prior_last_ten_conversion_v2_goals",
+                    "assists": "sparse_prior_last_ten_conversion_v2_assists",
+                    "defensive_contribution": "duration_conditioned_destination_club_dc_v1",
+                },
+            )
     if (
         environment_provenance is not None
         and environment_config is not None
@@ -2507,6 +2803,7 @@ def predict_prospective_points(
             appearance=appearance,
             share_signal=share_signal,
             assists=assists,
+            player_components=player_components,
             suite=resolved_suite,
             draws=draws,
             base_seed=base_seed,
@@ -2640,6 +2937,7 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
             expected_bonus=record.expected_bonus,
             distribution=record.distribution,
             stage_a_league_average_team=record.stage_a_league_average_team,
+            availability_multiplier=record.availability_multiplier,
         )
         for record in result.records
     )
@@ -2650,6 +2948,36 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
         players=players,
         fixtures=fixture_inputs,
     )
+    if result.goal_involvement_parameters is not None:
+        event_config = GoalInvolvementConfig.model_validate_json(result.goal_involvement_parameters)
+        event_legs: dict[tuple[int, int], list[GoalInvolvementFixture]] = defaultdict(list)
+        for record in result.records:
+            if record.goal_involvement is None:
+                raise ValueError("missing fixture G+A inputs")
+            event_legs[record.gw, record.code].append(record.goal_involvement)
+        updated_rows = []
+        for row in rows:
+            legs = event_legs.get((row.gw, row.code), [])
+            baseline = gameweek_probability(
+                [(leg.probability_zero, leg.probability_one) for leg in legs]
+            )
+            served, shadow = event_config.probabilities(
+                row.position,
+                baseline,
+                structural_zero=all(leg.probability_appears == 0 for leg in legs),
+            )
+            updated_rows.append(
+                row.model_copy(
+                    update={
+                        "goal_involvement": GoalInvolvementForecast(
+                            probability_ge_2=served,
+                            component_probability_ge_2=baseline,
+                            shadow_probability_ge_2=shadow,
+                        )
+                    }
+                )
+            )
+        rows = tuple(updated_rows)
     # The fixture-grain transport (schema version 2). These are the SAME composed distributions the
     # gameweek rows are convolved from, not a second forecast, and the artifact validator proves
     # that by re-convolving them on every read.
@@ -2672,6 +3000,7 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
                     expected_bonus=record.expected_bonus,
                     distribution=record.distribution,
                     stage_a_league_average_team=record.stage_a_league_average_team,
+                    goal_involvement=record.goal_involvement,
                 )
                 for record in result.records
             ),
@@ -2726,6 +3055,28 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
         "share_signal_kind": result.share_signal_kind,
         **{f"component.{name}": value for name, value in result.component_names.items()},
     }
+    if result.player_components_provenance is not None:
+        provenance = result.player_components_provenance
+        contracts["player_components"] = ContractIdentity(
+            name=provenance["model"], version="1", sha256=provenance["config_sha256"]
+        )
+        contracts["goal_involvement"] = ContractIdentity(
+            name="gameweek_goal_involvement_event_v1",
+            version="1",
+            sha256=provenance["goal_involvement_config_sha256"],
+        )
+        component_modes["player_components.model"] = provenance["model"]
+        if provenance["model"] == "comet_v3_full_engine":
+            component_modes["player_components.gk_bps_residual"] = provenance["gk_bps_residual"]
+            component_modes["availability.rule"] = DATED_SUSPENSION_RULE
+            component_modes["football_environment.team_engine"] = result.component_names[
+                "team_clean_sheet"
+            ]
+        component_modes["player_components.adoption"] = provenance["scientific_status"]
+        component_modes["goal_involvement.serving"] = provenance["serving"]
+        if result.goal_involvement_parameters is None:
+            raise ValueError("missing bound event-model parameters")
+        component_modes["goal_involvement.parameters"] = result.goal_involvement_parameters
     if result.player_history_provenance is not None:
         component_modes["player_history.contract"] = HISTORY_CONTRACT
         component_modes["player_history.provenance"] = canonical_provenance(
@@ -2739,10 +3090,11 @@ def build_prospective_artifact(result: ProspectivePointsResult) -> ProspectivePo
         component_modes["football_environment.provenance"] = canonical(
             result.football_environment_provenance
         )
+        # Legacy arm selector shared by V2 and V3. See team_engine for the serving policy.
         component_modes["football_environment.primary"] = "sdp_v2"
         component_modes["forecast_role"] = "primary"
     manifest = ForecastArtifactManifest(
-        schema_version=2,
+        schema_version=3 if result.goal_involvement_parameters is not None else 2,
         as_of=result.as_of,
         season=result.season,
         gw_from=result.gw_from,
@@ -2846,9 +3198,23 @@ def main(argv: list[str] | None = None) -> int:
         default="coupled",
         help="assists: coupled team xA-share of assisted goals (default) or independent V1",
     )
+    parser.add_argument(
+        "--player-components",
+        choices=("v3", "trained", "incumbent"),
+        default=None,
+        help=(
+            "defaults to the enabled V3 / frozen production configuration; "
+            "incumbent explicitly rolls back"
+        ),
+    )
     parser.add_argument("--draws", type=int, default=DEFAULT_DRAWS)
     parser.add_argument("--top", type=int, default=20)
     parser.add_argument("--football-environment", choices=("sdp_v2", "disabled"), default=None)
+    parser.add_argument(
+        "--include-v3-score-evidence",
+        action="store_true",
+        help="preserve exact joint scores in primary V3 fixture diagnostics",
+    )
     parser.add_argument("--sdp-refresh-failure", default=None)
     parser.add_argument("--refresh-report", type=Path, default=None)
     parser.add_argument(
@@ -2858,6 +3224,18 @@ def main(argv: list[str] | None = None) -> int:
         help="atomically write the versioned JSONL artifact to this path",
     )
     args = parser.parse_args(argv)
+    if args.include_v3_score_evidence and (
+        args.player_components not in (None, "v3")
+        or args.football_environment == "disabled"
+        or args.attacking != "v3"
+        or args.assists != "coupled"
+    ):
+        parser.error(
+            "--include-v3-score-evidence requires primary V3 with sdp_v2 and coupled assists"
+        )
+
+    if args.include_v3_score_evidence and args.output is None:
+        parser.error("--include-v3-score-evidence requires --output to save fixture diagnostics")
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s: %(message)s")
     as_of = datetime.fromisoformat(args.as_of) if args.as_of else GW1_2026_27_DEADLINE
@@ -2880,15 +3258,27 @@ def main(argv: list[str] | None = None) -> int:
             appearance=args.appearance,
             share_signal=args.share_signal,
             assists=args.assists,
+            player_components=args.player_components
+            or (
+                "v3"
+                if (config_dir() / V3_PRODUCTION_CONFIG).is_file()
+                and load_v3_engine_config(config_dir())[0].enabled
+                else ("trained" if load_component_config(config_dir())[0].enabled else "incumbent")
+            ),
             draws=args.draws,
             db_path=db_path,
             repo=repo,
             football_environment_primary=args.football_environment,
             sdp_refresh_failure=args.sdp_refresh_failure,
+            include_v3_score_evidence=args.include_v3_score_evidence,
         )
     except FreshnessError as exc:
         logger.error(str(exc))
         return 1
+    except ValueError as exc:
+        if not args.include_v3_score_evidence:
+            raise
+        parser.error(str(exc))
     finally:
         con.close()
 

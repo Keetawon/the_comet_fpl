@@ -62,4 +62,4 @@ dashboard/worker/.wrangler/
 # Local linked checkouts and disposable test databases, never release evidence.
 /.worktrees/
 /.tmp/
-/.pytest_tmp_*/
+.pytest_tmp_*/

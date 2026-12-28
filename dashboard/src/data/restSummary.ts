@@ -63,6 +63,7 @@ export function parseRestSummary(value: unknown): RestSummary {
       !natural(value.window_hours) || value.window_hours === 0 || !Array.isArray(value.players) ||
       !["Monday_through_Thursday_UTC", "Tuesday_through_Thursday_UTC"].includes(String(value.midweek_definition)) ||
       value.duration_definition !== "nominal_period_clock_intervals_v1_not_fpl_minutes") throw new Error("Invalid published rest summary.");
+const asOfMs = Date.parse(value.as_of);
   const codes = new Set<number>();
   for (const row of value.players) {
     if (!object(row) || !natural(row.code) || row.code === 0 || codes.has(row.code) || !natural(row.team_code) || row.team_code === 0 ||
@@ -83,10 +84,13 @@ export function parseRestSummary(value: unknown): RestSummary {
           (row.midweek_load === "none_no_fixture") !== (row.verdict === "full_rest" && row.midweek_fixtures === 0) ||
           (["light", "heavy"].includes(String(row.midweek_load)) && (row.verdict !== "midweek_played" || typeof row.midweek_nominal_minutes !== "number")) ||
           (row.midweek_load === "light" && Number(row.midweek_nominal_minutes) > 45) ||
-          (row.midweek_load === "heavy" && Number(row.midweek_nominal_minutes) <= 45)) throw new Error("Invalid midweek load evidence.");
+          (row.midweek_load === "heavy" && Number(row.midweek_nominal_minutes) <= 45) ||
+          (row.verdict === "midweek_played" &&
+            typeof row.midweek_nominal_minutes === "number" &&
+            row.midweek_load === "unknown")) throw new Error("Invalid midweek load evidence.");
     }
     const last = row.last_appearance;
-    if (last !== null && (!object(last) || !date(last.kickoff) || Date.parse(last.kickoff) >= Date.parse(value.as_of) ||
+    if (last !== null && (!object(last) || !date(last.kickoff) || Date.parse(last.kickoff) >= asOfMs ||
         !natural(last.provider_match_id) || last.provider_match_id === 0 || typeof last.competition_name !== "string" ||
         ![8, 1, 2, 5, 6, 1125].includes(last.competition_id as number) || !nullableText(last.opponent_name) ||
         (last.observed_team_code != null && (!natural(last.observed_team_code) || last.observed_team_code === 0)) ||
@@ -97,16 +101,34 @@ export function parseRestSummary(value: unknown): RestSummary {
         !nullableText(next.opponent_name) || (next.was_home !== null && typeof next.was_home !== "boolean") ||
         (next.fixture_id != null && (!natural(next.fixture_id) || next.fixture_id === 0)))) throw new Error("Invalid next rest fixture.");
     if ((last === null || next === null || next.kickoff === null) && (row.rest_days !== null || row.rest_hours !== null)) throw new Error("Rest gap has missing endpoints.");
+    if (last !== null && next !== null && next.kickoff !== null && Date.parse(next.kickoff as string) < Date.parse(last.kickoff as string)) {
+      throw new Error("Invalid rest fixture ordering.");
+    }
     if (row.evidence_versions !== undefined && (!Array.isArray(row.evidence_versions) || row.evidence_versions.some((source: unknown) =>
       !object(source) || !natural(source.provider_match_id) || !nullableText(source.version_id) ||
-      (source.known_at !== null && (!date(source.known_at) || Date.parse(source.known_at) > Date.parse(value.as_of as string))) || typeof source.roster_proven !== "boolean"))) throw new Error("Invalid rest source cutoff.");
+      (source.known_at !== null && (!date(source.known_at) || Date.parse(source.known_at) > asOfMs)) || typeof source.roster_proven !== "boolean"))) throw new Error("Invalid rest source cutoff.");
   }
   return value as unknown as RestSummary;
 }
 
+const restSummaryCacheByFetch = new WeakMap<typeof fetch, Map<string, Promise<RestSummary>>>();
+
 export async function loadRestSummary(): Promise<RestSummary> {
+  const fetcher = globalThis.fetch;
   const url = await resolveDataUrl("sdp/rest_summary.json");
-  const response = await fetch(url, { signal: AbortSignal.timeout(15_000) });
-  if (!response.ok) throw new Error(`Rest summary unavailable (HTTP ${response.status}).`);
-  return parseRestSummary(await response.json());
+  let byUrl = restSummaryCacheByFetch.get(fetcher);
+  if (!byUrl) {
+    byUrl = new Map();
+    restSummaryCacheByFetch.set(fetcher, byUrl);
+  }
+  const hit = byUrl.get(url);
+  if (hit) return hit;
+  const pending = (async () => {
+    const response = await fetcher(url, { signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error(`Rest summary unavailable (HTTP ${response.status}).`);
+    return parseRestSummary(await response.json());
+  })();
+  byUrl.set(url, pending);
+  pending.catch(() => byUrl.delete(url));
+  return pending;
 }

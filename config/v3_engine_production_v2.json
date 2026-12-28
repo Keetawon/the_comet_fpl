@@ -1,0 +1,43 @@
+{
+  "adopted_at": "2026-12-05T18:50:00+00:00",
+  "enabled": true,
+  "football_hyperparameters": {
+    "box_sot_blend_weight": 0.12,
+    "dc_rho": -0.09,
+    "half_life_days": 75.0,
+    "missing_att_coef": 0.3,
+    "missing_def_coef": 0.22,
+    "nb_dispersion_r": 14.0,
+    "pen_box_exponent": 0.65,
+    "prior_matches": 5.5,
+    "promoted_prior_matches": 4.5,
+    "red_card_match_weight": 0.45,
+    "short_rest_penalty": 0.06,
+    "summer_retention": 0.55,
+    "xg_blend_weight": 0.72
+  },
+  "historical_competitive_kickoffs_file": "config/historical_competitive_kickoffs_2021_2026.json",
+  "historical_competitive_kickoffs_sha256": "39ee7c752195a26cfad7d7c13d9037b864da55b94d0df5cec6f1d640431a9afb",
+  "name": "comet_v3_full_engine",
+  "owner_adoption": "owner_directed_v3_full_replacement_2026_12_06",
+  "player_hyperparameters": {
+    "bps_sigma": 3.55,
+    "dc_cbi_pressure_exp": 0.3,
+    "dc_nb_r": 8.5,
+    "dc_tkl_pressure_exp": 0.12,
+    "gk_bps_residual": "saves_only_v2",
+    "gk_saves_pressure_exp": 0.35,
+    "long_half_life_days": 180.0,
+    "min_half_life_matches": 4.2,
+    "open_play_assist_prob": 0.88,
+    "pen_assist_prob": 0.66,
+    "primary_pen_share": 0.87,
+    "prior_90s_long": 4.8,
+    "prior_90s_short": 7.5,
+    "prior_start_weight": 2.2,
+    "short_half_life_days": 55.0,
+    "summer_skill_retention": 0.76
+  },
+  "scientific_status": "owner_adopted_v3_prospective_primary",
+  "version": 2
+}

@@ -9,8 +9,10 @@ transaction; both ledger vintages and the pair commit or roll back together, so 
 leaves zero partial new predictions. The record entry instant is always the actual
 ``datetime.now(UTC)``; there is no caller-supplied recording stamp.
 
-Exit codes: ``0`` recorded (or identical repeat: same id, original stamp kept); ``1``
-refused (reason on stderr, nothing written).
+V3 is not applicable to the V2 registry. The deadline parent separately opts into V3
+forecast registration so the dashboard can select the new vintage without an evidence pair.
+
+Exit code 0 means recorded, identical repeat, or not applicable. A refusal returns 1.
 """
 
 from __future__ import annotations
@@ -24,7 +26,12 @@ import duckdb
 
 from fpl.artifacts.prospective_points import read_artifact_bytes
 from fpl.jobs.daily_pl_sdp import writer_lock
-from fpl.storage.sdp_evidence import SdpEvidenceError, record_pair
+from fpl.storage.sdp_evidence import (
+    SdpEvidenceError,
+    is_v3_forecast,
+    record_pair,
+    register_v3_primary,
+)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -53,6 +60,11 @@ def main(argv: list[str] | None = None) -> int:
         type=Path,
         help="explicit EXISTING operational database path; never created or defaulted",
     )
+    parser.add_argument(
+        "--register-v3",
+        action="store_true",
+        help="also register new V3 forecasts for dashboard selection, outside SDP V2 evidence",
+    )
     args = parser.parse_args(argv)
 
     if not args.db.is_file():
@@ -73,9 +85,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"refused: unreadable artifact: {error}", file=sys.stderr)
         return 1
 
+    v3 = is_v3_forecast(primary)
+    if v3:
+        if (
+            primary.manifest.component_modes.get("forecast_role") != "primary"
+            or not is_v3_forecast(shadow)
+            or shadow.manifest.component_modes.get("forecast_role") != "shadow_incumbent"
+        ):
+            print("refused: inconsistent V3 primary/shadow roles", file=sys.stderr)
+            return 1
+        print("not applicable: V3 team engine")
+        if not args.register_v3:
+            return 0
+    record = register_v3_primary if v3 else record_pair
     try:
         with writer_lock(args.db) as con:
-            prediction_id = record_pair(
+            prediction_id = record(
                 con,
                 primary=primary,
                 primary_sha256=hashlib.sha256(artifacts[0]).hexdigest(),
@@ -85,7 +110,7 @@ def main(argv: list[str] | None = None) -> int:
     except (SdpEvidenceError, OSError, RuntimeError, duckdb.Error) as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1
-    print(f"recorded pair {prediction_id}")
+    print(f"registered V3 primary {prediction_id}" if v3 else f"recorded pair {prediction_id}")
     return 0
 
 

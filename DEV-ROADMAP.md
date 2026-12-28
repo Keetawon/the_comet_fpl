@@ -1,4 +1,105 @@
+<!-- Owner-authorized active work, 2026-10-16: adopt complete trained New xP;
+train and validate P(G+A>=2); add next-GW and mean-five-GW Players columns.
+Contract: docs/player-production-ga-design-2026-10-16.md. -->
+
 # Development roadmap: GW1 decision record, then decision analytics
+
+**23 December 2026 · V3 goalkeeper bonus.** Production config v2 keeps keeper CBI,
+tackles and recoveries in `comet_v3_full_engine`'s fitted BPS residual on both arms.
+Historical replays keep their original config by hash. The owner is holding adoption
+until the GW17 forecast is out. No accuracy improvement is claimed. The remaining
+keeper bonus gap and the small fitting versus simulation weight differences for
+saves, tackles and recoveries remain follow-ups.
+
+**22 December 2026 · V3 production repairs.** The live `comet_v3_full_engine`
+now resolves dated bans per fixture, uses incumbent team distributions when SDP
+data fail checks and registers V3 forecasts separately from SDP V2 evidence.
+The dashboard uses finalized current-season fixtures for recent player minutes.
+No accuracy improvement is claimed. See the [dated note](docs/v3-production-fixes-2026-12-22.md).
+
+**17 December 2026 · Comet V3.1 assist allocation.** The
+[paired comparison](docs/comet-v3-1-assists-readout.md) preserves every
+team assist and tests two allocations using position and past playing time.
+Both keep the original positional top tens. All five outcome weeks are
+pending. Keep the incumbent and monitor the xA adjustment first.
+
+**17 December 2026 · Comet V3.1 own goals and forward assists.** The
+[paired study](docs/comet-v3-1-own-goals-readout.md) preserves every team
+score and assist. Five-week aggregate xP falls by 0.70% with unchanged
+membership of all positional top tens. The follow-up scorer awaits checked
+GW16–20 results. Investigate positional assist allocation separately.
+
+**17 December 2026 · Comet V3.1 attacking contributions.** The [offline audit](docs/comet-v3-1-attack-readout.md)
+finds 18 opponent own goals in 419 team goals. Test scorer credit separately
+from FPL assist eligibility. Keep the forward assist share under observation
+without changing coefficients. The original control reproduced in full.
+The prospective results remain pending.
+
+**17 December 2026 · Comet V3.1 doubtful absences.** The [offline study](docs/comet-v3-1-doubtful-readout.md)
+isolates recent weighting, absence counts and regular-starter eligibility. Keep
+the weight-only variant as the next comparison candidate. The current sample
+cannot calibrate a player-specific return schedule. All 44 later outcomes remain
+pending. No production switch or adjustment to historical judgments.
+
+**17 December 2026 · Comet V3.1 return roles.** The [local trial](docs/comet-v3-1-return-role-readout.md)
+reproduced both controls, then separated same-day returns from changes in starting
+roles. Observe later flags and final minutes independently. Review the treatment of
+doubtful non-appearances before considering adoption. Live settings stay unchanged.
+
+**17 December 2026 · Comet V3.1 injury follow-up.** The [local reference
+report](docs/comet-v3-1-recovery-readout.md) measures 188 final player-fixtures
+under a [fixed protocol](docs/comet-v3-1-recovery-protocol.md). The GW17–20
+examples keep historical frequencies and conditional simulation separate.
+Same-day appearances warrant prospective study. Fitness, sustained recovery and
+an improvement in forecast accuracy remain unverified.
+
+**17 December 2026 · Comet V3.1 forward competition and availability.** The
+[shared forward decision](docs/comet-v3-1-forward-pool-readout.md) is an offline
+experiment. The [minutes review](docs/comet-v3-1-minutes-review.md) can score it
+against the previous XI and paired V3 after finality. The
+[injury coverage audit](docs/comet-v3-1-injury-coverage.md) tracks date revisions by
+capture. Recovery probabilities and live adoption remain open. Zonal weakness ratings
+are excluded from prediction and selection.
+
+**17 December 2026 · Comet V3.1 lone forwards.** The [replay](docs/comet-v3-1-single-forward-readout.md)
+isolates the starting decision and the opportunity to replace a midfielder. Only two
+clubs qualified at this cutoff. Adoption and prospective accuracy remain open.
+
+**16 December 2026 · Comet V3.1 lineups.** The [lineup experiment](docs/comet-v3-1-lineup-experiment.md)
+uses recent observed starting roles and linked replacements. Its replay checks continuous
+coverage, shared goal times and unchanged opponent minutes under a hypothetical return.
+The role assumptions and the effect on accuracy still need prospective testing.
+See the [GW16–20 results and limits](docs/comet-v3-1-lineup-readout.md).
+
+**16 December 2026 · Comet V3.1 fixture availability.** The [offline experiment](docs/comet-v3-1-availability-experiment.md)
+replays all stored legs, measures starts and minutes and isolates conditional suspension
+scenarios. Eligibility authentication, uncertain injury returns, prospective validation and
+adoption remain separate. The production model and historical verdicts are unchanged.
+
+**16 December 2026 · Comet V3.1 matchup research.** The [offline experiment](docs/comet-v3-1-matchup-experiment.md)
+replays the first forecast week, measures venue and opponent profile effects and tests
+player exposure separately. Paired scoring requires complete final outcomes. GW1–15
+remains exploratory. The scheduled model, dashboard and optimizer are unchanged.
+
+**16 December 2026 · Comet V3.1 local deadline monitoring.** The [deadline guide](docs/comet-v3-1-monitoring.md)
+covers a separate report on both accuracy pages. It selects one on-time primary
+per opening week, separates open previews from locked decisions and counts complete
+results before showing an error. The default dashboard, historical evaluations and
+scheduled forecast are unchanged. Fixture-specific availability remains a separate
+[experiment proposal](docs/superpowers/specs/2026-12-15-comet-forecast-and-matchups-design.md).
+
+**15 December 2026 · Comet V3.1 local matchup preview.** The [matchup guide](docs/comet-v3-1-matchups.md)
+covers the optional copy builder and the existing GW Matchups tab. It separates attack
+and defence by venue, uses historical pre-deadline strength and shows measured games.
+The comparison is descriptive. Flank ratings are withheld because the available source
+counts did not reconcile. No prediction, scheduled package or historical verdict changes.
+
+**15 December 2026 · Comet V3.1 local player preview.** The [player decisions guide](docs/comet-v3-1-player-decisions.md)
+covers the opt-in builder and the active Players page. It makes original adjusted and
+if-available estimates comparable with measured recent minutes. The former Player Analytics
+route remains retired. The [staged requirements](docs/superpowers/specs/2026-12-15-comet-forecast-and-matchups-design.md)
+separate opponent context, prospective monitoring and any future availability experiment.
+The scheduled forecast, dashboard package, optimizer and frozen evaluations are unchanged.
 
 **Prospective live data-plumbing repairs + rostered-decay default switch (2026-11-21):** the
 two confirmed P0 data defects (absent prior seasons read as "benched all season"; the
@@ -24,6 +125,15 @@ up to five players per team by current-season points per appearance into one
 English/Thai shareable message. DGW legs remain distinct and
 unknown evidence stays unavailable. See `docs/summary-gameweek-briefing-2026-10-17.md`.
 
+**Owner-directed forecast automation active (2026-10-05):** connect the existing desktop
+capture cycle to the unchanged prospective primary/incumbent-shadow generator and
+evidence recorder after match/schedule changes, next-GW rollover or 24-hour age.
+The existing scheduled task is enabled with this check, and its first new GW6–10
+forecast for all 20 teams and 667 players is published. Independent HTTPS checks
+verified all 17 public data files. Runtime evidence and test baseline limitations
+are retained in `docs/forecast-automation-2026-10-05.md`.
+
+
 **Owner-authorized provisional-only republish (2026-10-16):** a cloud path that puts
 completed-match statistics on the public site without the owner's desktop. It restates ONLY
 the two provisional preview documents of the generation already being served, plus the
@@ -39,6 +149,13 @@ plan, finalized outcome or monitoring score is an input or an output here, and a
 naming any other file is refused before anything is written. It is not on a clock: it runs
 after a successful capture and no-ops when the published preview already matches.
 See `docs/provisional-only-republish.md`.
+
+**Operational repair completed (2026-09-24):** recovered a proven-dead post-capture
+dashboard export interruption through exact data-preservation checks and lossless
+checkpoint archiving. The existing capture-to-R2 task, retention and next-cycle
+readiness passed; no forecast or model changed.
+See `docs/pipeline-interruption-recovery-2026-09-24.md`; dated delivery records below
+remain unchanged.
 
 Status: active execution plan  
 Last updated: 2026-09-01<br>
@@ -1288,6 +1405,26 @@ Only after the ordered dashboard program above, unless an operational blocker re
   hash, or local dashboard freshness claim is recorded here until the controlled local refresh
   produces that evidence.
 
+- **Pre-deadline rest summary (implemented development-only 2026-09-18).** A descriptive screen
+  answering one question per player: did he play midweek football, and how long is the gap to his
+  club's next Premier League fixture? It reads only sources that already run daily -- the six-
+  competition lineup/event capture in `sdp_competitive_match_version` (`daily_pl_sdp --workload`)
+  and the FPL registry/schedule -- through a pure domain module and a thin read-only job that
+  writes no table. A witnessed appearance proves congestion; a "full rest" verdict requires a
+  complete, error-free interpretation of that club's side in every midweek fixture it played in
+  the window, so an unproven side is unusable in both directions and yields `unknown` with the
+  exact `provider_match_id` that caused it. Durations are the provider's nominal period-clock
+  minutes, not FPL minutes. National-team call-ups are captured nowhere in this repository, so an
+  overlapping published international window qualifies a rest claim and never establishes that a
+  player travelled; the Python config and the browser calendar's copy of those windows are pinned
+  to each other against drift. This changes no forecast, PMF, price, optimizer input, monitoring
+  score or model default, and the archive `rest_days` constant in `AGENTS.md` is unchanged:
+  making rest a model feature still needs a separately named, pre-registered candidate. See
+  `docs/pre-deadline-rest-summary.md`. The 2026-09-19 delivery adds the Summary top-15
+  next-GW raw-xP view, the public rest sidecar through the existing refresh/R2 path, and
+  exact cutoff-known FPL-minutes comparisons. Missing whole-window catalogue coverage
+  remains `unknown`, never inferred full rest. See
+  `docs/pre-deadline-rest-delivery-2026-09-19.md` for semantics, checks and publication boundary.
 - measure and contract per-GW availability semantics;
 - design future price-change and future selling-value handling;
 - monitor recorded real-deadline forecasts against finalized outcomes;

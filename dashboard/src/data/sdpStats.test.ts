@@ -63,6 +63,7 @@ describe("Observed SDP sidecar contract", () => {
       sdp: { ...direct.sdp, shots_on_target_allowed: null },
       display_corrections: { shots_on_target_allowed: { ...shared, relation: "opponent_mirror" } },
     });
+    data.coverage.team_matches = data.team_matches.length;
     if (version === 5) {
       data.json_schema_version = 5;
       data.metrics.forEach(m => { m.omitted_zero_display = false; });
@@ -226,6 +227,7 @@ it("accepts automatic inside-box evidence at the policy cutoff and rejects a bac
     opponent_name: direct.team_name, opponent_short_name: direct.team_short_name,
     was_home: !direct.was_home, sdp: { ...direct.sdp, shots_inside_box: 3 }, display_corrections: {},
   });
+  data.coverage.team_matches = data.team_matches.length;
   expect(parseSdpStats(data)).toBe(data);
   expect(direct.sdp.shots_inside_box).toBeNull();
   data.as_of = "2026-11-28T05:59:59+00:00";

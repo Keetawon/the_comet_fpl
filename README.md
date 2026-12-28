@@ -1,5 +1,73 @@
 # THE COMET FPL
 
+[Comet V3.1 assist allocation](docs/comet-v3-1-assists-readout.md) compares
+two position-aware alternatives for 683 players. A separate check reconciles
+forward assists and starting roles against the match event and lineup feeds.
+
+[Comet V3.1 own goals and forward assists](docs/comet-v3-1-own-goals-readout.md)
+compares two scoring adjustments across 683 players. A separate four-season
+study examines the share of FPL assists credited to forwards.
+
+[Comet V3.1 goals and assists](docs/comet-v3-1-attack-readout.md) reconciles
+official GW1–15 goals and assists and shows team and player probabilities for
+GW16–20 using the original availability assumptions.
+
+[Comet V3.1 doubtful absences](docs/comet-v3-1-doubtful-readout.md) compares
+how three lineup rules handle missed matches. It follows 99 observed returns
+through GW14 and keeps those observations separate from prospective scenarios.
+
+[Comet V3.1 return dates and starting roles](docs/comet-v3-1-return-role-readout.md)
+tests same-day availability and a return to the prior starting role separately.
+All GW17–20 results are conditional. Actual appearances are pending.
+
+[Comet V3.1 recovery evidence](docs/comet-v3-1-recovery-readout.md) follows 188
+player-fixtures around dated injury notices. It separates FPL status from actual
+starts, substitute appearances and 60+ minutes, with 11 later player examples.
+
+[Comet V3.1 forward competition](docs/comet-v3-1-forward-pool-readout.md)
+compares Brentford and Hull projections when two or more forwards compete for one
+starting place. The [injury notice audit](docs/comet-v3-1-injury-coverage.md)
+checks whether the archived return dates can be followed across deadlines.
+
+[Comet V3.1 injury returns](docs/comet-v3-1-injury-readout.md) compares two possible
+return windows for GW16–20. The [minutes review](docs/comet-v3-1-minutes-review.md)
+checks starts, appearances and minutes once official results are final. Both tools run locally.
+
+[Comet V3.1 lone forwards](docs/comet-v3-1-single-forward-readout.md)
+compares starting decisions and substitute chances for clubs with one eligible forward.
+Both changes are offline experiments.
+
+[Comet V3.1 starting XIs and linked substitutions](docs/comet-v3-1-lineup-experiment.md)
+tests how a returning player changes teammates' minutes. The offline replay checks that
+eleven players cover every minute and compares the same team forecasts and availability
+assumptions. The scheduled model stays unchanged.
+See the [GW16–20 results and limits](docs/comet-v3-1-lineup-readout.md).
+
+[Comet V3.1 availability and minutes](docs/comet-v3-1-availability-experiment.md)
+separates selection, starts, 60-minute chances and points for each fixture. Its offline
+suspension scenarios keep fitness assumptions separate from the published forecast.
+
+[Comet V3.1 matchup experiments](docs/comet-v3-1-matchup-experiment.md) compare the
+original forecast with venue, opponent style and player timing changes on a retained
+source copy. The local replay includes a second seed to show simulation noise.
+
+[Comet V3.1 forecast checks](docs/comet-v3-1.md) cover the offline copy audit, optional score
+probabilities and independent market comparisons. The [V3.1 input guide](docs/comet-v3-1-inputs.md)
+explains how to verify penalty takers and attempts, read availability by fixture and compare
+home and away matchups. See also the [penalty attribution review](docs/comet-v3-1-penalties.md).
+
+[Comet V3.1 player decisions](docs/comet-v3-1-player-decisions.md) explains the optional local
+Players preview. Compare two players over the same one, three or five gameweeks and see
+how the original availability report affects rankings. The live forecast stays on V3.
+
+[Comet V3.1 venue comparisons](docs/comet-v3-1-matchups.md) show the home and away
+records behind **GW Matchups**. Compare attacks with opposing defences, see the sample
+size and check how the club performed against other opponents in the same tier.
+
+[Comet V3.1 deadline monitoring](docs/comet-v3-1-monitoring.md) shows which forecasts
+reached a deadline and which results are final. Compare the two stored player xP values
+on the same sample and check team scores separately on the two accuracy pages.
+
 Start here for the active V2 workspace. Open
 [THE-COMET.code-workspace](THE-COMET.code-workspace) in your editor; it hides generated
 caches and local data without deleting them. On the owner machine the entry path is
@@ -9,13 +77,15 @@ From that workspace, use the existing-host shortcuts:
 
 ```powershell
 ./scripts/comet.ps1 start    # Dashboard + optimizer, using the registered primary forecast
-./scripts/comet.ps1 refresh  # Existing data capture -> dashboard export -> build
+./scripts/comet.ps1 refresh  # Capture -> forecast if due -> dashboard export -> build
 ./scripts/comet.ps1 status   # Capture health + next scheduled run
 ```
 
 `start` serves the dashboard at <http://127.0.0.1:4173/> and the local optimizer API
-at <http://127.0.0.1:8765/>. These are local-only services. `refresh` does not generate
-a forecast; a new prediction vintage remains a separate pre-deadline operation.
+at <http://127.0.0.1:8765/>. These are local-only services. `refresh` checks for changed
+match data, official schedule/next-GW changes, or a forecast at least 24 hours old.
+When due, it creates and registers an immutable primary/incumbent-shadow pair before
+exporting. See [forecast automation](docs/forecast-automation-2026-10-05.md).
 Use `-WhatIf` with `start` or `refresh` to inspect the action without executing it.
 The editor's **Run Task** menu exposes the same three commands.
 

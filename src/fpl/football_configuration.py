@@ -9,6 +9,10 @@ from pydantic import Field
 
 from fpl.config import _Frozen, _read_yaml, config_dir
 
+# The selector name "sdp_v2" identifies the primary arm, not its team model.
+V3_TEAM_ENGINE = "comet_v3_football_engine_with_incumbent_fallback"
+INCUMBENT_TEAM_ENGINE = "trailing_goals_attack_defence"
+
 
 class FootballEnvironmentConfig(_Frozen):
     """Owner-directed architecture policy, independent of frozen scientific gates."""

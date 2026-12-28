@@ -101,7 +101,41 @@ export interface FixtureScheduleOverlay {
   teams: ScheduleTeam[];
 }
 
+export type VenueTier = "weak" | "normal" | "strong";
+export type VenueMetric = "expected_goals" | "shots_inside_box" | "shots_outside_box"
+  | "touches_in_opposition_box" | "penalty_area_entries";
+export type VenueSample = { mean: number | null; measured: number };
+export interface VenueUnit {
+  games: number;
+  goals: number;
+  rank: number | null;
+  tier: VenueTier | null;
+  groups: Record<VenueTier | "unclassified", number>;
+  measures: Record<VenueMetric, VenueSample & {
+    paired: number;
+    references: number;
+    peer_gap: number | null;
+    by_tier: Record<VenueTier, VenueSample>;
+  }>;
+}
+
+export interface VenueProfile {
+  schema_version: 1;
+  competition: "EPL";
+  run_id: string;
+  season: string;
+  team_code: number;
+  as_of: string;
+  bootstrap_known_at: string;
+  source_sha256: string;
+  last_final_gw: number | null;
+  revised_kickoffs: number;
+  home: { attack: VenueUnit; defence: VenueUnit };
+  away: { attack: VenueUnit; defence: VenueUnit };
+}
+
 export interface TeamRecord {
+  matchup?: VenueProfile;
   run_id: string;
   as_of: string;
   season: string;
@@ -288,7 +322,39 @@ export interface PlayerGoalInvolvement {
   gameweeks: { gw: number; probability_ge_2: number; mean_next_5: number | null }[];
 }
 
+/** Optional V3 primary forecast evidence. All xP values are stored weekly means. */
+export interface DecisionWeek {
+  gw: number;
+  schedule: "scheduled" | "blank" | "missing";
+  raw_xp: number;
+  if_available_xp: number | null;
+  adjusted_xp: number;
+  input_role: "next_round" | "carried_forward";
+  legs: { fixture: number; date_relation: "unknown" | "before" | "on" | "after" }[];
+}
+
+export interface PlayerDecision {
+  schema_version: 1;
+  player_model: "comet_v3_full_engine";
+  forecast_role: "primary";
+  recorded_at: string;
+  bootstrap_known_at: string;
+  next_gw: number;
+  notice_kind: "injury" | "suspension" | "parent_club" | null;
+  notice_date: string | null;
+  recent: {
+    games: number;
+    minutes_games: number;
+    starts_games: number;
+    minutes: number | null;
+    starts: number | null;
+    sixty: number | null;
+  } | null;
+  weeks: DecisionWeek[];
+}
+
 export interface PlayerRecord {
+  decision?: PlayerDecision;
   run_id: string;
   as_of: string;
   season: string;
@@ -579,6 +645,85 @@ export interface SummaryData {
 
 // ---- schema-v9 prediction monitoring: immutable forecasts joined to final outcomes ----
 
+export interface DeadlineErrors {
+  raw_bias: number | null;
+  adjusted_bias: number | null;
+  raw_mae: number | null;
+  adjusted_mae: number | null;
+}
+
+export interface DeadlineCoverage {
+  total: number;
+  blank: number;
+  changed: number;
+  pending: number;
+  missing: number;
+  scored: number;
+}
+
+export interface DeadlineLead {
+  lead: number;
+  target_gw: number;
+  status: "preview" | "pending" | "complete";
+  engines: { v3: number; other: number; unknown: number };
+  players: DeadlineCoverage;
+  teams: DeadlineCoverage;
+  errors: DeadlineErrors;
+  goal_crps: number | null;
+  clean_sheet_brier: number | null;
+}
+
+export interface DeadlineHorizon {
+  weeks: 3 | 5;
+  eligible: number;
+  scored: number;
+  missing: number;
+  errors: DeadlineErrors;
+  positions: {
+    position: "GK" | "DEF" | "MID" | "FWD";
+    eligible: number;
+    scored: number;
+    spearman: number | null;
+  }[];
+}
+
+export interface DeadlineOrigin {
+  gw: number;
+  deadline: string;
+  status: "locked" | "preview";
+  eligible_count: number;
+  run_id: string;
+  as_of: string;
+  created_at: string;
+  leads: DeadlineLead[];
+  horizons: DeadlineHorizon[];
+  captain: {
+    eligible: number;
+    code: number | null;
+    adjusted_xp: number | null;
+    points: number | null;
+  };
+}
+
+export interface DeadlineReport {
+  schema_version: 1;
+  season: "2026-27";
+  player_model: "comet_v3_full_engine";
+  anchor_run_id: string;
+  as_of: string;
+  bootstrap_known_at: string;
+  export_created_at: string;
+  source_sha256: string;
+  last_checked_gw: number | null;
+  primary_count: number;
+  excluded_shadow: number;
+  excluded_older: number;
+  excluded_late: number;
+  appearance_calibration: null;
+  minutes_60_calibration: null;
+  origins: DeadlineOrigin[];
+}
+
 export interface ForecastAccuracySemantics {
   [key: string]: unknown;
 }
@@ -685,6 +830,7 @@ export interface PlayerForecastAccuracyRun extends ForecastAccuracyRunProvenance
 export interface PlayerForecastVsActualData {
   schema: "fpl.dashboard-player-forecast-vs-actual";
   json_schema_version: 9;
+  deadline_monitor?: DeadlineReport;
   semantics: ForecastAccuracySemantics;
   has_outcomes: boolean;
   runs: PlayerForecastAccuracyRun[];
@@ -781,6 +927,7 @@ export interface TeamForecastAccuracyRun extends ForecastAccuracyRunProvenance, 
 export interface TeamForecastVsActualData {
   schema: "fpl.dashboard-team-forecast-vs-actual";
   json_schema_version: 9;
+  deadline_monitor?: DeadlineReport;
   semantics: ForecastAccuracySemantics;
   has_outcomes: boolean;
   runs: TeamForecastAccuracyRun[];
