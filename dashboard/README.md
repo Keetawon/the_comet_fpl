@@ -509,12 +509,15 @@ comparison page and is not a twelfth navigation item.
   explicit chronological Season–GW endpoints. The endpoint options cover only the forecast season
   and its immediate predecessor, default/reset to the latest five finalized or explicitly
   provisional ended-match keys, join players by permanent `code`, retain every DGW leg, and never
-  backfill a player outside the shared range. The expanded row is a separate fixed rolling history
-  over the reconciled finalized/provisional observations: it takes the
-  page-wide set
-  of the latest five distinct season-qualified ended-match GW labels across the forecast season and
-  its immediate predecessor, preserves every DGW leg, labels provisional periods/rows, and orders
-  the result newest first. It shows
+  backfill a player outside the shared range. Choose the last 3, 5 or 10 published gameweeks,
+  the forecast season, or custom endpoints.
+
+  Expand a player to see the fixtures behind the selected period. For example, selecting
+  GW1–5 shows GW5 back to GW1 for that season, even if GW17 has ended. Switch to **Latest 5 GWs**
+  for that player to see recent form without changing the filters or the main table totals.
+  Both views label provisional rows and show the five newest fixtures first. **Show all**
+  reveals any remaining fixtures. A double gameweek can put more than five fixtures in a
+  five-gameweek range. The table shows
   `Match` (season/GW, fixture-time Club, and kickoff date), `Opp (H/A)`, then minutes/start,
   goals, assists, xG,
   xA, fail-closed display xGI, clean sheets, on-pitch goals conceded, saves, raw DC actions, xGC,

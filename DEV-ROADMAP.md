@@ -1190,15 +1190,16 @@ Only after the ordered dashboard program above, unless an operational blocker re
   proposed three-appearance probability bridge remain separate forecast work; neither is silently
   folded into this dashboard change.
 
-- **Historical rolling latest-five-GW expanded rows (implemented development-only 2026-08-28;
-  season-boundary correction 2026-08-28).** The main Players aggregate remains bound to its
-  selectable inclusive Season–GW endpoint range. Expansion is an independent fixed rolling history
-  over normalized `player_actuals.json`: it takes the page-wide set of the latest five distinct season-qualified
-  finalized GW labels across the forecast season and its immediate predecessor, preserves every
-  double-gameweek fixture leg, labels rows by season/GW, and orders them newest first. At 2026-27
-  GW1 this means 2026-27 GW1 plus 2025-26 GW38 through GW35. Cross-season membership uses permanent
-  player `code`; newcomers without predecessor rows remain shorter. It exposes only observed
-  fixture metrics:
+- **Players expanded history (implemented development-only 2026-08-28, season-boundary
+  correction 2026-08-28, range alignment 2026-12-29).** Each expanded player now defaults to
+  the main aggregate's inclusive Season–GW range. Shortcuts select the last 3, 5 or 10 published
+  gameweeks or the forecast season. The original rolling window remains available per player via
+  **Latest 5 GWs**. It uses the latest five distinct page-wide ended gameweeks across the forecast
+  season and its immediate predecessor. Both views preserve every double-gameweek leg and show
+  the newest five fixtures first, with **Show all** for longer lists. At 2026-27
+  GW1 the rolling window covers 2026-27 GW1 plus 2025-26 GW38 through GW35. Cross-season membership
+  uses permanent player `code`. Newcomers without predecessor rows have shorter histories.
+  The detail table shows only observed fixture metrics, including
   `Match` (season/GW, fixture-time Club, and kickoff date), `Opp (H/A)`, minutes/start, goals,
   assists, xG, xA, fail-closed display xGI, clean sheets, on-pitch goals conceded, saves, raw DC
   actions, xGC, bonus, raw BPS, and points. The shared Next GW table retains the future fixture/xP

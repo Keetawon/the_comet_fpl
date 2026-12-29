@@ -1,8 +1,8 @@
 // The shared player pivot table: identity (photo + badge), price/ownership/availability,
 // the selected form window's stats as sortable columns, the range's summed xP, and one
 // column per upcoming gameweek (the pivot the owner asked for). Rows are compact and
-// paginated; expanding a row exposes the per-fixture primitives behind the chip colour,
-// ordered by kickoff time -- the detail ignores the main table's sort on purpose.
+// paginated. Players supplies observed history on expansion. Other consumers keep the
+// per-fixture forecast primitives in kickoff order.
 //
 // Used by the Players page (whole roster) and the Next GW page (squad rows beside plan
 // EV columns via extraColumns).
@@ -84,7 +84,7 @@ export interface PlayerStatRow {
   /** Display-only points: finalized replay plus clearly marked raw provisional FPL points. */
   observedPoints?: number | null;
   actualPointsProvisional?: boolean;
-  /** Players-only rolling ended fixture history across this season and its predecessor. */
+  /** Exact fixtures already used for the selected observed stats. */
   actualDetails?: PlayerHistoricalFixture[];
   totalXp: number | null;
   /** Exact backend-published cumulative endpoint; absent under incompatible fixture filters. */
@@ -121,7 +121,7 @@ export interface PlayerStatTableProps {
   /** Players-only sortable xP for the selected Forecast From GW. */
   showGwFromXp?: boolean;
   /** Players shows actual history; other routes retain the forecast-fixture expansion. */
-  expandedRowMode?: "forecast" | "historical";
+  renderHistory?: (row: PlayerStatRow) => ReactNode;
   initialSorting?: SortingState;
   pageSize?: number;
   priceSource?: PlayerPriceSource;
@@ -146,6 +146,7 @@ const price = (value: number | null) => (value == null ? "–" : `£${(value / 1
 const HEAD_CLASS = "sticky top-0 z-10 h-8 bg-background px-2 text-xs whitespace-nowrap";
 const CELL_CLASS = "px-2 py-1 text-xs whitespace-nowrap";
 const DEFAULT_SORTING: SortingState = [{ id: "totalXp", desc: true }];
+const NO_EXTRA_COLUMNS: LegacyColumnDef<PlayerStatRow>[] = [];
 
 function fiveGwXpPerCost(row: PlayerStatRow, priceSource: PlayerPriceSource): number | undefined {
   const cost = playerPrice(row.player, priceSource);
@@ -234,125 +235,51 @@ function forecastDetailColumns(view: ViewMode): ForecastDetailColumn[] {
   return [...base, ...viewed, ...tail];
 }
 
-interface HistoricalDetailColumn {
-  key: string;
-  label: string;
-  title?: string;
-  headerAriaLabel?: string;
-  value: (fixture: PlayerHistoricalFixture) => ReactNode;
-  cellTitle?: (fixture: PlayerHistoricalFixture) => string;
-  cellAriaLabel?: (fixture: PlayerHistoricalFixture) => string;
+function ForecastDetails({ player, view }: { player: PlayerRecord; view: ViewMode }) {
+  const columns = forecastDetailColumns(view);
+  const fixtures = [...player.fixtures].sort(
+    (a, b) =>
+      (a.kickoff_time ?? "9999").localeCompare(b.kickoff_time ?? "9999") ||
+      a.gw - b.gw,
+  );
+  return (
+    <div className="max-w-4xl space-y-1">
+      <AvailabilityBadge player={player} details />
+      <p className="text-xs font-medium">
+        {player.web_name} ({player.position}, {player.team_short_name}) — forecast per-fixture detail
+        {player.form ? ` · form anchored ${player.form.season} GW${player.form.as_at_gw}` : null}
+      </p>
+      <Table aria-label={`${player.web_name} forecast fixtures`}>
+        <TableHeader>
+          <TableRow>
+            {columns.map((column) => (
+              <TableHead
+                key={column.key}
+                className={`h-7 px-2 text-[11px] ${column.muted ? "opacity-50" : ""}`}
+              >
+                {column.label}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {fixtures.map((fixture) => (
+            <TableRow key={fixture.fixture}>
+              {columns.map((column) => (
+                <TableCell
+                  key={column.key}
+                  className={`px-2 py-1 text-[11px] tabular-nums ${column.muted ? "opacity-50" : ""}`}
+                >
+                  {column.value(fixture)}
+                </TableCell>
+              ))}
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
 }
-
-function kickoffUtcDate(kickoff: string): string {
-  return new Date(kickoff).toISOString().slice(0, 10);
-}
-
-function kickoffUtcLabel(kickoff: string): string {
-  return `${new Date(kickoff).toISOString().slice(0, 16).replace("T", " ")} UTC`;
-}
-
-/** Published fixture-grain observations only; no forecast primitive appears in this profile. */
-const HISTORICAL_DETAIL_COLUMNS: readonly HistoricalDetailColumn[] = [
-  {
-    key: "match",
-    label: "Match",
-    title: "Season, gameweek, fixture-time club, and kickoff date; hover for full UTC kickoff",
-    headerAriaLabel: "Match: season, gameweek, fixture-time club, and kickoff date",
-    value: (fixture) => (
-      <span className="flex flex-col leading-tight">
-        <span>
-          {fixture.season} GW{fixture.gw} · {fixture.team_short_name}
-        </span>
-        <span className="text-muted-foreground">
-          {kickoffUtcDate(fixture.kickoff_time)}
-        </span>
-      </span>
-    ),
-    cellTitle: (fixture) =>
-      `${fixture.season} GW${fixture.gw} · ${fixture.team_short_name} · ${kickoffUtcLabel(fixture.kickoff_time)}`,
-    cellAriaLabel: (fixture) =>
-      `${fixture.season}, gameweek ${fixture.gw}, club ${fixture.team_short_name}, kickoff ${kickoffUtcLabel(fixture.kickoff_time)}`,
-  },
-  {
-    key: "status",
-    label: "Status",
-    title: "Finalized rows are immutable; provisional rows may still receive FPL corrections",
-    value: (fixture) =>
-      fixture.outcome_status === "provisional" ? (
-        <span className="rounded border border-amber-400 bg-amber-50 px-1 text-[9px] font-medium text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200">
-          Provisional
-        </span>
-      ) : (
-        <span className="text-muted-foreground">Final</span>
-      ),
-    cellTitle: (fixture) =>
-      fixture.outcome_status === "provisional"
-        ? "Display-only FPL statistics not yet attached to the immutable final ledger; source values may still change"
-        : "Officially finalized fixture statistics",
-    cellAriaLabel: (fixture) =>
-      fixture.outcome_status === "provisional"
-        ? "Provisional fixture statistics"
-        : "Finalized fixture statistics",
-  },
-  {
-    key: "opponent",
-    label: "Opp (H/A)",
-    title: "Opponent and venue; H = home, A = away",
-    headerAriaLabel: "Opponent and venue; H means home, A means away",
-    value: (fixture) =>
-      `${fixture.opponent_short_name} (${fixture.was_home ? "H" : "A"})`,
-    cellTitle: (fixture) =>
-      `${fixture.opponent_short_name} · ${fixture.was_home ? "Home" : "Away"}`,
-    cellAriaLabel: (fixture) =>
-      `Opponent ${fixture.opponent_short_name}, ${fixture.was_home ? "home" : "away"}`,
-  },
-  { key: "minutes", label: "Min", value: (fixture) => fmt(fixture.minutes, 0) },
-  { key: "starts", label: "Start", value: (fixture) => fmt(fixture.starts, 0) },
-  { key: "goals_scored", label: "G", value: (fixture) => fmt(fixture.goals_scored, 0) },
-  { key: "assists", label: "A", value: (fixture) => fmt(fixture.assists, 0) },
-  { key: "expected_goals", label: "xG", value: (fixture) => fmt(fixture.expected_goals, 2) },
-  { key: "expected_assists", label: "xA", value: (fixture) => fmt(fixture.expected_assists, 2) },
-  {
-    key: "expected_goal_involvements",
-    label: "xGI",
-    value: (fixture) =>
-      fixture.expected_goals == null || fixture.expected_assists == null
-        ? "–"
-        : fmt(fixture.expected_goals + fixture.expected_assists, 2),
-  },
-  { key: "clean_sheets", label: "CS", value: (fixture) => fmt(fixture.clean_sheets, 0) },
-  { key: "goals_conceded", label: "GC", value: (fixture) => fmt(fixture.goals_conceded, 0) },
-  { key: "saves", label: "Saves", value: (fixture) => fmt(fixture.saves, 0) },
-  {
-    key: "defensive_contribution",
-    label: "DC",
-    value: (fixture) => fmt(fixture.defensive_contribution, 0),
-  },
-  {
-    key: "expected_goals_conceded",
-    label: "xGC",
-    value: (fixture) => fmt(fixture.expected_goals_conceded, 2),
-  },
-  { key: "bonus", label: "Bonus", value: (fixture) => fmt(fixture.bonus, 0) },
-  { key: "bps", label: "BPS", value: (fixture) => fmt(fixture.bps, 0) },
-  {
-    key: "points_under_rules_2026_27",
-    label: "Pts",
-    title: "Finalized rows use the 2026/27 replay; provisional rows use raw FPL points from the latest capture",
-    value: (fixture) =>
-      fmt(
-        fixture.outcome_status === "provisional"
-          ? fixture.total_points_as_recorded
-          : fixture.points_under_rules_2026_27,
-        0,
-      ),
-    cellTitle: (fixture) =>
-      fixture.outcome_status === "provisional"
-        ? "Raw provisional FPL points as recorded; may change"
-        : "Finalized fixture points replayed under the 2026/27 scoring rules",
-  },
-];
 
 function GwCell({
   fixtures,
@@ -450,12 +377,12 @@ export function PlayerStatTable({
   formScopeLabel,
   formColumnProfile = "legacy",
   showGwFromXp = false,
-  expandedRowMode = "forecast",
+  renderHistory,
   initialSorting = DEFAULT_SORTING,
   pageSize = 50,
   priceSource = "forecast",
-  beforeFixtureColumns = [],
-  extraColumns = [],
+  beforeFixtureColumns = NO_EXTRA_COLUMNS,
+  extraColumns = NO_EXTRA_COLUMNS,
   nameSuffix,
   rowClassName,
   summaryRows = [],
@@ -1075,6 +1002,11 @@ export function PlayerStatTable({
     state: { sorting, expanded },
     onSortingChange: setSorting,
     onExpandedChange: setExpanded,
+    // Keep the same player's detail open as the observed period or roster filter changes.
+    ...(renderHistory && {
+      getRowId: ({ player }: PlayerStatRow) => `${player.run_id}:${player.code}`,
+      autoResetExpanded: false,
+    }),
     getRowCanExpand: () => true,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
@@ -1103,7 +1035,7 @@ export function PlayerStatTable({
           <div
             className={`${
               isFullscreen ? "min-h-0 max-h-none flex-1" : "max-h-[calc(100vh-12rem)]"
-            } overflow-auto overscroll-contain`}
+            } overflow-auto overscroll-contain ${renderHistory ? "@container" : ""}`}
           >
         <Table
           containerClassName="overflow-visible"
@@ -1153,104 +1085,13 @@ export function PlayerStatTable({
                 );
                 if (!row.getIsExpanded()) return [cells];
                 const player = row.original.player;
-                const forecastDetail = forecastDetailColumns(view);
-                // Forecast detail follows match time; historical detail is selected and ordered
-                // by the Players route's rolling page-wide season/gameweek scope.
-                const forecastFixtures = [...player.fixtures].sort(
-                  (a, b) =>
-                    (a.kickoff_time ?? "9999").localeCompare(b.kickoff_time ?? "9999") ||
-                    a.gw - b.gw,
-                );
-                const historicalFixtures = row.original.actualDetails ?? [];
                 return [
                   cells,
                   <TableRow key={`${row.id}-detail`}>
                     <TableCell colSpan={row.getVisibleCells().length} className="bg-muted/40 p-3">
-                      <div className="max-w-4xl space-y-1">
-                        <AvailabilityBadge player={player} details />
-                        <p className="text-xs font-medium">
-                          {player.web_name} ({player.position}, {player.team_short_name}) —
-                          {expandedRowMode === "historical"
-                            ? " rolling latest five ended GWs across forecast and prior season (newest first)"
-                            : " forecast per-fixture detail"}
-                          {expandedRowMode === "forecast" && player.form
-                            ? ` · form anchored ${player.form.season} GW${player.form.as_at_gw}`
-                            : null}
-                        </p>
-                        <Table
-                          aria-label={
-                            expandedRowMode === "historical"
-                              ? `${player.web_name} recent actual fixtures`
-                              : `${player.web_name} forecast fixtures`
-                          }
-                        >
-                          <TableHeader>
-                            <TableRow>
-                              {expandedRowMode === "historical"
-                                ? HISTORICAL_DETAIL_COLUMNS.map((column) => (
-                                    <TableHead
-                                      key={column.key}
-                                      className="h-7 px-2 text-[11px]"
-                                      title={column.title}
-                                      aria-label={column.headerAriaLabel}
-                                    >
-                                      {column.label}
-                                    </TableHead>
-                                  ))
-                                : forecastDetail.map((column) => (
-                                    <TableHead
-                                      key={column.key}
-                                      className={`h-7 px-2 text-[11px] ${column.muted ? "opacity-50" : ""}`}
-                                    >
-                                      {column.label}
-                                    </TableHead>
-                                  ))}
-                            </TableRow>
-                          </TableHeader>
-                          <TableBody>
-                            {expandedRowMode === "historical" ? (
-                              historicalFixtures.length > 0 ? (
-                                historicalFixtures.map((fixture) => (
-                                  <TableRow key={`${fixture.season}-${fixture.fixture}`}>
-                                    {HISTORICAL_DETAIL_COLUMNS.map((column) => (
-                                      <TableCell
-                                        key={column.key}
-                                        className="px-2 py-1 text-[11px] tabular-nums"
-                                        title={column.cellTitle?.(fixture)}
-                                        aria-label={column.cellAriaLabel?.(fixture)}
-                                      >
-                                        {column.value(fixture)}
-                                      </TableCell>
-                                    ))}
-                                  </TableRow>
-                                ))
-                              ) : (
-                                <TableRow>
-                                  <TableCell
-                                    colSpan={HISTORICAL_DETAIL_COLUMNS.length}
-                                    className="px-2 py-2 text-[11px] text-muted-foreground"
-                                  >
-                                    No ended fixture history exists in the rolling latest-five-GW window.
-                                  </TableCell>
-                                </TableRow>
-                              )
-                            ) : (
-                              forecastFixtures.map((fixture) => (
-                                <TableRow key={fixture.fixture}>
-                                  {forecastDetail.map((column) => (
-                                    <TableCell
-                                      key={column.key}
-                                      className={`px-2 py-1 text-[11px] tabular-nums ${column.muted ? "opacity-50" : ""}`}
-                                    >
-                                      {column.value(fixture)}
-                                    </TableCell>
-                                  ))}
-                                </TableRow>
-                              ))
-                            )}
-                          </TableBody>
-                        </Table>
-                      </div>
+                      {renderHistory
+                        ? renderHistory(row.original)
+                        : <ForecastDetails player={player} view={view} />}
                     </TableCell>
                   </TableRow>,
                 ];

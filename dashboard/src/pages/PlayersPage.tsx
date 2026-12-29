@@ -1,10 +1,8 @@
 // Players page: the player-form pivot. One row per player of the SELECTED vintage (the
 // export carries every recorded run -- the vintage selector picks one, so players never
-// repeat), merging an exact cross-season range of finalized actuals with the vintage's
-// per-fixture xP. Actual endpoints span the forecast season and its immediate predecessor and
-// default to their latest five finalized gameweeks. Expanded history remains its own fixed rolling
-// latest-five-GW view. Chips headline xP and are coloured by the active colour source (opponent
-// strength by default).
+// repeat), merging an exact cross-season range of ended actuals with the vintage's
+// per-fixture xP. The table and expanded history share the same observed endpoints,
+// defaulting to the latest five published GWs. The recent comparison is local to each row.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { SortingState } from "@tanstack/table-core";
@@ -22,6 +20,7 @@ import {
   type PlayerPosition,
 } from "@/components/PlayerFiltersBar";
 import { PlayerStatTable, type PlayerStatRow } from "@/components/PlayerStatTable";
+import { PlayerFixtureHistory } from "@/components/PlayerFixtureHistory";
 import { VintageSelect } from "@/components/VintageSelect";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -58,7 +57,6 @@ import {
   averageMinutesPerAppearance,
   averageObservedCountPerAppearance,
   averageObservedPointsPerAppearance,
-  latestActualGameweeks,
   latestPlayerActualDetails,
   mergePlayerActualRecords,
 } from "@/lib/playerActuals";
@@ -191,7 +189,7 @@ export function PlayersPage() {
   const [playerMultiFilters, setPlayerMultiFilters] = useState<PlayerMultiFilters>(
     INITIAL_PLAYER_MULTI_FILTERS,
   );
-  const [actualRange, setActualRange] = useState<ActualRange | null>(null);
+  const [customRange, setActualRange] = useState<ActualRange | null>(null);
   const [managerId, setManagerId] = useState(() => hostedStatic ? "" : initialManagerId());
   const [managerSquad, setManagerSquad] = useState<ManagerSquadFilter | null>(null);
   const [managerLoading, setManagerLoading] = useState(false);
@@ -349,6 +347,11 @@ export function PlayersPage() {
     () => actualGameweeksChronological(rollingActualRecords, rollingActualSeasons),
     [rollingActualRecords, rollingActualSeasons],
   );
+  // Render the correct default on the first ready frame, including after a vintage switch.
+  const actualRange = useMemo(
+    () => customRange ?? latestFiveActualRange(actualGameweeks.length),
+    [customRange, actualGameweeks.length],
+  );
   const selectedActualGameweeks = useMemo(
     () =>
       actualRange == null ||
@@ -371,15 +374,22 @@ export function PlayersPage() {
     filters.venue === "all" &&
     filters.gwFrom === selectedRun.gw_from;
 
-  const expandedActualGameweeks = useMemo(
-    () => latestActualGameweeks(rollingActualRecords, rollingActualSeasons),
-    [rollingActualRecords, rollingActualSeasons],
-  );
+  const latestWeeks = useMemo(() => actualGameweeks.slice(-5), [actualGameweeks]);
+  const historyPresets = [
+    ...[3, 5, 10].map((count) => ({
+      label: tx(`Last ${count}`, `${count} GW หลัง`),
+      fromIndex: actualGameweeks.length - count,
+    })),
+    {
+      label: tx("Season", "ฤดูกาลนี้"),
+      fromIndex: actualGameweeks.findIndex((week) => week.season === selectedRun?.season),
+    },
+  ];
 
   useEffect(() => {
     if (selectedRun == null) return;
     setFilters((current) =>
-      current == null
+      current == null || (current.gwFrom === selectedRun.gw_from && current.gwTo === selectedRun.gw_to)
         ? current
         : {
             ...current,
@@ -389,12 +399,9 @@ export function PlayersPage() {
     );
   }, [selectedRun]);
 
-  useEffect(() => {
-    setActualRange(latestFiveActualRange(actualGameweeks.length));
-  }, [actualGameweeks, selectedRun?.run_id]);
-
-  const rows: PlayerStatRow[] = useMemo(() => {
-    if (!filters) return [];
+  // Observed stats depend on the player filters and Actual endpoints only. Changing
+  // a forecast GW, venue, or view must not rescan two seasons of observations.
+  const observedPlayers = useMemo(() => {
     const minimumMinutesPerGame =
       playerFilters.minMinutes === "" ? null : Number(playerFilters.minMinutes);
     const sharedFilters = { ...playerFilters, minMinutes: "" };
@@ -405,6 +412,54 @@ export function PlayersPage() {
         matchesPlayerMultiFilters(player, playerMultiFilters),
     );
     return wanted.map((player) => {
+      const selectedActuals = latestPlayerActualDetails(
+        rollingActualsByCode.get(player.code) ?? [],
+        selectedActualGameweeks,
+      );
+      const observedPoints = aggregateObservedPoints(selectedActuals);
+      const observedPointsPerAppearance =
+        averageObservedPointsPerAppearance(selectedActuals);
+      return {
+        player,
+        actualDetails: selectedActuals,
+        form: aggregatePlayerActuals(selectedActuals),
+        bpsPerAppearance: averageBpsPerAppearance(selectedActuals),
+        minutesPerAppearance: averageMinutesPerAppearance(selectedActuals),
+        savesPerAppearance: averageObservedCountPerAppearance(selectedActuals, "saves"),
+        defensiveContributionPerAppearance: averageObservedCountPerAppearance(
+          selectedActuals,
+          "defensive_contribution",
+        ),
+        expectedGoalsConcededPerAppearance: averageExpectedGoalsConcededPerAppearance(selectedActuals),
+        expectedGoalsPer30PlusMatch: averageExpectedGoalsPer30PlusMatch(selectedActuals),
+        expectedAssistsPer30PlusMatch: averageExpectedAssistsPer30PlusMatch(selectedActuals),
+        expectedGoalInvolvementsPer30PlusMatch: averageExpectedGoalInvolvementsPer30PlusMatch(selectedActuals),
+        observedPointsPerAppearance: observedPointsPerAppearance.pointsPerAppearance,
+        pointsPerAppearanceProvisional: observedPointsPerAppearance.includesProvisional,
+        observedPoints: observedPoints.points,
+        actualPointsProvisional: observedPoints.includesProvisional,
+      };
+    })
+      .filter(
+        ({ minutesPerAppearance }) =>
+          minimumMinutesPerGame == null ||
+          (Number.isFinite(minimumMinutesPerGame) &&
+            minutesPerAppearance != null &&
+            minutesPerAppearance >= minimumMinutesPerGame),
+      );
+  }, [
+    runPlayers,
+    playerFilters,
+    playerMultiFilters,
+    selectedActualGameweeks,
+    rollingActualsByCode,
+    managerSquad,
+  ]);
+
+  const rows: PlayerStatRow[] = useMemo(() => {
+    if (!filters) return [];
+    return observedPlayers.map((observed) => {
+      const { player } = observed;
       const filtered = player.fixtures
         .filter(
           (f) =>
@@ -451,17 +506,11 @@ export function PlayersPage() {
       const fiveGwXp = fiveGwEndXp != null && beforeFiveGwXp != null &&
         Number.isFinite(fiveGwEndXp) && Number.isFinite(beforeFiveGwXp)
         ? fiveGwEndXp - beforeFiveGwXp : null;
-      const selectedActuals = latestPlayerActualDetails(
-        rollingActualsByCode.get(player.code) ?? [],
-        selectedActualGameweeks,
-      );
-      const observedPoints = aggregateObservedPoints(selectedActuals);
-      const observedPointsPerAppearance =
-        averageObservedPointsPerAppearance(selectedActuals);
       const involvement = filters.venue === "all"
         ? player.goal_involvement?.gameweeks.find((row) => row.gw === filters.gwFrom)
         : undefined;
       return {
+        ...observed,
         // Suppress the shared detail row's retired prior-season form anchor on this page.
         player: { ...player, form: null },
         filtered,
@@ -469,80 +518,11 @@ export function PlayersPage() {
         fiveGwXp,
         goalInvolvementProbability: involvement?.probability_ge_2 ?? null,
         goalInvolvementMean5: involvement?.mean_next_5 ?? null,
-        bpsPerAppearance:
-          actualRange == null
-            ? null
-            : averageBpsPerAppearance(selectedActuals),
-        minutesPerAppearance:
-          actualRange == null ? null : averageMinutesPerAppearance(selectedActuals),
-        savesPerAppearance:
-          actualRange == null
-            ? null
-            : averageObservedCountPerAppearance(selectedActuals, "saves"),
-        defensiveContributionPerAppearance:
-          actualRange == null
-            ? null
-            : averageObservedCountPerAppearance(
-                selectedActuals,
-                "defensive_contribution",
-              ),
-        expectedGoalsConcededPerAppearance:
-          actualRange == null
-            ? null
-            : averageExpectedGoalsConcededPerAppearance(selectedActuals),
-        expectedGoalsPer30PlusMatch:
-          actualRange == null
-            ? null
-            : averageExpectedGoalsPer30PlusMatch(selectedActuals),
-        expectedAssistsPer30PlusMatch:
-          actualRange == null
-            ? null
-            : averageExpectedAssistsPer30PlusMatch(selectedActuals),
-        expectedGoalInvolvementsPer30PlusMatch:
-          actualRange == null
-            ? null
-            : averageExpectedGoalInvolvementsPer30PlusMatch(selectedActuals),
-        observedPointsPerAppearance:
-          actualRange == null
-            ? null
-            : observedPointsPerAppearance.pointsPerAppearance,
-        pointsPerAppearanceProvisional:
-          actualRange != null && observedPointsPerAppearance.includesProvisional,
-        observedPoints: observedPoints.points,
-        actualPointsProvisional: observedPoints.includesProvisional,
-        actualDetails: latestPlayerActualDetails(
-          rollingActualsByCode.get(player.code) ?? [],
-          expandedActualGameweeks,
-        ),
         totalXp: horizon?.xp ?? (xpValues.length ? xpValues.reduce((a, b) => a + b, 0) : null),
         horizon,
-        form:
-          actualRange == null
-            ? null
-            : aggregatePlayerActuals(selectedActuals),
       } satisfies PlayerStatRow;
-    })
-      .filter(
-        ({ minutesPerAppearance }) =>
-          minimumMinutesPerGame == null ||
-          (Number.isFinite(minimumMinutesPerGame) &&
-            minutesPerAppearance != null &&
-            minutesPerAppearance >= minimumMinutesPerGame),
-      );
-  }, [
-    runPlayers,
-    filters,
-    playerFilters,
-    playerMultiFilters,
-    cumulativeOutcomesAvailable,
-    horizonIndex,
-    selectedRun,
-    actualRange,
-    selectedActualGameweeks,
-    expandedActualGameweeks,
-    rollingActualsByCode,
-    managerSquad,
-  ]);
+    });
+  }, [observedPlayers, filters, cumulativeOutcomesAvailable, horizonIndex, selectedRun]);
 
   const managerIdValid =
     /^\d{1,10}$/.test(managerId.trim()) && Number(managerId.trim()) > 0;
@@ -637,6 +617,7 @@ export function PlayersPage() {
         ? "The My squad filter was cleared because the forecast vintage changed. Fetch the squad again to verify all 15 players."
         : null,
     );
+    setActualRange(null);
     setRunId(nextRunId);
   };
   const clearFilters = () => {
@@ -649,7 +630,7 @@ export function PlayersPage() {
     setPlayerFilters({ ...INITIAL_PLAYER_FILTERS });
     setPlayerMultiFilters({ ...INITIAL_PLAYER_MULTI_FILTERS });
     clearManagerSquad();
-    setActualRange(latestFiveActualRange(actualGameweeks.length));
+    setActualRange(null);
   };
   const rankedRows = [...rows]
     .filter((row): row is PlayerStatRow & { totalXp: number } => row.totalXp != null)
@@ -910,70 +891,84 @@ export function PlayersPage() {
               }}
             />
             {actualGameweeks.length > 0 && actualRange != null && (
-              <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2 text-sm text-muted-foreground sm:flex">
-                <span>{tx("Actual from", "สถิติจริงตั้งแต่")}</span>
-                <Select
-                  value={String(actualRange.fromIndex)}
-                  onValueChange={(value) =>
-                    setActualRange((current) =>
-                      current == null
-                        ? current
-                        : {
-                            fromIndex: Number(value),
-                            toIndex: Math.max(Number(value), current.toIndex),
-                          },
-                    )
-                  }
+              <div className="flex w-full flex-wrap items-center gap-2 text-sm text-muted-foreground">
+                <div className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-2 md:flex md:w-auto">
+                  <span>{tx("Actual from", "สถิติจริงตั้งแต่")}</span>
+                  <Select
+                    value={String(actualRange.fromIndex)}
+                    onValueChange={(value) => setActualRange({
+                      fromIndex: Number(value),
+                      toIndex: Math.max(Number(value), actualRange.toIndex),
+                    })}
+                  >
+                    <SelectTrigger size="sm" className="w-full text-xs md:w-52" aria-label="Actual from">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {actualGameweeks.map((gameweek, index) => (
+                        <SelectItem
+                          key={`${gameweek.season}-${gameweek.gw}`}
+                          value={String(index)}
+                        >
+                          {actualGameweekLabel(gameweek)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <span>{tx("Actual to", "ถึง")}</span>
+                  <Select
+                    value={String(actualRange.toIndex)}
+                    onValueChange={(value) => setActualRange({
+                      fromIndex: Math.min(actualRange.fromIndex, Number(value)),
+                      toIndex: Number(value),
+                    })}
+                  >
+                    <SelectTrigger size="sm" className="w-full text-xs md:w-52" aria-label="Actual to">
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {actualGameweeks.map((gameweek, index) => (
+                        <SelectItem
+                          key={`${gameweek.season}-${gameweek.gw}`}
+                          value={String(index)}
+                        >
+                          {actualGameweekLabel(gameweek)}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div
+                  role="group"
+                  aria-label={tx("History shortcuts", "เลือกช่วงสถิติย้อนหลัง")}
+                  className="flex flex-wrap items-center gap-1"
                 >
-                  <SelectTrigger size="sm" className="w-36" aria-label="Actual from">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {actualGameweeks.map((gameweek, index) => (
-                      <SelectItem
-                        key={`${gameweek.season}-${gameweek.gw}`}
-                        value={String(index)}
+                  {historyPresets.map(({ label, fromIndex }) => {
+                    const active = fromIndex >= 0 && actualRange.toIndex === actualGameweeks.length - 1 &&
+                      actualRange.fromIndex === fromIndex;
+                    return (
+                      <Button
+                        key={label}
+                        type="button"
+                        size="sm"
+                        className="px-2 text-xs"
+                        variant={active ? "default" : "outline"}
+                        aria-pressed={active}
+                        disabled={fromIndex < 0}
+                        onClick={() => setActualRange({ fromIndex, toIndex: actualGameweeks.length - 1 })}
                       >
-                        {actualGameweekLabel(gameweek)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <span>{tx("Actual to", "ถึง")}</span>
-                <Select
-                  value={String(actualRange.toIndex)}
-                  onValueChange={(value) =>
-                    setActualRange((current) =>
-                      current == null
-                        ? current
-                        : {
-                            fromIndex: Math.min(current.fromIndex, Number(value)),
-                            toIndex: Number(value),
-                          },
-                    )
-                  }
-                >
-                  <SelectTrigger size="sm" className="w-36" aria-label="Actual to">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {actualGameweeks.map((gameweek, index) => (
-                      <SelectItem
-                        key={`${gameweek.season}-${gameweek.gw}`}
-                        value={String(index)}
-                      >
-                        {actualGameweekLabel(gameweek)}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                        {label}
+                      </Button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </div>
           <p className="text-xs text-muted-foreground">
             {tx(
-              "Forecast GWs filter upcoming fixtures and xP only. Actual from/to independently aggregate every exact published season/GW key between the endpoints. Player, position, and team selections use OR within each box and AND across boxes; an empty box means all. Reset defaults to the latest five ended keys across this season and its immediate predecessor. My squad intersects with every other player filter. Min min/g follows these Actual endpoints: it divides observed minutes by games played, excludes zero-minute DNPs, and counts each played DGW leg once. Expanded rows also remain an independent fixed rolling latest-five view and do not follow these Actual endpoints.",
-              "ทริคการใช้งาน: ช่อง 'ช่วง GW คาดการณ์' เอาไว้บีบช่วงนับ xP ล่วงหน้า ส่วนช่อง 'สถิติจริงตั้งแต่–ถึง' เอาไว้เลือกดูฟอร์มย้อนหลังแยกกันได้อย่างอิสระ กดลูกศรหน้าชื่อนักเตะเพื่อกางดูผลงาน 5 นัดล่าสุดรายแมตช์ได้เลย!",
+              "Actual from/to sets the history for both the table and expanded players. Forecast GWs control upcoming fixtures and xP.",
+              "เลือกช่วงสถิติจริงเพื่อดูทั้งยอดรวมและผลงานรายนัด กดลูกศรหน้าชื่อนักเตะเพื่อเทียบกับ 5 GW ล่าสุด ส่วนช่วง GW คาดการณ์ใช้ดูโปรแกรมและ xP ล่วงหน้า",
             )}
           </p>
           {selectedActualsIncludeProvisional && (
@@ -1028,7 +1023,16 @@ export function PlayersPage() {
           }
           formColumnProfile="players"
           showGwFromXp
-          expandedRowMode="historical"
+          renderHistory={({ player, actualDetails }) => (
+            <PlayerFixtureHistory
+              key={`${player.run_id}:${player.code}:${actualRange?.fromIndex}:${actualRange?.toIndex}`}
+              player={player}
+              selected={actualDetails ?? []}
+              selectedWeeks={selectedActualGameweeks}
+              latestWeeks={latestWeeks}
+              records={rollingActualsByCode.get(player.code) ?? []}
+            />
+          )}
           initialSorting={PLAYERS_TABLE_INITIAL_SORTING}
         />
       )}
