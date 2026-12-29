@@ -59,7 +59,7 @@ it("keeps the raw audit zero visible alongside unavailable conditional xP in Tha
       <DecisionBasis basis="conditional" venueOnly={false} onChange={() => {}} />
       <PlayerStatTable fullscreenLabel="Players" formHeading="Form" view="overall" colorSource="opponent"
         gwFrom={1} gwTo={1} opponentIndexOf={() => 101} xpBasis="conditional" showGwFromXp
-        expandedRowMode="historical"
+        renderHistory={() => <p>Observed fixtures</p>}
         rows={[{ player, filtered, totalXp: null, gwFromXp: null, form: null,
           decisionWeeks: [{ gw: 1, schedule: "scheduled", raw_xp: 0, if_available_xp: null,
             adjusted_xp: 0, legs: [{ fixture: 1, date_relation: "unknown" }], input_role: "next_round" }] }]} />
@@ -67,6 +67,7 @@ it("keeps the raw audit zero visible alongside unavailable conditional xP in Tha
     expect(screen.getByRole("radio", { name: "ถ้าพร้อมลงเล่น" })).toBeChecked();
     expect(screen.getByRole("radio", { name: "ปรับแล้ว" })).not.toBeChecked();
     await user.click(screen.getByRole("button", { name: "Expand fixtures" }));
+    expect(screen.getByText("Observed fixtures")).toBeVisible();
     expect(screen.getByText("ถ้าพร้อมลงเล่น – xP")).toBeVisible();
     expect(screen.getByText("ปรับแล้ว 0.00 xP")).toBeVisible();
     expect(screen.getByText(/ค่า xP ดิบที่บันทึกไว้ 0.00/)).toBeVisible();

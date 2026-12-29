@@ -104,12 +104,12 @@ NULLs remain JSON `null`.
 
 Version 8 also makes expanded-row ownership explicit. Main-table Actual aggregates use explicit
 chronological Season–GW endpoints and may cross the season boundary when those controls visibly
-select it. Expanded rows are a separate historical presentation: Players and
-Fixture Matrix each select one page-wide rolling set of the latest five distinct **season-qualified**
-finalized gameweeks across the forecast season and its immediate predecessor, order it newest first,
-and retain every fixture leg. At 2026-27 GW1 the labels are 2026-27 GW1, then 2025-26 GW38, GW37,
-GW36, and GW35. Each detail row displays the outer record's season; a bare GW number is not a
-cross-season key. Neither expansion displays forecast primitives; fixture-level future drill-down
+select it. Players detail follows the selected range by default. Its optional rolling view and
+the Fixture Matrix default each use the latest five distinct page-wide **season-qualified**
+gameweeks across the forecast season and its immediate predecessor, ordered newest first,
+and retain every fixture leg. At 2026-27 GW1 the rolling window covers 2026-27 GW1 followed by
+2025-26 GW38 through GW35. Each detail row displays the outer record's season because GW numbers
+repeat across seasons. Neither expansion displays forecast primitives. Future fixture drill-down
 remains on Next GW only.
 Possession and shot counts are absent because no approved static source publishes them. The existing
 FBref path is only an unpopulated operator-vendored defensive-actions CSV and cannot supply those
@@ -470,8 +470,9 @@ identities fail closed, and source NULLs remain NULL. Own and opponent club labe
 permanent codes on the season-qualified `dim_fixture` record. Current forecast membership,
 season-end player membership, names, and bare season-scoped ids are forbidden identity sources.
 For one selected forecast run, JavaScript
-builds the page-wide chronological list of exact finalized `(season, gw)` keys from only that run's
-forecast season and immediate predecessor. `Actual from` / `Actual to` select an inclusive slice of
+builds the page-wide chronological list of exact `(season, gw)` keys from only that run's
+forecast season and immediate predecessor, including the separately labelled provisional
+observations described above. `Actual from` / `Actual to` select an inclusive slice of
 that list; absent numeric GWs are not synthesized. Default/reset selects its latest five keys. Every
 player is filtered against the same selected keys, cross-season membership joins only on permanent
 `code`, no player is individually backfilled outside them, and every matching DGW fixture leg is
@@ -493,11 +494,12 @@ Pts/App remain explicitly marked. The adjacent Pts total keeps its existing all-
 semantics, including any rare zero-minute points. These descriptive ratios are not transported
 fields and do not change the JSON schema.
 
-The Players expanded row reads these same normalized actuals, not `players.json.fixtures`. It is
-independent of the main table's selectable Season–GW endpoint range and takes its own fixed
-page-wide rolling set of the latest five distinct season-qualified finalized GW labels across the forecast season and its
-immediate predecessor. It keeps every fixture leg in those gameweeks and presents the rows newest
-first (season, gameweek, kickoff, fixture descending). It shows `Match` (season/GW, fixture-time
+Players detail uses the same normalized observations and inclusive Season–GW keys as the main
+table by default. The per-player **Latest 5 GWs** option takes the last five keys of the same
+page-wide list without changing the endpoints. Both views retain every matching fixture leg and
+order rows by season, gameweek, kickoff and fixture descending. The initial five-row display
+limit counts fixtures. **Show all** reveals the remaining legs without changing the selected
+range or any aggregate. Detail shows `Match` (season/GW, fixture-time
 Club, and kickoff date), `Opp (H/A)`, followed by minutes/start, goals, assists,
 xG, xA,
 display-only fail-closed xGI, clean sheets, on-pitch goals conceded, saves, raw DC actions, xGC,

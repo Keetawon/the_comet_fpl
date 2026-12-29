@@ -201,13 +201,14 @@ export function actualGameweeksChronological(
 /**
  * Fixture-grain observations for an exact page-wide set of season/gameweek keys.
  *
- * Callers may pass the selectable main-table slice or the fixed latest-five expansion window.
+ * Callers may pass the selected main-table slice or the optional latest-five comparison.
  * Every double-gameweek leg is retained, and gaps are never backfilled separately for a player.
  */
 export function latestPlayerActualDetails(
   players: readonly SeasonalPlayerActualCollection[],
   selectedGameweeks: readonly ActualSeasonGameweek[],
 ): PlayerHistoricalFixture[] {
+  if (!selectedGameweeks.length || !players.length) return [];
   const selectedOrder = new Map(
     selectedGameweeks.map((gameweek, index) => [
       seasonGameweekKey(gameweek.season, gameweek.gw),
@@ -216,15 +217,16 @@ export function latestPlayerActualDetails(
   );
   return players
     .flatMap((player) =>
-      player.actuals.map((actual) => ({
-        ...actual,
-        season: player.season,
-        points_under_rules_2026_27: actual.points_under_rules_2026_27 ?? null,
-        outcome_status: actual.outcome_status ?? "finalized",
-        total_points_as_recorded: actual.total_points_as_recorded ?? null,
-      })),
+      player.actuals
+        .filter((actual) => selectedOrder.has(seasonGameweekKey(player.season, actual.gw)))
+        .map((actual) => ({
+          ...actual,
+          season: player.season,
+          points_under_rules_2026_27: actual.points_under_rules_2026_27 ?? null,
+          outcome_status: actual.outcome_status ?? "finalized",
+          total_points_as_recorded: actual.total_points_as_recorded ?? null,
+        })),
     )
-    .filter((row) => selectedOrder.has(seasonGameweekKey(row.season, row.gw)))
     .sort(
       (left, right) =>
         (selectedOrder.get(seasonGameweekKey(left.season, left.gw)) ??

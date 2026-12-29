@@ -113,11 +113,11 @@ cold-start selector changes only reporting eligibility over the directly publish
 flag. These selectors prevent a visible season/range or population change from reusing evidence
 resolved for a different page state.
 
-The Players and Fixture Matrix expanded rows have a separate, local rolling latest-five history
-that may cross from the forecast season into its immediate predecessor. It is display-only and does
-not follow the Players main-table endpoints or alter the deterministic fact packet. The main-table
-range may independently cross the same season boundary only through the explicit version-4
-selectors above. No expanded-row payload is sent to the optional renderer.
+Players detail defaults to the main table's selected Actual range. Range shortcuts set the same
+endpoints as a manual selection. Switching one player to **Latest 5 GWs** or revealing more
+fixtures with **Show all** changes only that expanded row. Neither action changes the version-4
+selectors or the deterministic fact packet. Fixture Matrix keeps its own local history controls.
+No expanded-row payload is sent to the optional renderer.
 Dashboard read-model schema v9's fixture-time player club/opponent/venue fields are likewise local
 expanded-row presentation evidence: they do not add an insight selector, enter the fact packet, or
 change insight request schema v4.

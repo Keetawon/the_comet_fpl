@@ -282,21 +282,20 @@ raw PMFs stay out of the bulk payload. It also publishes normalized finalized pl
 fixture actuals only for each published forecast season and its immediate predecessor when observed.
 The UI exposes explicit chronological `Actual from` / `Actual to` Season–GW endpoints over only the
 selected run's forecast season and its actually published immediate predecessor. It defaults and
-resets to the latest five page-wide finalized keys—at 2026-27 GW1, from 2025-26 GW35 through
-2026-27 GW1—then includes every published key between the selected endpoints without inventing
+resets to the latest five page-wide ended gameweeks, including labelled provisional observations.
+At 2026-27 GW1, for example, the range runs from 2025-26 GW35 through
+2026-27 GW1. It includes every published key between the selected endpoints without inventing
 absent gameweeks. A main-table aggregate crosses the season boundary only when those displayed
-endpoints explicitly do so. It excludes partial official
-gameweeks while retaining both double-gameweek legs, joins cross-season player rows only by stable
-`code`, and never backfills an individual player outside the shared range. On Players, that observed
+endpoints explicitly do so. It retains both double-gameweek legs and joins cross-season player
+rows only by stable `code`. It never backfills a player outside the shared range. That observed
 scope is shown once above compact stat headers, while a sortable raw
 `xP GW{Forecast From}` column defaults descending to support starter/bench review; complete DGW
-legs are summed, blanks are zero, and missing evidence remains unavailable. The expanded rows are
-a separate rolling-history view: they take the latest five distinct season-qualified finalized GWs
-across the forecast season and its immediate predecessor, newest first, while retaining every DGW
-fixture leg. Thus an expansion after 2026-27 GW1 shows 2026-27 GW1 and 2025-26 GW38 through GW35.
-That fixed expansion window is independent of the main table's selectable endpoint range. Player
-detail includes `Match` (season/GW, fixture-time Club, and kickoff date) plus `Opp (H/A)`, then
-observed xG/xA/xGI/DC/BPS. Those identities are resolved inside each season and reconciled to the
+legs are summed, blanks are zero, and missing evidence remains unavailable. Expand a player to see
+the fixtures behind the selected Actual range, newest first. The first five fixtures appear
+immediately. **Show all** reveals the remaining fixtures, including any extra double-gameweek legs.
+Switch that player's detail to **Latest 5 GWs** to compare recent form without changing the main
+table. Player detail includes `Match` (season/GW, fixture-time Club, and kickoff date) plus
+`Opp (H/A)`, then observed xG/xA/xGI/DC/BPS. Identities are resolved within each season against the
 exact fixture, whose kickoff is the canonical presentation timestamp, so a transferred player is
 never labelled from the selected forecast vintage's current club. Fixture Matrix detail includes
 opponent, venue, official
@@ -640,7 +639,7 @@ Tests marked `archive` need the built database; run `build_db` first or they ski
 | 2 | Stage B minutes model | frozen baselines/metrics/walk-forward harness complete; V1/V2/V3 development-evaluated (development-only, none promoted); V2 and V3 both fail the v1.2 starter-ranking gate — V3 wins every proper score but ranks starters worse, refuting the concentration-adaptive hypothesis |
 | 3 | Stages C/D player events + simulation | attacking V1 historical probe and team-coupled V2/V3 development-evaluated; exposure-weighted goals V4 (-0.44% vs baseline, ties V3) and assists V2 (+1.85% vs baseline, -0.11% vs the incumbent V1) each run once, development-only, neither promoted; Stage D v3 composer, prospective forecast, and the GW29-38 EV backtest all run and development-only, with the V1 comparator outscoring the V3 primary |
 | 3b | Stage E optimiser + prediction ledger | optimiser, stable input/decision artifacts, no-transfer repair, append-only forecast/outcome ledger, and private public-manager capture plus selling-value/free-transfer-aware transfer planning implemented development-only; horizon availability and future price/selling-value changes remain open |
-| 4 | BI semantic export + dashboard | semantic contract v5, atomic Parquet and schema-v9 static JSON, cumulative player endpoints, normalized prior/current-season player/team actuals with season-safe fixture-time player club/opponent identity, historical latest-five-GW expanded rows, player/team deep analytics, exact separate player/team monitoring, platform/custom plan separation, locks/exclusions, nine read-only analytic/decision routes, manager-aware Plan Builder, Squad Draft with optimized/current-team handoffs, and evidence-bound deterministic/optional AI summaries implemented development-only; real-deadline validation and authenticated hosted manager operation remain open |
+| 4 | BI semantic export + dashboard | semantic contract v5, atomic Parquet and schema-v9 static JSON, cumulative player endpoints, normalized prior/current-season player/team actuals with season-safe fixture-time player club/opponent identity, selected-range and latest-five player history, player/team deep analytics, exact separate player/team monitoring, platform/custom plan separation, locks/exclusions, nine read-only analytic/decision routes, manager-aware Plan Builder, Squad Draft with optimized/current-team handoffs, and evidence-bound deterministic/optional AI summaries implemented development-only; real-deadline validation and authenticated hosted manager operation remain open |
 | 5 | External competition calendar — only if Phase 2 shows lift | not started |
 
 Phase 3b is an addition to the original phasing, which ended Phase 3 at simulation and had no

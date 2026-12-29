@@ -1,7 +1,7 @@
 // Page smoke: the Players pivot renders from a read model without crashing -- one row
 // per player of the SELECTED vintage (never one per recorded run), player filters, the
-// availability overlay label, per-GW chip columns with blank slots, and expanded rolling
-// historical fixture observations across the current and immediately preceding seasons.
+// availability overlay label, per-GW chip columns with blank slots, and expanded fixture
+// observations for the selected period or the latest five ended gameweeks.
 
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -370,7 +370,7 @@ describe("PlayersPage", () => {
       ...horizonsData, players: [...horizonsData.players, { ...horizonsData.players[0], run_id: "run-b" }],
     });
     render(<PlayersPage />);
-    const first = () => screen.getAllByRole("button", { name: "Expand fixtures" })[0].closest("tr")!;
+    const first = () => screen.getAllByRole("button", { name: /^(Expand|Collapse) fixtures$/ })[0].closest("tr")!;
     expect(await screen.findByRole("radio", { name: "Adjusted" })).toBeChecked();
     expect(screen.getByText(/Published whole-gameweek GA probabilities stay the same when you switch xP basis/)).toBeVisible();
     expect(screen.getByRole("radiogroup", { name: /V3 player engine/ })).toHaveTextContent("V3.1 xP");
@@ -393,6 +393,7 @@ describe("PlayersPage", () => {
     expect(screen.getByText(/Original flag/)).toHaveTextContent(/d.*75%/);
     expect(screen.getByText(/If available 4.16/)).toBeVisible();
     expect(screen.getByText(/Adjusted 3.12/)).toBeVisible();
+    expect(screen.getByRole("table", { name: "Alpha recent actual fixtures" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Player" }));
     await user.click(screen.getByRole("radio", { name: "Adjusted" }));
     expect(first()).toHaveTextContent("Alpha");
@@ -539,7 +540,7 @@ describe("PlayersPage", () => {
     await user.click(screen.getByRole("checkbox", { name: "Doubtful" }));
     await user.keyboard("{Escape}");
     expect(screen.getByText(/AI explanation is unavailable while current FPL availability filters are active/)).toBeInTheDocument();
-    expect(screen.getByText("Alpha")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /^Alpha \(/ })).toBeInTheDocument();
     expect(JSON.stringify(players)).toBe(before);
   });
 
@@ -596,8 +597,8 @@ describe("PlayersPage", () => {
     expect(screen.getByRole("combobox", { name: "Actual to" })).toHaveTextContent("2026-27 GW1");
     expect(screen.queryByRole("combobox", { name: "Past form window" })).not.toBeInTheDocument();
     expect(
-      screen.getByText(/Forecast GWs filter upcoming fixtures and xP only/),
-    ).toHaveTextContent("Expanded rows also remain an independent fixed rolling latest-five view");
+      screen.getByText(/Actual from\/to sets the history for both the table and expanded players/),
+    ).toBeInTheDocument();
     expect(screen.getByText(/visible players have observations from 2026-27 GW1/)).toBeInTheDocument();
     expect(screen.getByText(/leads measured observed points in the selected range/)).toBeInTheDocument();
     expect(screen.getByRole("columnheader", { name: /xP GW1-5/ })).toBeInTheDocument();
@@ -1919,19 +1920,21 @@ describe("PlayersPage", () => {
     await user.click(screen.getByRole("combobox", { name: "Actual from" }));
     expect(screen.queryByRole("option", { name: "2024-25 GW38" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("option", { name: "2025-26 GW38" }));
-    expect(within(screen.getByText("Alpha").closest("tr")!).getByTitle("Observed G: 7"))
-      .toHaveTextContent("7");
+    const aggregate = within(screen.getByText("Alpha").closest("tr")!);
+    expect(aggregate.getByTitle("Observed G: 7")).toHaveTextContent("7");
 
-    await user.click(
-      within(screen.getByText("Alpha").closest("tr")!).getByRole("button", {
-        name: /expand fixtures/i,
-      }),
-    );
-    const detailHeading = await screen.findByText(/Alpha.*rolling latest five ended GWs/);
-    const detailTable = screen.getByRole("table", { name: "Alpha recent actual fixtures" });
-    expect(detailHeading.parentElement).toContainElement(detailTable);
-    expect(within(detailTable).getByText(/2025-26 GW35 · ALP/)).toBeInTheDocument();
-    expect(within(detailTable).queryByText(/2025-26 GW34/)).not.toBeInTheDocument();
+    await user.click(aggregate.getByRole("button", { name: /expand fixtures/i }));
+    const details = () => within(screen.getByRole("table", { name: "Alpha recent actual fixtures" }));
+    expect(details().getAllByText(/2026-27 GW1 · ALP/)).toHaveLength(2);
+    expect(details().getByText(/2025-26 GW38 · ALP/)).toBeInTheDocument();
+    expect(details().queryByText(/2025-26 GW35/)).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Latest 5 GWs" }));
+    expect(details().getByText(/2025-26 GW35 · ALP/)).toBeInTheDocument();
+    expect(details().queryByText(/2025-26 GW34/)).not.toBeInTheDocument();
+    expect(aggregate.getByTitle("Observed G: 7")).toHaveTextContent("7");
+    await user.click(screen.getByRole("button", { name: "Selected period" }));
+    expect(details().queryByText(/2025-26 GW35/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Clear filters" }));
     expect(screen.getByRole("combobox", { name: "Actual from" })).toHaveTextContent(
@@ -1939,7 +1942,116 @@ describe("PlayersPage", () => {
     );
   });
 
-  it("expands a row over the shared rolling five GWs across seasons with DGWs and gaps intact", async () => {
+  it("syncs expanded fixtures to Actual GW1–5 and resets the latest view on range changes", async () => {
+    const user = userEvent.setup();
+    const code = playersWithActuals[0].code;
+    vi.mocked(loadPlayerProvisionalActuals).mockClear();
+    vi.mocked(loadPlayerActuals).mockClear().mockResolvedValueOnce({
+      ...actualsData,
+      players: [
+        {
+          season: "2025-26",
+          code,
+          actuals: [actualFromForm({}, {
+            gw: 38, fixture: 938, kickoff_time: "2026-05-24T15:00:00Z",
+          })],
+        },
+        {
+          season: "2026-27",
+          code,
+          actuals: Array.from({ length: 17 }, (_, i) =>
+            actualFromForm({}, {
+              gw: i + 1,
+              fixture: 1001 + i,
+              kickoff_time: new Date(Date.UTC(2026, 7, 22 + 7 * i, 14)).toISOString(),
+            }),
+          ),
+        },
+      ],
+    });
+    render(<PlayersPage />);
+    const from = await screen.findByRole("combobox", { name: "Actual from" });
+    const to = screen.getByRole("combobox", { name: "Actual to" });
+    const button = (name: string | RegExp) => screen.getByRole("button", { name });
+    const shownGws = () =>
+      within(screen.getByRole("table", { name: "Alpha recent actual fixtures" }))
+        .getAllByText(/GW\d+ · ALP/).map(cell => cell.textContent?.match(/GW\d+/)?.[0]);
+    expect(from).toHaveTextContent("2026-27 GW13");
+    await user.click(button("Season"));
+    expect(from).toHaveTextContent(/^2026-27 GW1$/);
+    await user.click(to);
+    await user.click(screen.getByRole("option", { name: "2026-27 GW5" }));
+    expect(screen.queryByRole("table", { name: "Alpha recent actual fixtures" })).toBeNull();
+    await user.click(within(screen.getByText("Alpha").closest("tr")!).getByRole("button", {
+      name: "Expand fixtures",
+    }));
+    expect(button("Selected period")).toHaveAttribute("aria-pressed", "true");
+    expect(shownGws()).toEqual(["GW5", "GW4", "GW3", "GW2", "GW1"]);
+    await user.click(button("Latest 5 GWs"));
+    expect(button("Latest 5 GWs")).toHaveAttribute("aria-pressed", "true");
+    expect(shownGws()).toEqual(["GW17", "GW16", "GW15", "GW14", "GW13"]);
+    expect(to).toHaveTextContent("2026-27 GW5");
+
+    await user.click(button("Last 3"));
+    expect(button("Selected period")).toHaveAttribute("aria-pressed", "true");
+    expect(shownGws()).toEqual(["GW17", "GW16", "GW15"]);
+    await user.click(button("Last 10"));
+    expect(from).toHaveTextContent("2026-27 GW8");
+    expect(shownGws()).toHaveLength(5);
+    expect(screen.getByText("5 of 10 fixtures")).toBeInTheDocument();
+    expect(screen.getByText("Apps")).toHaveTextContent("Apps 10");
+    await user.click(button(/Show all/));
+    expect(shownGws()).toHaveLength(10);
+    expect(shownGws().at(-1)).toBe("GW8");
+    await user.click(button(/Show less/));
+    expect(shownGws()).toHaveLength(5);
+    await user.click(button("Last 5"));
+    expect(from).toHaveTextContent("2026-27 GW13");
+    expect(screen.queryByRole("button", { name: /Show all/ })).not.toBeInTheDocument();
+    expect(loadPlayerActuals).toHaveBeenCalledTimes(1);
+    expect(loadPlayerProvisionalActuals).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps comparison state local and leaves a player's missing selected GW empty", async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadPlayerActuals).mockResolvedValueOnce({
+      ...actualsData,
+      players: [
+        {
+          season: "2026-27",
+          code: playersWithActuals[0].code,
+          actuals: [actualFromForm({}, { gw: 1, fixture: 901 })],
+        },
+        {
+          season: "2026-27",
+          code: playersWithActuals[1].code,
+          actuals: [actualFromForm({}, {
+            gw: 2, fixture: 902, team_short_name: "BET", team_code: 102,
+            opponent_short_name: "ALP", opponent_team_code: 101,
+            kickoff_time: "2026-08-29T14:00:00Z",
+          })],
+        },
+      ],
+    });
+    render(<PlayersPage />);
+    await user.click(await screen.findByRole("combobox", { name: "Actual from" }));
+    await user.click(screen.getByRole("option", { name: "2026-27 GW2" }));
+    for (const name of ["Alpha", "Beta"]) {
+      await user.click(within(screen.getByText(name).closest("tr")!).getByRole("button", {
+        name: "Expand fixtures",
+      }));
+    }
+    const alpha = screen.getByRole("table", { name: "Alpha recent actual fixtures" });
+    const beta = screen.getByRole("table", { name: "Beta recent actual fixtures" });
+    expect(alpha).toHaveTextContent("No ended fixtures in this period.");
+    expect(beta).toHaveTextContent("2026-27 GW2 · BET");
+    await user.click(within(alpha.closest("td")!).getByRole("button", { name: "Latest 5 GWs" }));
+    expect(alpha).toHaveTextContent("2026-27 GW1 · ALP");
+    expect(within(beta.closest("td")!).getByRole("button", { name: "Selected period" }))
+      .toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("expands the default five GWs across seasons with DGWs and gaps intact", async () => {
     const user = userEvent.setup();
     const alpha = playersWithActuals[0];
     vi.mocked(loadPlayerActuals).mockResolvedValueOnce({
@@ -2038,9 +2150,8 @@ describe("PlayersPage", () => {
     expect(alphaRow).not.toBeNull();
     await user.click(within(alphaRow!).getByRole("button", { name: /expand fixtures/i }));
 
-    const detailHeading = await screen.findByText(/Alpha.*rolling latest five ended GWs/);
     const detailTable = screen.getByRole("table", { name: "Alpha recent actual fixtures" });
-    expect(detailHeading.parentElement).toContainElement(detailTable);
+    expect(detailTable.closest("td")).toHaveTextContent(/Alpha.*2025-26 GW35.*2026-27 GW1.*newest first/i);
     const detail = within(detailTable);
     expect(detail.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
       "Match",
@@ -2120,7 +2231,7 @@ describe("PlayersPage", () => {
     const alphaRow = screen.getByText("Alpha").closest("tr");
     await user.click(within(alphaRow!).getByRole("button", { name: /expand fixtures/i }));
     expect(
-      await screen.findByText("No ended fixture history exists in the rolling latest-five-GW window."),
+      await screen.findByText("No ended fixtures in this period."),
     ).toBeInTheDocument();
     expect(screen.queryByText("Club λ for")).not.toBeInTheDocument();
   });
