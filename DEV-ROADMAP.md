@@ -7,8 +7,10 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 **30 December 2026 · Key-player absence.** The [study](docs/key-players-game-theory.md)
 confirms on held-out seasons that losing creative credit lowers a club's xG. Its gain
 over V3's headcount rule passed the registered gate but is not robust to the bootstrap
-seed, so production is unchanged. Next, with owner approval: shadow an attack-only
-credit rule and test removing V3's defensive absence penalty.
+seed, so production is unchanged. The owner chose a Summary-page notice instead of a
+model change. It names five key players per club, who is out or doubtful and whether
+the attack may suffer. It changes no xP. Testing the removal of V3's defensive absence
+penalty still needs owner approval.
 
 **23 December 2026 · V3 goalkeeper bonus.** Production config v2 keeps keeper CBI,
 tackles and recoveries in `comet_v3_full_engine`'s fitted BPS residual on both arms.

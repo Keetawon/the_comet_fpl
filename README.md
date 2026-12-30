@@ -2,6 +2,7 @@
 
 [Key players](docs/key-players-game-theory.md) measures what a club loses when a
 leading creator is missing and lists the most critical players at all 20 clubs.
+The dashboard's Summary page shows who is out before each gameweek.
 The scheduled forecast is unchanged.
 
 [Comet V3.1 assist allocation](docs/comet-v3-1-assists-readout.md) compares

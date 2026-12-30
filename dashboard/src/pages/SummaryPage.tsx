@@ -15,6 +15,7 @@ import { FixtureTicker } from "@/components/FixtureTicker";
 import { VintageSelect } from "@/components/VintageSelect";
 import { SummaryRestTable } from "@/components/SummaryRestTable";
 import { SummaryGwBriefing } from "@/components/SummaryGwBriefing";
+import { KeyPlayerNotice } from "@/components/KeyPlayerNotice";
 import { NewsFeed } from "@/components/NewsFeed";
 import { PublicationStatus } from "@/components/PublicationStatus";
 import {
@@ -265,6 +266,7 @@ export function SummaryPage() {
         </div>
       </header>
       <SummaryGwBriefing teams={view.teams} players={view.players} schedule={state.schedule} run={view.run} gw={view.nextGw} />
+      <KeyPlayerNotice players={view.players} schedule={state.schedule} season={view.run.season} gw={view.nextGw} />
 
       <div className="grid min-w-0 items-start gap-4 xl:grid-cols-12">
         <div className="min-w-0 xl:col-span-7"><SummaryRestTable players={view.topNext} gw={view.nextGw} /></div>

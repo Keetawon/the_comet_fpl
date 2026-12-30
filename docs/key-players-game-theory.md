@@ -112,6 +112,36 @@ the club's own attack only. Defenders appear for what they create, not for how t
   GW16 but has 44.2% over ten matches. Credit fades gradually instead, as the club's rating
   absorbs an absence.
 
+## Summary page notice
+
+The owner chose a reader notice over a model change (30 December 2026). The dashboard's Summary
+page now lists five key players per club and says which are out or doubtful. It does not change
+xP, a forecast or an optimizer input.
+
+**Its share is not the credit in the table above.** That credit fades while a player is out,
+because the club's rating absorbs the loss, so Saka shows 7% after ten missed matches. A reader
+wants to know how much he matters when he plays. The notice therefore divides his xG + xA by
+Arsenal's total in the matches he played this season: 23%, ahead of Ødegaard 15%, Havertz 12%,
+Madueke 10% and Rice 8% (30 December, before GW19).
+
+| Key-player share with zero minutes | Sides | xG against all five available | Goals |
+|---|---:|---:|---:|
+| Under 10% | 293 | -4.7% (-11.0 to +1.6) | -7.3% (-16.1 to +2.1) |
+| 10–20% | 754 | -2.0% (-6.5 to +2.8) | -3.3% (-10.0 to +4.4) |
+| 20% or more | 666 | -7.8% (-12.2 to -2.7) | -9.5% (-16.5 to -2.0) |
+
+This is a [descriptive check](../results/key_player_notice_v1.json) over 2022-23 to 2026-27 GW17,
+relative to V3's uncorrected rate. It was run after the study and is not a new gate. It uses
+players who got zero minutes, while the notice uses FPL flags before the deadline.
+
+- **May hurt their attack:** key players who are out total 20% or more.
+- **Fitness watch:** the total reaches 20% only if the doubtful players also miss out.
+- **Effect unclear:** someone is out but the total stays below 20%.
+- Other regular starters with a flag are named without an effect, which matters most for
+  defenders and holding midfielders.
+- Players FPL marks `u` have left the squad and are not counted. Clubs appear after four matches
+  with measured xG.
+
 ## Limits
 
 - Zero minutes includes rest and rotation. Clubs may rest leaders in matches that differ in other
@@ -133,8 +163,7 @@ does not change the mart.
 
 ## Next steps, each needing owner approval
 
-1. Shadow an attack-only credit rule beside V3 from GW19, scored on real pre-deadline absences.
-   Preregister the 20% threshold as its own hypothesis.
+1. The attack-only shadow rule proposed earlier is dropped. The owner chose the notice instead.
 2. Test removing V3's defensive absence penalty. It is the clearest weakness found here, but the
    evidence is post-hoc.
 3. For defenders and midfield anchors, collect passing or on-ball value data first.
@@ -148,6 +177,8 @@ python -m fpl.jobs.load_snapshots --db fpl.duckdb \
 python scripts/key_player_study.py develop --db fpl.duckdb
 python scripts/key_player_study.py report --db fpl.duckdb \
   --as-of 2026-12-30T00:00:00+00:00 --out key_players.json
+python scripts/key_player_study.py notice --db fpl.duckdb \
+  --as-of 2026-12-30T00:00:00+00:00 --out notice.json
 ```
 
 `evaluate` refuses to run again while the held-out result exists.

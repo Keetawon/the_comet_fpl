@@ -147,3 +147,26 @@ def test_a_second_evaluation_is_refused(tmp_path: Path, monkeypatch: pytest.Monk
     monkeypatch.setattr(study, "RESULT", done)
     with pytest.raises(SystemExit):
         study.main(["evaluate", "--db", str(tmp_path / "none.duckdb")])
+
+
+def test_notice_share_uses_played_matches_and_waits_for_four() -> None:
+    league = _league()
+    cutoff = {gw: (START + timedelta(days=7 * (gw - 1))).timestamp() for gw in range(1, 10)}
+    # Week 6: the leading forward (0.5 xG of 0.05 * (5 + ... + 10)) is out for the first time.
+    lost = study.notice_lost_share(league, "2023-24", 50, 10, cutoff[6])
+    assert lost == pytest.approx(10 / 45)
+    # Week 7: he is back, and his missed match leaves his own share unchanged.
+    assert study.notice_lost_share(league, "2023-24", 60, 10, cutoff[7]) == 0.0
+    assert study.notice_lost_share(league, "2023-24", 30, 10, cutoff[4]) is None
+
+
+def test_notice_share_ignores_later_results() -> None:
+    cutoff = (START + timedelta(days=35)).timestamp()
+    shares = [
+        [
+            study.notice_lost_share(_league(tamper), "2023-24", fixture, team, cutoff)
+            for fixture, team in ((50, 10), (50, 40), (51, 20), (51, 30))
+        ]
+        for tamper in (None, 7)
+    ]
+    assert shares[0] == shares[1]

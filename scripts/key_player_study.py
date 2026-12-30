@@ -3,6 +3,7 @@
     python scripts/key_player_study.py develop  --db fpl.duckdb
     python scripts/key_player_study.py evaluate --db fpl.duckdb   # once, clean worktree
     python scripts/key_player_study.py report   --db fpl.duckdb --out key_players.json
+    python scripts/key_player_study.py notice   --db fpl.duckdb   # dashboard notice, descriptive
 
 The database is ``fpl.jobs.build_db`` plus the finalized 2026-27 player-history package and
 a daily capture loaded with ``fpl.jobs.load_snapshots``. It is opened read-only. The replay is
@@ -661,9 +662,86 @@ def report(
     }
 
 
+NOTICE_KEY_PLAYERS = 5
+NOTICE_BANDS = {"under_10": (1e-9, 0.1), "10_to_20": (0.1, 0.2), "20_plus": (0.2, math.inf)}
+
+
+def notice_lost_share(
+    league: League, season: str, fixture: int, team: int, cutoff: float
+) -> float | None:
+    """Share of the club's five key players who then played zero minutes.
+
+    The definition used by ``dashboard/src/lib/keyPlayers.ts``: xG + xA over the club's total
+    in the matches the player appeared in, current season only. ``None`` before the club has
+    four matches with measured xG, when the dashboard shows nothing.
+    """
+    history = [
+        league.lineups[(season, m["fixture"], team)]
+        for m in league.by_team[team]
+        if m["season"] == season and m["ko"] < cutoff and m["xg"] is not None
+    ]
+    if len(history) < MIN_PRIOR_MATCHES:
+        return None
+    own: dict[int, float] = defaultdict(float)
+    club: dict[int, float] = defaultdict(float)
+    starts: dict[int, int] = defaultdict(int)
+    for sheet in history:
+        involvement = math.fsum(r["xg"] + r["xa"] for r in sheet.values())
+        for code, r in sheet.items():
+            if r["minutes"]:
+                own[code] += r["xg"] + r["xa"]
+                club[code] += involvement
+                starts[code] += r["starts"]
+    roster = league.lineups[(season, fixture, team)]
+    needed = min(4, len(history) // 2)
+    shares = sorted(
+        (-own[c] / club[c], c) for c in own if club[c] > 0 and starts[c] >= needed and c in roster
+    )
+    return -math.fsum(s for s, c in shares[:NOTICE_KEY_PLAYERS] if roster[c]["minutes"] == 0)
+
+
+def notice(league: League, seasons: Sequence[str], draws: int = 2000) -> Row:
+    """Output relative to V3's rate, against sides with all five key players. Descriptive."""
+    sides = replay(league, seasons)
+    cutoffs: dict[tuple[str, int], float] = defaultdict(lambda: math.inf)
+    for m in league.matches:
+        cutoffs[(m["season"], m["gw"])] = min(cutoffs[(m["season"], m["gw"])], m["ko"])
+    for r in sides:
+        cutoff = cutoffs[(r["season"], r["gw"])]
+        r["lost"] = notice_lost_share(league, r["season"], r["fixture"], r["team"], cutoff)
+    sides = [r for r in sides if r["lost"] is not None]
+    complete = [r for r in sides if r["lost"] == 0.0]
+
+    def change(band: Sequence[Row], target: str) -> Row:
+        clusters: dict[tuple[str, int], list[float]] = defaultdict(lambda: [0.0] * 4)
+        for offset, rows in ((0, band), (2, complete)):
+            for r in rows:
+                cell = clusters[(r["season"], r["fixture"])]
+                cell[offset] += r[target]
+                cell[offset + 1] += r["rate"]
+
+        def pct(cells: Sequence[list[float]]) -> float:
+            y, rate, y0, rate0 = (math.fsum(c[i] for c in cells) for i in range(4))
+            return 100.0 * (y / rate / (y0 / rate0) - 1.0)
+
+        cells = list(clusters.values())
+        rng = random.Random(20261230)
+        means = sorted(pct(rng.choices(cells, k=len(cells))) for _ in range(draws))
+        return {
+            "change_pct": pct(cells),
+            "ci95": [means[int(0.025 * draws)], means[int(0.975 * draws) - 1]],
+        }
+
+    bands: Row = {}
+    for name, (low, high) in NOTICE_BANDS.items():
+        band = [r for r in sides if low <= r["lost"] < high]
+        bands[name] = {"sides": len(band), **{t: change(band, t) for t in ("xg", "goals")}}
+    return {"seasons": list(seasons), "complete_sides": len(complete), "lost_share": bands}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0] if __doc__ else None)
-    parser.add_argument("command", choices=("develop", "evaluate", "report"))
+    parser.add_argument("command", choices=("develop", "evaluate", "report", "notice"))
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--snapshots", type=Path, default=REPO / "snapshots")
     parser.add_argument("--as-of", type=datetime.fromisoformat, default=None)
@@ -699,6 +777,8 @@ def main(argv: list[str] | None = None) -> int:
             "arms": config["arms"],
             **evaluate(league, config, args.snapshots),
         }
+    elif args.command == "notice":
+        document = notice(league, SEASONS[1:])
     else:
         document = report(con, league, config, as_of, args.snapshots)
     text = json.dumps(document, indent=2, allow_nan=False, ensure_ascii=False) + "\n"
