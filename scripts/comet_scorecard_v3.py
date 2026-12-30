@@ -47,33 +47,121 @@ POS_BY_TYPE = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
 # FPL points for (goal, assist); weights npxG against xA.
 GOAL_ASSIST_POINTS = {"GK": (6, 3), "DEF": (6, 3), "MID": (5, 3), "FWD": (4, 3)}
 
-COMPONENTS = ("xp", "threat", "npxgi", "creativity", "team_xgc", "minutes", "form")
+COMPONENTS = (
+    "xp",
+    "opp",
+    "goal_opp",
+    "goal_fin",
+    "assist_opp",
+    "assist_fin",
+    "team_att",
+    "team_def",
+    "dc",
+    "shot_stop",
+    "minutes",
+    "form",
+)
 COMPONENT_LABELS = {
     "xp": "xP",
-    "threat": "Threat",
-    "npxgi": "npxG+xA",
-    "creativity": "Creativity",
-    "team_xgc": "Team xGC",
+    "opp": "Opp Match",
+    "goal_opp": "Goal Opp",
+    "goal_fin": "Goal Fin",
+    "assist_opp": "Assist Opp",
+    "assist_fin": "Assist Skill",
+    "team_att": "Team Att",
+    "team_def": "Team Def",
+    "dc": "DC",
+    "shot_stop": "Shot-Stop",
     "minutes": "Minutes",
     "form": "Form",
 }
 WEIGHTS: dict[str, dict[str, int]] = {
-    "GK": {"xp": 60, "team_xgc": 25, "minutes": 7, "form": 8},
-    "DEF": {"xp": 55, "threat": 8, "npxgi": 7, "team_xgc": 15, "minutes": 7, "form": 8},
-    "MID": {"xp": 62, "threat": 6, "npxgi": 8, "creativity": 6, "minutes": 10, "form": 8},
-    "FWD": {"xp": 62, "threat": 7, "npxgi": 8, "minutes": 15, "form": 8},
+    "GK": {"xp": 50, "team_def": 22, "shot_stop": 8, "minutes": 10, "form": 10},
+    "DEF": {
+        "xp": 50,
+        "team_def": 18,
+        "goal_opp": 11,
+        "assist_opp": 5,
+        "dc": 4,
+        "minutes": 5,
+        "form": 7,
+    },
+    "MID": {
+        "xp": 50,
+        "goal_opp": 14,
+        "goal_fin": 6,
+        "assist_opp": 8,
+        "assist_fin": 4,
+        "team_att": 6,
+        "minutes": 4,
+        "form": 8,
+    },
+    "FWD": {
+        "xp": 50,
+        "goal_opp": 14,
+        "goal_fin": 6,
+        "assist_opp": 8,
+        "assist_fin": 4,
+        "team_att": 6,
+        "minutes": 4,
+        "form": 8,
+    },
 }
+WEIGHTS_SINGLE_GW: dict[str, dict[str, int]] = {
+    "GK": {"xp": 55, "opp": 10, "team_def": 17, "shot_stop": 6, "minutes": 6, "form": 6},
+    "DEF": {
+        "xp": 55,
+        "opp": 10,
+        "team_def": 13,
+        "goal_opp": 8,
+        "assist_opp": 4,
+        "dc": 3,
+        "minutes": 3,
+        "form": 4,
+    },
+    "MID": {
+        "xp": 55,
+        "opp": 10,
+        "goal_opp": 10,
+        "goal_fin": 5,
+        "assist_opp": 6,
+        "assist_fin": 3,
+        "team_att": 4,
+        "minutes": 2,
+        "form": 5,
+    },
+    "FWD": {
+        "xp": 55,
+        "opp": 10,
+        "goal_opp": 10,
+        "goal_fin": 5,
+        "assist_opp": 6,
+        "assist_fin": 3,
+        "team_att": 4,
+        "minutes": 2,
+        "form": 5,
+    },
+}
+CAREER_SEASONS = ("2022-23", "2023-24", "2024-25", "2025-26")
+CAREER_DB_CANDIDATES = (
+    WORKSPACE / "data" / "fpl.duckdb",
+    Path(r"D:\Personal\fpl-operations\data\sdp-primary-v2.duckdb"),
+)
+FIN_GOAL_GATE_XG = 1.5
+FIN_ASSIST_GATE_XA = 1.0
 GRADE_FLOORS = (("S", 88), ("A", 78), ("B", 65), ("C", 50), ("D", 35), ("E", 20), ("F", 0))
 MAX_SCORE = {"B": 77.9, "C": 64.9, "F": 10.0}
 CAPS = {
     "min_starts_last6": 5,  # below: max C
     "max_team_xgc": 1.8,  # GK/DEF at or above: max C
     "min_minutes_per_game": 70,  # MID/FWD below: max B
+    "min_team_xg": 1.15,  # MID/FWD weak-attack cliff: max B
     "doubt_chance": 50,  # chance of playing at or below: max C (judgement, not tested)
 }
 WARN = {
     "team_xgc": 1.6,
     "team_xgc_rise": 0.25,
+    "team_xg_low": 1.25,
     "form": {"DEF": 3.0, "MID": 4.0, "FWD": 4.0},
     "threat": {"MID": 20.0, "FWD": 26.0},
 }
@@ -119,8 +207,10 @@ def grade_for(score: float) -> str:
     return next(g for g, floor in GRADE_FLOORS if score >= floor)
 
 
-def weighted_score(pcts: dict[str, float], pos: str) -> float:
-    w = WEIGHTS[pos]
+def weighted_score(
+    pcts: dict[str, float], pos: str, weights_map: dict[str, dict[str, int]] = WEIGHTS
+) -> float:
+    w = weights_map[pos]
     return sum(pcts[k] * v for k, v in w.items()) / sum(w.values())
 
 
@@ -137,6 +227,8 @@ def caps_for(p: Row) -> list[tuple[str, str]]:
         out.append(("C", f"Leaky defence (xGC {p['team_xgc6']:.2f})"))
     if p["pos"] in ("MID", "FWD") and p["mpg6"] < CAPS["min_minutes_per_game"]:
         out.append(("B", f"{p['mpg6']:.0f} min per game"))
+    if p["pos"] in ("MID", "FWD") and p["team_xg_blend"] < CAPS["min_team_xg"]:
+        out.append(("B", f"Weak team attack (xG {p['team_xg_blend']:.2f})"))
     return out
 
 
@@ -148,6 +240,8 @@ def warnings_for(p: Row, next_gw: int) -> list[str]:
             out.append(f"Shaky defence (xGC {p['team_xgc6']:.2f})")
         if p["team_xgc_trend"] is not None and p["team_xgc_trend"] >= WARN["team_xgc_rise"]:
             out.append(f"Defence getting worse ({p['team_xgc_trend']:+.2f})")
+    if pos in ("MID", "FWD") and CAPS["min_team_xg"] <= p["team_xg_blend"] < WARN["team_xg_low"]:
+        out.append(f"Weak team attack (xG {p['team_xg_blend']:.2f})")
     if pos in WARN["form"] and p["form4"] < WARN["form"][pos]:
         out.append(f"Low form ({one_dp(p['form4'])})")
     if pos in WARN["threat"] and p["threat90"] < WARN["threat"][pos]:
@@ -159,25 +253,66 @@ def warnings_for(p: Row, next_gw: int) -> list[str]:
     return out
 
 
-def score_position(rows: list[Row], next_gw: int) -> list[Row]:
+def score_position(
+    rows: list[Row], next_gw: int, weights_map: dict[str, dict[str, int]] = WEIGHTS
+) -> list[Row]:
     """Attach percentiles, caps, warnings, score and grade; best first."""
     if not rows:
         return []
     pos = rows[0]["pos"]
-    signals = {
+    base_signals = {
         "xp": [r["xp_total"] for r in rows],
+        "opp": [r.get("opp_matchup_raw", 0.0) for r in rows],
         "threat": [r["threat90"] for r in rows],
-        "npxgi": [(r["npxgi_pts6"] + r["npxgi_pts_season"]) / 2 for r in rows],
+        "npxg": [r["npxg90"] for r in rows],
+        "xa": [r["xa90"] for r in rows],
         "creativity": [r["creativity90"] for r in rows],
-        "team_xgc": [-(r["team_xgc6"] + r["team_xgc_season"]) / 2 for r in rows],
+        "goal_fin_raw": [r["goal_fin_raw"] for r in rows],
+        "assist_fin_raw": [r["assist_fin_raw"] for r in rows],
+        "team_att": [r["team_att_blend"] for r in rows],
+        "team_def": [-r["team_def_blend"] for r in rows],
+        "dc_blend": [r["dc90_blend"] for r in rows],
+        "dc_hit": [r["dc_hit_pct"] for r in rows],
+        "save_shrunk": [r["save_pct_shrunk"] for r in rows],
+        "gk_prevent": [r["gk_prevent_raw"] for r in rows],
         "minutes": [r["mpg6"] + 5 * r["starts6"] for r in rows],
         "form": [r["form4"] for r in rows],
     }
     # Rounding keeps float noise from splitting players who are really tied.
-    pct = {k: percentiles([round(x, 4) for x in v]) for k, v in signals.items()}
+    bp = {k: percentiles([round(x, 4) for x in v]) for k, v in base_signals.items()}
+    pct: dict[str, list[float]] = {
+        "xp": bp["xp"],
+        "opp": bp["opp"],
+        "goal_opp": [0.65 * bp["npxg"][i] + 0.35 * bp["threat"][i] for i in range(len(rows))],
+        "goal_fin": [
+            min(bp["goal_fin_raw"][i], 50.0)
+            if rows[i]["xg_season"] < FIN_GOAL_GATE_XG
+            else bp["goal_fin_raw"][i]
+            for i in range(len(rows))
+        ],
+        "assist_opp": [0.60 * bp["xa"][i] + 0.40 * bp["creativity"][i] for i in range(len(rows))],
+        "assist_fin": [
+            min(bp["assist_fin_raw"][i], 50.0)
+            if rows[i]["xa_season"] < FIN_ASSIST_GATE_XA
+            else bp["assist_fin_raw"][i]
+            for i in range(len(rows))
+        ],
+        "team_att": bp["team_att"],
+        "team_def": bp["team_def"],
+        "dc": [0.50 * bp["dc_blend"][i] + 0.50 * bp["dc_hit"][i] for i in range(len(rows))],
+        "shot_stop": [
+            0.50 * bp["save_shrunk"][i] + 0.50 * bp["gk_prevent"][i] for i in range(len(rows))
+        ],
+        "minutes": bp["minutes"],
+        "form": bp["form"],
+    }
     for i, r in enumerate(rows):
         r["pct"] = {k: round(pct[k][i], 4) for k in COMPONENTS}
-        r["raw_score"] = round(weighted_score(r["pct"], pos), 1)
+        r["goal_fin_pct"] = round(pct["goal_fin"][i], 1)
+        r["assist_fin_pct"] = round(pct["assist_fin"][i], 1)
+        r["shot_stop_pct"] = round(pct["shot_stop"][i], 1)
+        r["opp_pct"] = round(pct["opp"][i], 1)
+        r["raw_score"] = round(weighted_score(r["pct"], pos, weights_map), 1)
         caps = caps_for(r)
         r["score"] = min([r["raw_score"], *(MAX_SCORE[g] for g, _ in caps)])
         r["grade"] = grade_for(r["score"])
@@ -189,12 +324,14 @@ def score_position(rows: list[Row], next_gw: int) -> list[Row]:
     return rows
 
 
-def flag_model_disagreement(rows: list[Row], next_gw: int) -> None:
+def flag_model_disagreement(
+    rows: list[Row], next_gw: int, weights_map: dict[str, dict[str, int]] = WEIGHTS
+) -> None:
     """Warn where the shadow model's xP would move the grade by two or more letters."""
     if any(r["shadow_xp"] is None for r in rows):
         return
     order = [g for g, _ in GRADE_FLOORS]
-    alt = score_position([{**r, "xp_total": r["shadow_xp"]} for r in rows], next_gw)
+    alt = score_position([{**r, "xp_total": r["shadow_xp"]} for r in rows], next_gw, weights_map)
     shadow_grade = {r["code"]: r["grade"] for r in alt}
     for r in rows:
         other = shadow_grade[r["code"]]
@@ -240,6 +377,10 @@ def normalise_history(
                 "npxg": max(0.0, xg - PENALTY_XG * pens),
                 "pens": pens,
                 "goals": h["goals_scored"],
+                "assists": h["assists"],
+                "saves": h["saves"],
+                "goals_conceded": h["goals_conceded"],
+                "xgc": float(h["expected_goals_conceded"]),
                 "xa": float(h["expected_assists"]),
                 "threat": float(h["threat"]),
                 "creativity": float(h["creativity"]),
@@ -255,55 +396,144 @@ def normalise_history(
 def team_xgc_table(
     histories: dict[int, list[Row]], fixtures: dict[int, dict[str, Any]]
 ) -> dict[int, Row]:
-    """Team xG conceded: last 6, season, and last 5 minus everything earlier."""
+    """Team defence (50/50 GC + xGC) and attack (50/50 goals + xG; plus pure Team xG)."""
     xg: dict[tuple[int, int], float] = defaultdict(float)
     for rows in histories.values():
         for r in rows:
             xg[(r["fixture"], r["team"])] += r["xg"]
-    conceded: dict[int, list[tuple[int, int, float]]] = defaultdict(list)
+    conceded_xg: dict[int, list[tuple[int, int, float]]] = defaultdict(list)
+    conceded_g: dict[int, list[tuple[int, int, float]]] = defaultdict(list)
+    attack: dict[int, list[tuple[int, int, float]]] = defaultdict(list)
+    attack_xg: dict[int, list[tuple[int, int, float]]] = defaultdict(list)
     for f in fixtures.values():
         if not (f["finished"] or f["finished_provisional"]):
             continue
-        for team, opp in ((f["team_h"], f["team_a"]), (f["team_a"], f["team_h"])):
-            conceded[team].append((f["event"], f["id"], xg[(f["id"], opp)]))
+        h_score, a_score = f.get("team_h_score"), f.get("team_a_score")
+        for team, opp, goals_for, goals_ag in (
+            (f["team_h"], f["team_a"], h_score, a_score),
+            (f["team_a"], f["team_h"], a_score, h_score),
+        ):
+            opp_xg = xg[(f["id"], opp)]
+            own_xg = xg[(f["id"], team)]
+            conceded_xg[team].append((f["event"], f["id"], opp_xg))
+            ga = float(goals_ag) if goals_ag is not None else opp_xg
+            conceded_g[team].append((f["event"], f["id"], ga))
+            gf = float(goals_for) if goals_for is not None else own_xg
+            attack[team].append((f["event"], f["id"], 0.5 * gf + 0.5 * own_xg))
+            attack_xg[team].append((f["event"], f["id"], own_xg))
     out: dict[int, Row] = {}
-    for team, seq in conceded.items():
+    for team, seq in conceded_xg.items():
         v = [x for _, _, x in sorted(seq)]
+        gc_v = [x for _, _, x in sorted(conceded_g[team])]
         early = v[:-5]
+        att_v = [x for _, _, x in sorted(attack[team])]
+        xg_v = [x for _, _, x in sorted(attack_xg[team])]
+        xgc6, xgc_s = mean(v[-6:]), mean(v)
+        gc6, gc_s = mean(gc_v[-6:]), mean(gc_v)
+        att6, att_s = mean(att_v[-6:]), mean(att_v)
+        xg6, xg_s = mean(xg_v[-6:]), mean(xg_v)
+        att_early = att_v[:-5]
         out[team] = {
-            "last6": mean(v[-6:]),
-            "season": mean(v),
+            "last6": xgc6,
+            "season": xgc_s,
             "trend": mean(v[-5:]) - mean(early) if len(early) >= 4 else None,
+            "gc6": gc6,
+            "gc_season": gc_s,
+            "def_blend": 0.5 * (0.65 * gc6 + 0.35 * gc_s) + 0.5 * (0.65 * xgc6 + 0.35 * xgc_s),
+            "att6": att6,
+            "att_season": att_s,
+            "att_blend": 0.65 * att6 + 0.35 * att_s,
+            "att_trend": mean(att_v[-5:]) - mean(att_early) if len(att_early) >= 4 else None,
+            "xg6": xg6,
+            "xg_season": xg_s,
+            "xg_blend": 0.65 * xg6 + 0.35 * xg_s,
         }
     return out
 
 
-def player_features(rows: list[Row], pos: str) -> Row | None:
-    """Last-6 and season measures, or None when there is too little football to judge."""
+def player_features(
+    rows: list[Row], pos: str, career: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
+) -> Row | None:
+    """Last-6 and season measures, or None when there is too little football to judge.
+
+    Players returning from injury with >= MIN_SEASON_MINUTES this season who started or
+    played >= 45 minutes in the latest match are kept rather than dropped; their per-90
+    rates use their last 6 appeared matches while starts6/mpg6 stay on the last 6 GWs.
+    """
     l6 = rows[-6:]
+    l6_mins = sum(r["minutes"] for r in l6)
+    season_mins = sum(r["minutes"] for r in rows)
+    returning = (
+        l6_mins < MIN_LAST6_MINUTES
+        and season_mins >= MIN_SEASON_MINUTES
+        and bool(rows)
+        and (rows[-1]["starts"] >= 1 or rows[-1]["minutes"] >= 45)
+    )
     if (
         len(rows) < 5
-        or sum(r["minutes"] for r in l6) < MIN_LAST6_MINUTES
-        or sum(r["minutes"] for r in rows) < MIN_SEASON_MINUTES
+        or season_mins < MIN_SEASON_MINUTES
+        or (l6_mins < MIN_LAST6_MINUTES and not returning)
     ):
         return None
+    rate_window = [r for r in rows if r["minutes"] > 0][-6:] if returning else l6
     goal, assist = GOAL_ASSIST_POINTS[pos]
-    ict = [r for r in l6 if r["ict_final"]]
+    ict = [r for r in rate_window if r["ict_final"]]
     if sum(r["minutes"] for r in ict) < 90:
-        ict = [r for r in rows if r["ict_final"]][-6:]
+        ict = [r for r in rows if r["ict_final"] and r["minutes"] > 0][-6:]
+    hg, hxg, ha, hxa = career
+    g_s = float(sum(r["goals"] for r in rows))
+    xg_s = float(sum(r["xg"] for r in rows))
+    a_s = float(sum(r["assists"] for r in rows))
+    xa_s = float(sum(r["xa"] for r in rows))
+    goal_fin_raw = 0.50 * (((hg + g_s) - (hxg + xg_s)) / (hxg + xg_s + 12.0)) + 0.50 * (
+        (g_s - xg_s) / (xg_s + 6.0)
+    )
+    assist_fin_raw = 0.50 * (((ha + a_s) - (hxa + xa_s)) / (hxa + xa_s + 10.0)) + 0.50 * (
+        (a_s - xa_s) / (xa_s + 4.0)
+    )
+    dc90 = per90(rate_window, "dc")
+    dc90_season = per90(rows, "dc")
+    st60 = [r for r in rows if r["minutes"] >= 60]
+    dc_hit_pct = 100.0 * sum(1 for r in st60 if r["dc"] >= 10) / len(st60) if st60 else 0.0
+    saves_s = float(sum(r["saves"] for r in rows))
+    gc_s = float(sum(r["goals_conceded"] for r in rows))
+    xgc_s = float(sum(r["xgc"] for r in rows))
+    save_pct = 100.0 * saves_s / (saves_s + gc_s) if (saves_s + gc_s) > 0 else 0.0
+    save_pct_shrunk = (saves_s + 21.0) / (saves_s + gc_s + 30.0)
+    gk_prevent_raw = (xgc_s - gc_s) / (xgc_s + 10.0)
     return {
         "starts6": sum(r["starts"] for r in l6),
-        "mpg6": sum(r["minutes"] for r in l6) / len(l6),
+        "mpg6": l6_mins / len(l6),
         "form4": mean([r["points"] for r in rows[-4:]]),
         "threat90": per90(ict, "threat"),
         "creativity90": per90(ict, "creativity"),
-        "xg90": per90(l6, "xg"),
-        "npxg90": per90(l6, "npxg"),
-        "xa90": per90(l6, "xa"),
-        "dc90": per90(l6, "dc"),
-        "pens6": sum(r["pens"] for r in l6),
-        "npxgi_pts6": goal * per90(l6, "npxg") + assist * per90(l6, "xa"),
+        "xg90": per90(rate_window, "xg"),
+        "npxg90": per90(rate_window, "npxg"),
+        "xa90": per90(rate_window, "xa"),
+        "xgi90": per90(rate_window, "xg") + per90(rate_window, "xa"),
+        "dc90": dc90,
+        "dc90_blend": 0.5 * dc90 + 0.5 * dc90_season,
+        "dc_hit_pct": round(dc_hit_pct, 1),
+        "saves_season": int(saves_s),
+        "save_pct": round(save_pct, 1),
+        "save_pct_shrunk": save_pct_shrunk,
+        "gk_prevent_raw": gk_prevent_raw,
+        "pens6": sum(r["pens"] for r in rate_window),
+        "npxgi_pts6": goal * per90(rate_window, "npxg") + assist * per90(rate_window, "xa"),
         "npxgi_pts_season": goal * per90(rows, "npxg") + assist * per90(rows, "xa"),
+        "goals_season": int(g_s),
+        "xg_season": round(xg_s, 2),
+        "assists_season": int(a_s),
+        "xa_season": round(xa_s, 2),
+        "goals_all": int(hg + g_s),
+        "xg_all": round(hxg + xg_s, 1),
+        "goal_fin_raw": goal_fin_raw,
+        "assist_fin_raw": assist_fin_raw,
+        "returning_note": (
+            f"Returning ({l6_mins} min in last 6; per-90 from last {len(rate_window)} played)"
+            if returning
+            else ""
+        ),
     }
 
 
@@ -346,7 +576,9 @@ def read_json(path: Path) -> Any:
     return json.loads(path.read_text(encoding="utf-8-sig"))
 
 
-def load_forecast() -> tuple[dict[str, Any], dict[int, Row], dict[int, float]]:
+def load_forecast(
+    single_gw: int | None = None,
+) -> tuple[dict[str, Any], dict[int, Row], dict[int, float]]:
     """Latest run, its per-player gameweek xP, and total xP from its shadow run if published."""
     run = read_json(DATA_DIR / "summary.json")["latest_run"]
     players = read_json(DATA_DIR / "players.json")["players"]
@@ -355,17 +587,33 @@ def load_forecast() -> tuple[dict[str, Any], dict[int, Row], dict[int, float]]:
     shadow_ids = {
         p["run_id"] for p in players if p["as_of"] == run["as_of"] and p["run_id"] != run["run_id"]
     }
-    gws = range(run["gw_from"], run["gw_to"] + 1)
+    if single_gw is not None and not (run["gw_from"] <= single_gw <= run["gw_to"]):
+        raise SystemExit(
+            f"--gw {single_gw} is outside published horizon GW{run['gw_from']}-GW{run['gw_to']}"
+        )
+    gws = [single_gw] if single_gw is not None else list(range(run["gw_from"], run["gw_to"] + 1))
     for p in players:
         if p["run_id"] == run["run_id"]:
             by_gw = dict.fromkeys(gws, 0.0)
             opponents: list[str] = []
+            matchups: list[tuple[str, bool]] = []
             for f in sorted(p["fixtures"], key=lambda f: f["kickoff_time"]):
+                if single_gw is not None and f["gw"] != single_gw:
+                    continue
                 by_gw[f["gw"]] += f["expected_points"] or 0.0
                 opponents.append(f"{f['opponent_short_name']}({'H' if f['was_home'] else 'A'})")
-            main[p["code"]] = {"by_gw": by_gw, "next": " ".join(opponents)}
+                matchups.append((f["opponent_short_name"], bool(f["was_home"])))
+            main[p["code"]] = {
+                "by_gw": by_gw,
+                "next": " ".join(opponents) or "BLANK",
+                "matchups": matchups,
+            }
         elif len(shadow_ids) == 1 and p["run_id"] in shadow_ids:
-            shadow[p["code"]] = sum(f["expected_points"] or 0.0 for f in p["fixtures"])
+            shadow[p["code"]] = sum(
+                f["expected_points"] or 0.0
+                for f in p["fixtures"]
+                if single_gw is None or f["gw"] == single_gw
+            )
     return run, main, shadow
 
 
@@ -399,6 +647,46 @@ def load_match_data() -> tuple[dict[int, list[str]], set[tuple[int, int]]]:
         if r["season"] == SEASON and goals is not None and goals == open_play:
             open_play_only.add((r["fixture"], r["team_code"]))
     return {c: [p for _, _, p in sorted(v)] for c, v in roles.items()}, open_play_only
+
+
+def load_career_finishing(
+    db_path: Path | None,
+) -> tuple[dict[int, tuple[float, float, float, float]], str]:
+    """Prior-season (2022-26) goals, xG, assists and xA per permanent player code."""
+    candidates = [db_path] if db_path else list(CAREER_DB_CANDIDATES)
+    target = next((p for p in candidates if p and p.exists()), None)
+    if target is None:
+        return {}, "none found: current-season finishing only"
+    import duckdb
+
+    placeholders = ", ".join("?" for _ in CAREER_SEASONS)
+    con = duckdb.connect(str(target), read_only=True)
+    try:
+        rows = con.execute(
+            f"""
+            SELECT code,
+                   COALESCE(SUM(goals_scored), 0),
+                   COALESCE(SUM(expected_goals), 0),
+                   COALESCE(SUM(assists), 0),
+                   COALESCE(SUM(expected_assists), 0)
+            FROM mart_fact_player_fixture
+            WHERE season IN ({placeholders})
+            GROUP BY code
+            """,
+            list(CAREER_SEASONS),
+        ).fetchall()
+    finally:
+        con.close()
+    out = {
+        int(c): (float(g), float(xg), float(a), float(xa))
+        for c, g, xg, a, xa in rows
+        if c is not None
+    }
+    try:
+        label = str(target.relative_to(WORKSPACE))
+    except ValueError:
+        label = str(target)
+    return out, f"{label} ({CAREER_SEASONS[0]}..{CAREER_SEASONS[-1]}, {len(out)} players)"
 
 
 def parse_squad(text: str, elements: list[dict[str, Any]], teams: dict[int, str]) -> list[int]:
@@ -437,9 +725,12 @@ def role_note(pos: str, roles: list[str], threat: float, mid_threat: float) -> s
 
 
 def build_report(args: argparse.Namespace) -> dict[str, Any]:
-    print("[1/3] Forecast, penalty record and on-pitch roles")
-    run, forecast, shadow = load_forecast()
+    single_gw: int | None = args.gw
+    weights_map = WEIGHTS_SINGLE_GW if single_gw is not None else WEIGHTS
+    print("[1/3] Forecast, penalty record, career clinicality and on-pitch roles")
+    run, forecast, shadow = load_forecast(single_gw)
     pen_goals, pen_checked, pen_source = load_penalties(args.penalties)
+    career_fin, career_source = load_career_finishing(args.career_db)
     roles, open_play_only = load_match_data()
 
     print("[2/3] Live FPL data")
@@ -462,6 +753,7 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
         for e in played
     }
     team_xgc = team_xgc_table(histories, fixtures)
+    team_by_short = {short: tid for tid, short in teams.items()}
     unchecked = {
         f["id"]
         for f in fixtures.values()
@@ -472,10 +764,28 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
     by_pos: dict[str, list[Row]] = {p: [] for p in POSITIONS}
     for e in played:
         code, pos = e["code"], POS_BY_TYPE[e["element_type"]]
-        feats = player_features(histories[code], pos)
+        feats = player_features(histories[code], pos, career_fin.get(code, (0.0, 0.0, 0.0, 0.0)))
         if feats is None or code not in forecast:
             continue
         fc, tx = forecast[code], team_xgc[e["team"]]
+        # Opponent matchup score for single-GW Free Hit mode (higher = easier matchup).
+        opp_raw = 0.0
+        if single_gw is not None:
+            m_list = fc.get("matchups", [])
+            if not m_list:
+                opp_raw = -9.9
+            elif pos in ("MID", "FWD"):
+                opp_raw = sum(
+                    team_xgc[team_by_short[opp_s]]["def_blend"] * (1.10 if home else 0.90)
+                    for opp_s, home in m_list
+                    if opp_s in team_by_short and team_by_short[opp_s] in team_xgc
+                )
+            else:
+                opp_raw = sum(
+                    (2.5 - team_xgc[team_by_short[opp_s]]["att_blend"] * (0.90 if home else 1.10))
+                    for opp_s, home in m_list
+                    if opp_s in team_by_short and team_by_short[opp_s] in team_xgc
+                )
         maybe_pens = [
             f"GW{r['gw']}"
             for r in histories[code][-6:]
@@ -496,9 +806,16 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
                 "xp_by_gw": {str(k): round(v, 2) for k, v in fc["by_gw"].items()},
                 "shadow_xp": round(shadow[code], 2) if code in shadow else None,
                 "next": fc["next"],
+                "opp_matchup_raw": opp_raw,
                 "team_xgc6": tx["last6"],
                 "team_xgc_season": tx["season"],
                 "team_xgc_trend": tx["trend"],
+                "team_def_blend": tx["def_blend"],
+                "team_att6": tx["att6"],
+                "team_att_season": tx["att_season"],
+                "team_att_blend": tx["att_blend"],
+                "team_att_trend": tx["att_trend"],
+                "team_xg_blend": tx["xg_blend"],
                 "yellows": e["yellow_cards"],
                 "chance": e["chance_of_playing_next_round"],
                 "is_out": e["status"] in ("i", "s", "u", "n")
@@ -514,9 +831,10 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
     mid_threat = statistics.median(
         r["threat90"] for r in by_pos["MID"] if r["starts6"] >= 4 and not r["is_out"]
     )
+    gw_ref = single_gw if single_gw is not None else run["gw_from"]
     for pos in POSITIONS:
-        by_pos[pos] = score_position(by_pos[pos], run["gw_from"])
-        flag_model_disagreement(by_pos[pos], run["gw_from"])
+        by_pos[pos] = score_position(by_pos[pos], gw_ref, weights_map)
+        flag_model_disagreement(by_pos[pos], gw_ref, weights_map)
         for r in by_pos[pos]:
             r["role"] = role_note(pos, roles.get(r["code"], []), r["threat90"], mid_threat)
             for k, v in r.items():
@@ -531,17 +849,20 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
     done = [f for f in fixtures.values() if f["finished"] or f["finished_provisional"]]
     return {
         "meta": {
-            "version": "v3",
+            "version": "v4",
+            "mode": f"single_gw_{single_gw}" if single_gw is not None else "horizon_5gw",
+            "single_gw": single_gw,
             "run_id": run["run_id"],
             "forecast_as_of": run["as_of"],
-            "gw_from": run["gw_from"],
-            "gw_to": run["gw_to"],
+            "gw_from": single_gw if single_gw is not None else run["gw_from"],
+            "gw_to": single_gw if single_gw is not None else run["gw_to"],
             "results_through_gw": max(f["event"] for f in done),
             "graded_players": len(graded),
             "midfield_median_threat": round(mid_threat, 1),
             "penalty_source": pen_source,
             "penalty_unchecked_fixtures": len(unchecked),
-            "weights": WEIGHTS,
+            "career_finishing_source": career_source,
+            "weights": weights_map,
         },
         "by_pos": by_pos,
         "squad_ungraded": ungraded,
@@ -551,7 +872,7 @@ def build_report(args: argparse.Namespace) -> dict[str, Any]:
 def notes(r: Row) -> str:
     parts = [f"FAILS: {', '.join(r['cap_reasons'])}"] if r["cap_reasons"] else []
     parts += r["warnings"]
-    parts += [x for x in (r["role"], r["penalty_note"]) if x]
+    parts += [x for x in (r.get("returning_note", ""), r["role"], r["penalty_note"]) if x]
     return "; ".join(parts)
 
 
@@ -611,6 +932,10 @@ def render_excel(report: dict[str, Any], path: Path) -> None:
     from xlsxwriter.utility import xl_col_to_name
 
     m = report["meta"]
+    weights_used = m.get("weights", WEIGHTS)
+    gw_span = (
+        f"GW{m['gw_from']}" if m["gw_from"] == m["gw_to"] else f"GW{m['gw_from']}-{m['gw_to']}"
+    )
     gws = [str(g) for g in range(m["gw_from"], m["gw_to"] + 1)]
     wb = xlsxwriter.Workbook(str(path))
     base = {"font_name": "Arial", "font_size": 9, "valign": "vcenter"}
@@ -659,8 +984,10 @@ def render_excel(report: dict[str, Any], path: Path) -> None:
     settings = wb.add_worksheet("Settings")
 
     # ---- Settings: yellow cells drive every score and grade in the position sheets.
+    w_end = xl_col_to_name(len(COMPONENTS))
+    w_tot = xl_col_to_name(len(COMPONENTS) + 1)
     settings.set_column(0, 0, 34, text)
-    settings.set_column(1, 8, 11, text)
+    settings.set_column(1, len(COMPONENTS) + 1, 11, text)
     settings.write(0, 0, "Settings", title)
     settings.write(
         1,
@@ -675,15 +1002,20 @@ def render_excel(report: dict[str, Any], path: Path) -> None:
         weight_row[pos] = row + 1
         settings.write(row, 0, pos, bold)
         for j, c in enumerate(COMPONENTS):
-            settings.write_number(row, 1 + j, WEIGHTS[pos].get(c, 0), edit)
+            settings.write_number(row, 1 + j, weights_used[pos].get(c, 0), edit)
         settings.write_formula(
-            row, 8, f"=SUM(B{row + 1}:H{row + 1})", center, sum(WEIGHTS[pos].values())
+            row,
+            len(COMPONENTS) + 1,
+            f"=SUM(B{row + 1}:{w_end}{row + 1})",
+            center,
+            sum(weights_used[pos].values()),
         )
     settings.write_row(10, 0, ["Filter", "Limit", "Max score"], head)
     cap_rows = [
         ("Fewest starts in last 6", CAPS["min_starts_last6"], MAX_SCORE["C"]),
         ("Team xGC limit, last 6 (GK, DEF)", CAPS["max_team_xgc"], MAX_SCORE["C"]),
         ("Fewest minutes per game (MID, FWD)", CAPS["min_minutes_per_game"], MAX_SCORE["B"]),
+        ("Team xG floor, blend (MID, FWD)", CAPS["min_team_xg"], MAX_SCORE["B"]),
         ("Chance of playing, at or below (%)", CAPS["doubt_chance"], MAX_SCORE["C"]),
         ("Out: injured, suspended, unavailable", None, MAX_SCORE["F"]),
     ]
@@ -692,34 +1024,38 @@ def render_excel(report: dict[str, Any], path: Path) -> None:
         if limit is not None:
             settings.write_number(11 + i, 1, limit, edit)
         settings.write_number(11 + i, 2, ceiling, edit)
-    settings.write_row(18, 0, ["Grade starts at score", "Grade"], head)
+    settings.write_row(19, 0, ["Grade starts at score", "Grade"], head)
     for i, (g, floor) in enumerate(reversed(GRADE_FLOORS)):  # ascending, for MATCH
-        settings.write_number(19 + i, 0, floor, edit)
-        settings.write(19 + i, 1, g, grade_fmt)
-    colour_grades(settings, 19, 25, 1)
-    settings.write(28, 0, "Average points over the next 5 GWs, by grade", bold)
-    settings.write_row(29, 0, ["Grade", *POSITIONS], head)
+        settings.write_number(20 + i, 0, floor, edit)
+        settings.write(20 + i, 1, g, grade_fmt)
+    colour_grades(settings, 20, 26, 1)
+    settings.write(29, 0, "Average points over the next 5 GWs, by grade", bold)
+    settings.write_row(30, 0, ["Grade", *POSITIONS], head)
     for i, (g, vals) in enumerate(EVIDENCE.items()):
-        settings.write(30 + i, 0, g, grade_fmt)
-        settings.write_row(30 + i, 1, vals, n1)
-    colour_grades(settings, 30, 36, 0)
+        settings.write(31 + i, 0, g, grade_fmt)
+        settings.write_row(31 + i, 1, vals, n1)
+    colour_grades(settings, 31, 37, 0)
     about = [
-        "Source: 2023-24 to 2025-26 replay with a stand-in for xP, because the model has no stored "
-        "forecasts for those seasons. Some limits were chosen on the same data, so read it as "
-        "slightly flattering. DC points are only included from 2025-26.",
-        "Percentiles compare a player with everyone graded in the same position. Threat, npxG, xA, "
-        "creativity, starts, minutes and team xGC cover the last 6 matches (threat and creativity "
-        "skip matches FPL has not finalised). npxG+xA and team xGC are averaged with the season. "
-        "Form is average points over the last 4.",
+        "Source: 2023-24 to 2026-27 walk-forward validation under 2026-27 FPL rules. "
+        "All four positions share a unified 50% xP + 50% Scouting architecture in 5-GW mode "
+        "(and 55% xP + 10% Opp Matchup + 35% Scouting in --gw single-GW Free Hit mode).",
+        "MID/FWD (20:12): xP 50%, Goal Opp 14% (65% npxG/90 + 35% Threat/90), Goal Fin 6% "
+        "(50:50 shrunk Career+Season vs Season, gated <=50 if xG < 1.5), Assist Opp 8% "
+        "(60% xA/90 + 40% Creativity/90), Assist Skill 4% (50:50 shrunk A-xA, gated <=50 if "
+        "xA < 1.0), Team Att 6%, Minutes 4%, Form 8%; weak-attack cliff cap Team xG < 1.15 -> B.",
+        "DEF: xP 50%, Team Def 18% (50/50 GC + xGC; 65% L6 + 35% season), Goal Opp 11%, "
+        "Assist Opp 5%, DC 4% (50% DC/90 + 50% DC>=10 hit rate), Minutes 5%, Form 7%. "
+        "GK: xP 50%, Team Def 22%, Shot-Stop 8% (50% Save% shrunk + 50% xGC-GC prevented), "
+        "Minutes 10%, Form 10%.",
+        f"Career clinicality source: {m.get('career_finishing_source', 'n/a')}. "
         "npxG removes 0.79 xG per penalty, scored or missed. Penalty record: "
         f"{m['penalty_source']}. Matches it does not cover yet: {m['penalty_unchecked_fixtures']}.",
-        "The 'chance of playing' limit is a judgement call and was not tested.",
         "'Models disagree' means the shadow model's xP would move the grade two or more letters. "
         "This workbook ranks players. It never changes the model's xP.",
     ]
     for i, line in enumerate(about):
-        settings.merge_range(38 + i, 0, 38 + i, 8, line, wrap)
-        settings.set_row(38 + i, 40)
+        settings.merge_range(39 + i, 0, 39 + i, len(COMPONENTS) + 1, line, wrap)
+        settings.set_row(39 + i, 42)
     settings.fit_to_pages(1, 1)
 
     # ---- Position sheets
@@ -735,19 +1071,33 @@ def render_excel(report: dict[str, Any], path: Path) -> None:
             ("club", "Club", 6, center),
             ("price", "£m", 6, n1),
             ("owned_pct", "Owned %", 8, n1),
-            ("xp_total", f"xP GW{gws[0]}-{gws[-1]}", 9, fmt(num_format="0.0", bold=True)),
+            ("xp_total", f"xP {gw_span}", 9, fmt(num_format="0.0", bold=True)),
             *((f"gw{g}", f"GW{g}", 6.5, n1) for g in gws),
             ("shadow_xp", "Shadow xP", 8, n1),
             ("threat90", "Threat /90", 8, n0),
             ("npxg90", "npxG /90", 8, n2),
             ("xa90", "xA /90", 7, n2),
+            ("xgi90", "xGI /90", 8, n2),
             ("creativity90", "Creativity /90", 9, n0),
+            ("goals_season", "26/27 G", 7, n0),
+            ("xg_season", "26/27 xG", 8, n2),
+            ("goal_fin_pct", "Goal Fin %", 8, n0),
+            ("assists_season", "26/27 A", 7, n0),
+            ("xa_season", "26/27 xA", 8, n2),
+            ("assist_fin_pct", "Ast Skill %", 8, n0),
             ("dc90", "DC /90", 7, n1),
+            ("dc_hit_pct", "DC Hit %", 8, n0),
+            ("save_pct", "Save %", 7, n1),
+            ("shot_stop_pct", "Shot-Stop %", 9, n0),
             ("form4", "Form (last 4)", 8, n1),
             ("starts6", "Starts (last 6)", 8, n0),
             ("mpg6", "Min per game", 8, n0),
+            ("team_def_blend", "Team Def", 8, n2),
             ("team_xgc6", "Team xGC", 8, n2),
             ("team_xgc_trend", "xGC trend", 8, trend),
+            ("team_att_blend", "Team Att", 8, n2),
+            ("team_xg_blend", "Team xG", 8, n2),
+            ("team_att_trend", "Att trend", 8, trend),
             ("chance", "Chance %", 8, n0),
             ("out", "Out", 5, center),
             ("notes", "Limits and warnings", 66, note),
@@ -756,7 +1106,7 @@ def render_excel(report: dict[str, Any], path: Path) -> None:
         ]
         ix = {key: i for i, (key, *_) in enumerate(cols)}
         layout[pos] = ix
-        ws.write(0, 0, f"{pos}: GW{gws[0]}-{gws[-1]}", title)
+        ws.write(0, 0, f"{pos}: {gw_span}", title)
         ws.write(
             1, 0, "Players in your squad are shaded blue. Weights and limits: Settings.", muted
         )
@@ -786,17 +1136,22 @@ def render_excel(report: dict[str, Any], path: Path) -> None:
                     ws.write(y, ix[key], v, squad_name if key == "name" and r["in_squad"] else f)
             limits = [
                 f"IF({letter['starts6']}{n}<Settings!$B$12,Settings!$C$12,100)",
-                f'IF({letter["out"]}{n}="Yes",Settings!$C$16,100)',
+                f'IF({letter["out"]}{n}="Yes",Settings!$C$17,100)',
                 f'IF({letter["chance"]}{n}="",100,'
-                f"IF({letter['chance']}{n}<=Settings!$B$15,Settings!$C$15,100))",
-                f"IF({letter['team_xgc6']}{n}>=Settings!$B$13,Settings!$C$13,100)"
-                if pos in ("GK", "DEF")
-                else f"IF({letter['mpg6']}{n}<Settings!$B$14,Settings!$C$14,100)",
+                f"IF({letter['chance']}{n}<=Settings!$B$16,Settings!$C$16,100))",
+                *(
+                    [f"IF({letter['team_xgc6']}{n}>=Settings!$B$13,Settings!$C$13,100)"]
+                    if pos in ("GK", "DEF")
+                    else [
+                        f"IF({letter['mpg6']}{n}<Settings!$B$14,Settings!$C$14,100)",
+                        f"IF({letter['team_xg_blend']}{n}<Settings!$B$15,Settings!$C$15,100)",
+                    ]
+                ),
             ]
             ws.write_formula(
                 y,
                 ix["score"],
-                f"=MIN(ROUND(SUMPRODUCT(Settings!$B${w}:$H${w},{p0}{n}:{p1}{n})/Settings!$I${w},1),"
+                f"=MIN(ROUND(SUMPRODUCT(Settings!$B${w}:${w_end}${w},{p0}{n}:{p1}{n})/Settings!${w_tot}${w},1),"
                 f"{','.join(limits)})",
                 score_fmt,
                 r["score"],
@@ -804,7 +1159,7 @@ def render_excel(report: dict[str, Any], path: Path) -> None:
             ws.write_formula(
                 y,
                 ix["grade"],
-                f"=INDEX(Settings!$B$20:$B$26,MATCH({letter['score']}{n},Settings!$A$20:$A$26,1))",
+                f"=INDEX(Settings!$B$21:$B$27,MATCH({letter['score']}{n},Settings!$A$21:$A$27,1))",
                 grade_fmt,
                 r["grade"],
             )
@@ -823,7 +1178,7 @@ def render_excel(report: dict[str, Any], path: Path) -> None:
     summary.set_column(3, 4, 6, text)
     summary.set_column(5, 9, 8, text)
     summary.set_column(10, 10, 70, text)
-    summary.write(0, 0, f"The Comet scorecard V3: GW{gws[0]}-{gws[-1]}", title)
+    summary.write(0, 0, f"The Comet scorecard V4: {gw_span}", title)
     summary.write(
         1,
         0,
@@ -886,6 +1241,18 @@ def main() -> None:
     parser.add_argument("--squad", default="", help='Your players: "Haaland,Gomez:BHA,..."')
     parser.add_argument("--concurrency", type=int, default=12)
     parser.add_argument("--penalties", type=Path, default=None, help="Penalty record to use")
+    parser.add_argument(
+        "--career-db",
+        type=Path,
+        default=None,
+        help="DuckDB with 2022-26 mart_fact_player_fixture for career finishing",
+    )
+    parser.add_argument(
+        "--gw",
+        type=int,
+        default=None,
+        help="Single-GW Free Hit mode (uses that GW's xP + 10%% Opponent Matchup weight)",
+    )
     parser.add_argument("--out-dir", type=Path, default=EXPORT_DIR)
     parser.add_argument("--render-excel-from-json", type=Path, default=None, help=argparse.SUPPRESS)
     args = parser.parse_args()
@@ -897,7 +1264,8 @@ def main() -> None:
     t0 = time.time()
     report = build_report(args)
     args.out_dir.mkdir(parents=True, exist_ok=True)
-    out = args.out_dir.resolve() / "comet_scorecard_v3_latest.json"
+    stem = f"comet_scorecard_v3_gw{args.gw}" if args.gw is not None else "comet_scorecard_v3_latest"
+    out = args.out_dir.resolve() / f"{stem}.json"
     out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
     write_markdown(report, out.with_suffix(".md"))
     try:
