@@ -1,0 +1,1580 @@
+{
+  "as_of": "2026-12-30T00:00:00+00:00",
+  "season": "2026-27",
+  "gw": 19,
+  "attack_coefficient": 0.2388,
+  "clubs": [
+    {
+      "team_code": 3,
+      "team": "ARS",
+      "opponent": "IPS",
+      "home": true,
+      "expected_goals": 2.315034340010522,
+      "win_probability": 0.683312167660793,
+      "missing_now": {
+        "names": [
+          "Saka"
+        ],
+        "lost_credit": 0.06707614359722609,
+        "own_rate_change_pct": -1.6443591848949168,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 219847,
+          "name": "Havertz",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.822982077820707,
+          "xgi_per_90": 0.5284437747839539,
+          "credit_share": 0.1426996993490465,
+          "own_rate_change_pct": -3.6099612914283874,
+          "win_change_pp": -1.4468047831536435,
+          "league_points_change": -0.03546041616860335
+        },
+        {
+          "code": 184029,
+          "name": "Ødegaard",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9462163915652403,
+          "xgi_per_90": 0.45733757970465966,
+          "credit_share": 0.1419911414970307,
+          "own_rate_change_pct": -3.590942967206434,
+          "win_change_pp": -1.4390191850422562,
+          "league_points_change": -0.035269370458242744
+        },
+        {
+          "code": 204480,
+          "name": "Rice",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8548189190523733,
+          "xgi_per_90": 0.3311072882152033,
+          "credit_share": 0.0928702811310851,
+          "own_rate_change_pct": -2.3007001089999313,
+          "win_change_pp": -0.9149004202795741,
+          "league_points_change": -0.022413965035065347
+        },
+        {
+          "code": 248857,
+          "name": "Madueke",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6658571142918838,
+          "xgi_per_90": 0.38998135010325957,
+          "credit_share": 0.08520376327188697,
+          "own_rate_change_pct": -2.1041550009766374,
+          "win_change_pp": -0.8357614599946772,
+          "league_points_change": -0.02047383027156563
+        },
+        {
+          "code": 208706,
+          "name": "Bruno G.",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6149101998044514,
+          "xgi_per_90": 0.3525240178768298,
+          "credit_share": 0.07112696908307928,
+          "own_rate_change_pct": -1.7465118923226108,
+          "win_change_pp": -0.6922289443856089,
+          "league_points_change": -0.016955693315533787
+        }
+      ]
+    },
+    {
+      "team_code": 7,
+      "team": "AVL",
+      "opponent": "BOU",
+      "home": false,
+      "expected_goals": 1.4455242575007081,
+      "win_probability": 0.3264426518111468,
+      "missing_now": {
+        "names": [
+          "Gomes",
+          "Goretzka",
+          "Watkins"
+        ],
+        "lost_credit": 0.08693258083621541,
+        "own_rate_change_pct": -2.1483665762639492,
+        "v3_rule_change_pct": -3.3383387639771556
+      },
+      "players": [
+        {
+          "code": 517052,
+          "name": "N.Jackson",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.8837070610395538,
+          "xgi_per_90": 0.6017113921204303,
+          "credit_share": 0.21904367970462094,
+          "own_rate_change_pct": -5.73309108333172,
+          "win_change_pp": -1.9144332715704093,
+          "league_points_change": -0.05440392269167699
+        },
+        {
+          "code": 614071,
+          "name": "Manzambi",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.7911691318575103,
+          "xgi_per_90": 0.45450795176480746,
+          "credit_share": 0.14813067018220222,
+          "own_rate_change_pct": -3.7561321291406324,
+          "win_change_pp": -1.251640608828447,
+          "league_points_change": -0.035528192487552235
+        },
+        {
+          "code": 122806,
+          "name": "McGinn",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8604444745531487,
+          "xgi_per_90": 0.3536214649274155,
+          "credit_share": 0.1253417160763563,
+          "own_rate_change_pct": -3.147460350280873,
+          "win_change_pp": -1.0481237323504033,
+          "league_points_change": -0.029740967207027957
+        },
+        {
+          "code": 195546,
+          "name": "Buendía",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.5128639399618792,
+          "xgi_per_90": 0.36376890932319633,
+          "credit_share": 0.0768531919426546,
+          "own_rate_change_pct": -1.8914944216790408,
+          "win_change_pp": -0.6290108000543471,
+          "league_points_change": -0.017835776277289772
+        },
+        {
+          "code": 653481,
+          "name": "Alysson",
+          "position": "MID",
+          "status": "d",
+          "start_share": 0.48057356608912677,
+          "xgi_per_90": 0.3214846652512283,
+          "credit_share": 0.06364353708327264,
+          "own_rate_change_pct": -1.558060510271153,
+          "win_change_pp": -0.5179364306147405,
+          "league_points_change": -0.014683482646735524
+        }
+      ]
+    },
+    {
+      "team_code": 36,
+      "team": "BHA",
+      "opponent": "MUN",
+      "home": true,
+      "expected_goals": 2.293417557700842,
+      "win_probability": 0.5847879409018218,
+      "missing_now": {
+        "names": [
+          "Yalcouyé",
+          "Dunk"
+        ],
+        "lost_credit": 0.021554509907855346,
+        "own_rate_change_pct": -0.518998532007442,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 60307,
+          "name": "Groß",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9770122359354952,
+          "xgi_per_90": 0.47737998033338885,
+          "credit_share": 0.1722651824794443,
+          "own_rate_change_pct": -4.414410215857223,
+          "win_change_pp": -1.913428612683854,
+          "league_points_change": -0.04970487882358024
+        },
+        {
+          "code": 465730,
+          "name": "De Cuyper",
+          "position": "DEF",
+          "status": "a",
+          "start_share": 0.9476519407037858,
+          "xgi_per_90": 0.38880586171373854,
+          "credit_share": 0.13608647462613144,
+          "own_rate_change_pct": -3.4329195801650614,
+          "win_change_pp": -1.481572922430563,
+          "league_points_change": -0.038470548601445886
+        },
+        {
+          "code": 514254,
+          "name": "Gomez",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9675077052612803,
+          "xgi_per_90": 0.3439539001860532,
+          "credit_share": 0.12291021386107012,
+          "own_rate_change_pct": -3.0832326172563596,
+          "win_change_pp": -1.3286022363948602,
+          "league_points_change": -0.03449341842785228
+        },
+        {
+          "code": 647850,
+          "name": "Kostoulas",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.6872954753919653,
+          "xgi_per_90": 0.44225248202379486,
+          "credit_share": 0.11226569449371387,
+          "own_rate_change_pct": -2.8036444301248076,
+          "win_change_pp": -1.2066325763980035,
+          "league_points_change": -0.03132313806171694
+        },
+        {
+          "code": 532529,
+          "name": "Hinshelwood",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.4059947081545961,
+          "xgi_per_90": 0.49992876408147663,
+          "credit_share": 0.0749655620774432,
+          "own_rate_change_pct": -1.8436259746648753,
+          "win_change_pp": -0.7900970256127571,
+          "league_points_change": -0.02050202489472272
+        }
+      ]
+    },
+    {
+      "team_code": 91,
+      "team": "BOU",
+      "opponent": "AVL",
+      "home": true,
+      "expected_goals": 1.6827836356180206,
+      "win_probability": 0.4229575043064121,
+      "missing_now": {
+        "names": [
+          "Truffert"
+        ],
+        "lost_credit": 0.047884733157220666,
+        "own_rate_change_pct": -1.1649333392526051,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 201658,
+          "name": "Tavernier",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.915817455142807,
+          "xgi_per_90": 0.4883484879676791,
+          "credit_share": 0.16841753509704924,
+          "own_rate_change_pct": -4.308493659039081,
+          "win_change_pp": -1.6613368755527602,
+          "league_points_change": -0.04525440752384152
+        },
+        {
+          "code": 444102,
+          "name": "Evanilson",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.904721410858504,
+          "xgi_per_90": 0.4897003184855655,
+          "credit_share": 0.1668375476495308,
+          "own_rate_change_pct": -4.26510839830433,
+          "win_change_pp": -1.644449185670377,
+          "league_points_change": -0.04479340387392117
+        },
+        {
+          "code": 499604,
+          "name": "Rayan",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8830770702178531,
+          "xgi_per_90": 0.34890400109369646,
+          "credit_share": 0.11602540702759384,
+          "own_rate_change_pct": -2.902103825163549,
+          "win_change_pp": -1.1155330903585892,
+          "league_points_change": -0.030365304301909923
+        },
+        {
+          "code": 222683,
+          "name": "Kluivert",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6654077529829219,
+          "xgi_per_90": 0.4419493368598407,
+          "credit_share": 0.11074111350482374,
+          "own_rate_change_pct": -2.7638091272983,
+          "win_change_pp": -1.0620450134351034,
+          "league_points_change": -0.028907335748234453
+        },
+        {
+          "code": 503139,
+          "name": "Scott",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6158571330378009,
+          "xgi_per_90": 0.28435777605258133,
+          "credit_share": 0.06594678495334264,
+          "own_rate_change_pct": -1.6159394988464082,
+          "win_change_pp": -0.6193529111808149,
+          "league_points_change": -0.0168482851061576
+        }
+      ]
+    },
+    {
+      "team_code": 94,
+      "team": "BRE",
+      "opponent": "CRY",
+      "home": true,
+      "expected_goals": 2.048879562213631,
+      "win_probability": 0.5346050300342705,
+      "missing_now": {
+        "names": [
+          "Jensen",
+          "Wilson"
+        ],
+        "lost_credit": 0.04972575992002805,
+        "own_rate_change_pct": -1.2106038441399347,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 502500,
+          "name": "Thiago",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.7973589592768235,
+          "xgi_per_90": 0.6133264007873307,
+          "credit_share": 0.1858501860774539,
+          "own_rate_change_pct": -4.791396839256768,
+          "win_change_pp": -2.0316288052241727,
+          "league_points_change": -0.053364150900903906
+        },
+        {
+          "code": 533463,
+          "name": "O.Dango",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8352959720362287,
+          "xgi_per_90": 0.44484986212980365,
+          "credit_share": 0.14121190436680683,
+          "own_rate_change_pct": -3.5700413465839853,
+          "win_change_pp": -1.506982218073083,
+          "league_points_change": -0.039561814596783235
+        },
+        {
+          "code": 249231,
+          "name": "Lewis-Potter",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9753929793284924,
+          "xgi_per_90": 0.31577982001638844,
+          "credit_share": 0.11705270668592296,
+          "own_rate_change_pct": -2.929062198576182,
+          "win_change_pp": -1.23349916189045,
+          "league_points_change": -0.03237306670019602
+        },
+        {
+          "code": 444180,
+          "name": "Anthony",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6976074467200921,
+          "xgi_per_90": 0.3363001606145005,
+          "credit_share": 0.08915704072550527,
+          "own_rate_change_pct": -2.2053472025736265,
+          "win_change_pp": -0.9262500329437429,
+          "league_points_change": -0.02430162760571014
+        },
+        {
+          "code": 440089,
+          "name": "Damsgaard",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6666479361327349,
+          "xgi_per_90": 0.3188506995560313,
+          "credit_share": 0.08077953996016253,
+          "own_rate_change_pct": -1.9913019307019497,
+          "win_change_pp": -0.8356899252257577,
+          "league_points_change": -0.02192359370607269
+        }
+      ]
+    },
+    {
+      "team_code": 8,
+      "team": "CHE",
+      "opponent": "NEW",
+      "home": true,
+      "expected_goals": 1.6798383611328616,
+      "win_probability": 0.4493345070780545,
+      "missing_now": {
+        "names": [
+          "Emegha"
+        ],
+        "lost_credit": 0.051372608157712524,
+        "own_rate_change_pct": -1.2515144516890175,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 244851,
+          "name": "Palmer",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8997371890472861,
+          "xgi_per_90": 0.5250432920395314,
+          "credit_share": 0.18762174021983472,
+          "own_rate_change_pct": -4.840909993943865,
+          "win_change_pp": -1.8956304130295754,
+          "league_points_change": -0.0508370358364843
+        },
+        {
+          "code": 244850,
+          "name": "Rogers",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.910856346080721,
+          "xgi_per_90": 0.400389540840645,
+          "credit_share": 0.14484549305200603,
+          "own_rate_change_pct": -3.6676293858060816,
+          "win_change_pp": -1.4318700420859642,
+          "league_points_change": -0.03837824240236798
+        },
+        {
+          "code": 247632,
+          "name": "Neto",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8846360483889498,
+          "xgi_per_90": 0.3876605222825963,
+          "credit_share": 0.1362035988843462,
+          "own_rate_change_pct": -3.4360461088268957,
+          "win_change_pp": -1.340658104328618,
+          "league_points_change": -0.0359295275337857
+        },
+        {
+          "code": 475168,
+          "name": "João Pedro",
+          "position": "FWD",
+          "status": "d",
+          "start_share": 0.35916828829131353,
+          "xgi_per_90": 0.6478735418678646,
+          "credit_share": 0.09241885916085617,
+          "own_rate_change_pct": -2.2890921241894957,
+          "win_change_pp": -0.8905024026063246,
+          "league_points_change": -0.023852424271352424
+        },
+        {
+          "code": 503037,
+          "name": "Emegha",
+          "position": "FWD",
+          "status": "i",
+          "start_share": 0.2074461479150763,
+          "xgi_per_90": 0.623524993525562,
+          "credit_share": 0.051372608157712524,
+          "own_rate_change_pct": -1.2515144516890175,
+          "win_change_pp": -0.4855540774489908,
+          "league_points_change": -0.012999419929970724
+        }
+      ]
+    },
+    {
+      "team_code": 9,
+      "team": "COV",
+      "opponent": "LIV",
+      "home": false,
+      "expected_goals": 0.9484533596754375,
+      "win_probability": 0.13471691262171148,
+      "missing_now": {
+        "names": [
+          "Awoniyi",
+          "Yirenkyi"
+        ],
+        "lost_credit": 0.10873725388441026,
+        "own_rate_change_pct": -2.7115298949586197,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 480457,
+          "name": "Rudoni",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8750547079940693,
+          "xgi_per_90": 0.37439549818958445,
+          "credit_share": 0.17143639914098616,
+          "own_rate_change_pct": -4.391564167142015,
+          "win_change_pp": -0.7405118885756096,
+          "league_points_change": -0.023812048554413462
+        },
+        {
+          "code": 230730,
+          "name": "Thomas-Asante",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.5450046712011654,
+          "xgi_per_90": 0.4399076696403689,
+          "credit_share": 0.12545817647467844,
+          "own_rate_change_pct": -3.1505400416994567,
+          "win_change_pp": -0.5320247897878994,
+          "league_points_change": -0.017091499637425844
+        },
+        {
+          "code": 210156,
+          "name": "Awoniyi",
+          "position": "FWD",
+          "status": "i",
+          "start_share": 0.2862430158276625,
+          "xgi_per_90": 0.5186971530184745,
+          "credit_share": 0.07769373064322484,
+          "own_rate_change_pct": -1.9128336387090106,
+          "win_change_pp": -0.3234783529766805,
+          "league_points_change": -0.010382030417083021
+        },
+        {
+          "code": 226965,
+          "name": "Torp",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6067930577087927,
+          "xgi_per_90": 0.22604373420512605,
+          "credit_share": 0.07177451870403156,
+          "own_rate_change_pct": -1.7628730587574304,
+          "win_change_pp": -0.2981697412483081,
+          "league_points_change": -0.00956865930849668
+        },
+        {
+          "code": 501459,
+          "name": "Sakamoto",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6946622125542031,
+          "xgi_per_90": 0.19496672417637653,
+          "credit_share": 0.07087146045364907,
+          "own_rate_change_pct": -1.740058529902,
+          "win_change_pp": -0.2943185974903145,
+          "league_points_change": -0.009444907205425512
+        }
+      ]
+    },
+    {
+      "team_code": 31,
+      "team": "CRY",
+      "opponent": "BRE",
+      "home": false,
+      "expected_goals": 1.2824602326076942,
+      "win_probability": 0.23746887318123747,
+      "missing_now": {
+        "names": [
+          "Mateta",
+          "Timber",
+          "Sarr"
+        ],
+        "lost_credit": 0.18427978242881057,
+        "own_rate_change_pct": -4.747574162972534,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 488024,
+          "name": "Yeremy",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8710542083797663,
+          "xgi_per_90": 0.37559939095809164,
+          "credit_share": 0.15892408235912156,
+          "own_rate_change_pct": -4.0487481340852005,
+          "win_change_pp": -1.0968009558844416,
+          "league_points_change": -0.032737010093441626
+        },
+        {
+          "code": 231747,
+          "name": "Mateta",
+          "position": "FWD",
+          "status": "i",
+          "start_share": 0.46285369823211947,
+          "xgi_per_90": 0.6461491200492933,
+          "credit_share": 0.1452767598521947,
+          "own_rate_change_pct": -3.6792329493253173,
+          "win_change_pp": -0.9967024400742319,
+          "league_points_change": -0.029742082402568232
+        },
+        {
+          "code": 496221,
+          "name": "Wharton",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9652386829782351,
+          "xgi_per_90": 0.19945213769969225,
+          "credit_share": 0.09351753772667909,
+          "own_rate_change_pct": -2.3173515121813315,
+          "win_change_pp": -0.6277622648725029,
+          "league_points_change": -0.018716122559578774
+        },
+        {
+          "code": 209400,
+          "name": "Kamada",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9597063280922618,
+          "xgi_per_90": 0.1886536031223521,
+          "credit_share": 0.08794742178857524,
+          "own_rate_change_pct": -2.174349100300499,
+          "win_change_pp": -0.5890215764192269,
+          "league_points_change": -0.01755948240673791
+        },
+        {
+          "code": 247412,
+          "name": "Strand Larsen",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.4172904203185756,
+          "xgi_per_90": 0.373697923964306,
+          "credit_share": 0.07574932194992452,
+          "own_rate_change_pct": -1.8634923230823608,
+          "win_change_pp": -0.5048077738804391,
+          "league_points_change": -0.015045942783044691
+        }
+      ]
+    },
+    {
+      "team_code": 11,
+      "team": "EVE",
+      "opponent": "LEE",
+      "home": false,
+      "expected_goals": 0.982107461372173,
+      "win_probability": 0.21246456968594624,
+      "missing_now": {
+        "names": [
+          "Grealish"
+        ],
+        "lost_credit": 0.0713321933591373,
+        "own_rate_change_pct": -1.7516962051697949,
+        "v3_rule_change_pct": -3.670925802127356
+      },
+      "players": [
+        {
+          "code": 586309,
+          "name": "Barry",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.9529872450180448,
+          "xgi_per_90": 0.5511421213306574,
+          "credit_share": 0.2322000303792083,
+          "own_rate_change_pct": -6.11477659560602,
+          "win_change_pp": -1.4215544224584042,
+          "league_points_change": -0.042455223968886235
+        },
+        {
+          "code": 215413,
+          "name": "Dewsbury-Hall",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9849078811822218,
+          "xgi_per_90": 0.3659173470792414,
+          "credit_share": 0.15932729834684156,
+          "own_rate_change_pct": -4.05973482155324,
+          "win_change_pp": -0.9438612703388999,
+          "league_points_change": -0.028151878377312173
+        },
+        {
+          "code": 232928,
+          "name": "Garner",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8865606405289617,
+          "xgi_per_90": 0.2352956375929158,
+          "credit_share": 0.0922218654304971,
+          "own_rate_change_pct": -2.2840279523003715,
+          "win_change_pp": -0.5310265175722417,
+          "league_points_change": -0.01582091996926044
+        },
+        {
+          "code": 114283,
+          "name": "Grealish",
+          "position": "MID",
+          "status": "n",
+          "start_share": 0.5127179416567202,
+          "xgi_per_90": 0.31469908653987555,
+          "credit_share": 0.0713321933591373,
+          "own_rate_change_pct": -1.7516962051697949,
+          "win_change_pp": -0.40725965508678075,
+          "league_points_change": -0.012129509549585943
+        },
+        {
+          "code": 550615,
+          "name": "George",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.42106347057391663,
+          "xgi_per_90": 0.2692558632544683,
+          "credit_share": 0.05012152953613172,
+          "own_rate_change_pct": -1.2204305283226802,
+          "win_change_pp": -0.28374086381104113,
+          "league_points_change": -0.00844794265874782
+        }
+      ]
+    },
+    {
+      "team_code": 54,
+      "team": "FUL",
+      "opponent": "NFO",
+      "home": false,
+      "expected_goals": 1.0893506949500824,
+      "win_probability": 0.22102017117901582,
+      "missing_now": {
+        "names": [
+          "Bobb",
+          "King",
+          "Sessegnon"
+        ],
+        "lost_credit": 0.19182093688626892,
+        "own_rate_change_pct": -4.958602465235263,
+        "v3_rule_change_pct": -3.501237349503028
+      },
+      "players": [
+        {
+          "code": 153133,
+          "name": "Iwobi",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9017808899640588,
+          "xgi_per_90": 0.30379361903527136,
+          "credit_share": 0.13565812097413668,
+          "own_rate_change_pct": -3.4214878047582276,
+          "win_change_pp": -0.8422598555987565,
+          "league_points_change": -0.02514602183867215
+        },
+        {
+          "code": 244042,
+          "name": "Muniz",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.54719331047645,
+          "xgi_per_90": 0.4078576370238692,
+          "credit_share": 0.11051354243572785,
+          "own_rate_change_pct": -2.7578674535696512,
+          "win_change_pp": -0.6789077756344658,
+          "league_points_change": -0.020260427580720386
+        },
+        {
+          "code": 551466,
+          "name": "Gonzalo",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.46405878816635326,
+          "xgi_per_90": 0.4521382241148133,
+          "credit_share": 0.10389875600509393,
+          "own_rate_change_pct": -2.585664865246262,
+          "win_change_pp": -0.6365181474685899,
+          "league_points_change": -0.018993311204345442
+        },
+        {
+          "code": 477555,
+          "name": "Bobb",
+          "position": "MID",
+          "status": "i",
+          "start_share": 0.4859515909365751,
+          "xgi_per_90": 0.3487573218870472,
+          "credit_share": 0.08392328291792114,
+          "own_rate_change_pct": -2.071449869950326,
+          "win_change_pp": -0.5099355758621027,
+          "league_points_change": -0.015211165696133427
+        },
+        {
+          "code": 577725,
+          "name": "King",
+          "position": "MID",
+          "status": "i",
+          "start_share": 0.6192212660976623,
+          "xgi_per_90": 0.2710089882256734,
+          "credit_share": 0.08309897746585299,
+          "own_rate_change_pct": -2.0504144448253103,
+          "win_change_pp": -0.5047572849703169,
+          "league_points_change": -0.015056497499473354
+        }
+      ]
+    },
+    {
+      "team_code": 88,
+      "team": "HUL",
+      "opponent": "SUN",
+      "home": false,
+      "expected_goals": 1.0819042268519787,
+      "win_probability": 0.262129428858512,
+      "missing_now": {
+        "names": [
+          "McBurnie",
+          "Gourna-Douath",
+          "Stroud",
+          "Iroegbunam",
+          "Norton-Cuffy"
+        ],
+        "lost_credit": 0.3293995272516745,
+        "own_rate_change_pct": -9.100903060130483,
+        "v3_rule_change_pct": -10.888340367517069
+      },
+      "players": [
+        {
+          "code": 169432,
+          "name": "McBurnie",
+          "position": "FWD",
+          "status": "i",
+          "start_share": 0.738621394423665,
+          "xgi_per_90": 0.44009178073132615,
+          "credit_share": 0.19882273262085487,
+          "own_rate_change_pct": -5.155883784947212,
+          "win_change_pp": -1.4019092064291776,
+          "league_points_change": -0.04046867085528247
+        },
+        {
+          "code": 540324,
+          "name": "Belloumi",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.7301740197960491,
+          "xgi_per_90": 0.3434167659656502,
+          "credit_share": 0.1533729490304643,
+          "own_rate_change_pct": -3.897898820840473,
+          "win_change_pp": -1.0591519480875,
+          "league_points_change": -0.030551974686933936
+        },
+        {
+          "code": 243951,
+          "name": "Thomas",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.630525291050175,
+          "xgi_per_90": 0.2540465215101795,
+          "credit_share": 0.09797531351787646,
+          "own_rate_change_pct": -2.432279289384076,
+          "win_change_pp": -0.6603793476923581,
+          "league_points_change": -0.019033040575572757
+        },
+        {
+          "code": 243413,
+          "name": "Slater",
+          "position": "MID",
+          "status": "a",
+          "start_share": 1.0,
+          "xgi_per_90": 0.14925586990261025,
+          "credit_share": 0.09129191512046868,
+          "own_rate_change_pct": -2.2601327537281724,
+          "win_change_pp": -0.6135816925283144,
+          "league_points_change": -0.017682527812104165
+        },
+        {
+          "code": 108416,
+          "name": "Egan",
+          "position": "DEF",
+          "status": "a",
+          "start_share": 0.8549659014223326,
+          "xgi_per_90": 0.1220371071619117,
+          "credit_share": 0.06381776585637296,
+          "own_rate_change_pct": -1.5624349648183378,
+          "win_change_pp": -0.42400421871029437,
+          "league_points_change": -0.012214327596525798
+        }
+      ]
+    },
+    {
+      "team_code": 40,
+      "team": "IPS",
+      "opponent": "ARS",
+      "home": false,
+      "expected_goals": 0.8282425397084159,
+      "win_probability": 0.12041457402614378,
+      "missing_now": {
+        "names": [
+          "Palacios"
+        ],
+        "lost_credit": 0.038070722801122635,
+        "own_rate_change_pct": -0.9226042640287813,
+        "v3_rule_change_pct": -3.430445636437063
+      },
+      "players": [
+        {
+          "code": 474120,
+          "name": "Enciso",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9043759465151667,
+          "xgi_per_90": 0.35912276202883703,
+          "credit_share": 0.1808338706654257,
+          "own_rate_change_pct": -4.651639356702586,
+          "win_change_pp": -0.6918317234255387,
+          "league_points_change": -0.022518504793254013
+        },
+        {
+          "code": 543968,
+          "name": "Emersonn",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.7450751567899664,
+          "xgi_per_90": 0.3739400472505617,
+          "credit_share": 0.1551278966909758,
+          "own_rate_change_pct": -3.945507062911391,
+          "win_change_pp": -0.5873132867312503,
+          "league_points_change": -0.019105989289454617
+        },
+        {
+          "code": 531442,
+          "name": "Fatawu",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6829280411453633,
+          "xgi_per_90": 0.27255795433423485,
+          "credit_share": 0.10363862655880403,
+          "own_rate_change_pct": -2.5789127219224883,
+          "win_change_pp": -0.38451697041145677,
+          "league_points_change": -0.012495554377294438
+        },
+        {
+          "code": 455084,
+          "name": "Davis",
+          "position": "DEF",
+          "status": "a",
+          "start_share": 0.9994482349674484,
+          "xgi_per_90": 0.16511908558810326,
+          "credit_share": 0.09188516994833511,
+          "own_rate_change_pct": -2.2753743655409164,
+          "win_change_pp": -0.3393815381290438,
+          "league_points_change": -0.0110262227811882
+        },
+        {
+          "code": 431639,
+          "name": "Flemming",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.25305036859924923,
+          "xgi_per_90": 0.40100799910260293,
+          "credit_share": 0.05649992258166208,
+          "own_rate_change_pct": -1.3792331198051233,
+          "win_change_pp": -0.20593567796422796,
+          "league_points_change": -0.006686085297805067
+        }
+      ]
+    },
+    {
+      "team_code": 2,
+      "team": "LEE",
+      "opponent": "EVE",
+      "home": true,
+      "expected_goals": 1.7186405462735643,
+      "win_probability": 0.5288245998754778,
+      "missing_now": {
+        "names": [
+          "Aaronson"
+        ],
+        "lost_credit": 0.017865648369640365,
+        "own_rate_change_pct": -0.42956344241020794,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 177815,
+          "name": "Calvert-Lewin",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.990694943938577,
+          "xgi_per_90": 0.6077296445580102,
+          "credit_share": 0.27453463330444067,
+          "own_rate_change_pct": -7.377763340650379,
+          "win_change_pp": -2.9908986492859224,
+          "league_points_change": -0.07671725090595494
+        },
+        {
+          "code": 226182,
+          "name": "Bogle",
+          "position": "DEF",
+          "status": "a",
+          "start_share": 0.9100916149802515,
+          "xgi_per_90": 0.21393609557352608,
+          "credit_share": 0.08878016550105065,
+          "own_rate_change_pct": -2.195685912247669,
+          "win_change_pp": -0.8736132186804468,
+          "league_points_change": -0.022361499725030987
+        },
+        {
+          "code": 248056,
+          "name": "Tanaka",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9006021184080223,
+          "xgi_per_90": 0.19752619899420382,
+          "credit_share": 0.08111561076720084,
+          "own_rate_change_pct": -1.99985989537792,
+          "win_change_pp": -0.7951335598180509,
+          "league_points_change": -0.02035112514580717
+        },
+        {
+          "code": 435997,
+          "name": "Okafor",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.5247636752360254,
+          "xgi_per_90": 0.32171727493065616,
+          "credit_share": 0.07698124280500344,
+          "own_rate_change_pct": -1.8947443639546258,
+          "win_change_pp": -0.7530529588353541,
+          "league_points_change": -0.01927329488869578
+        },
+        {
+          "code": 199598,
+          "name": "Ampadu",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9107544926089588,
+          "xgi_per_90": 0.15686833129999897,
+          "credit_share": 0.06514534234749211,
+          "own_rate_change_pct": -1.5957875016105794,
+          "win_change_pp": -0.6335469203867183,
+          "league_points_change": -0.01621281582417622
+        }
+      ]
+    },
+    {
+      "team_code": 14,
+      "team": "LIV",
+      "opponent": "COV",
+      "home": true,
+      "expected_goals": 2.40805508766653,
+      "win_probability": 0.6725365553812533,
+      "missing_now": {
+        "names": [
+          "Kerkez",
+          "Gravenberch"
+        ],
+        "lost_credit": 0.034946865826186654,
+        "own_rate_change_pct": -0.8458644384105707,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 219168,
+          "name": "Isak",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.8838353281790828,
+          "xgi_per_90": 0.703138100238477,
+          "credit_share": 0.1943061599947818,
+          "own_rate_change_pct": -5.028476180301345,
+          "win_change_pp": -2.0818907847180212,
+          "league_points_change": -0.0517998068152436
+        },
+        {
+          "code": 494595,
+          "name": "Wirtz",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.880809636867627,
+          "xgi_per_90": 0.5304758260436395,
+          "credit_share": 0.14609058769215194,
+          "own_rate_change_pct": -3.7011417562418325,
+          "win_change_pp": -1.520571916277047,
+          "league_points_change": -0.037815399038334474
+        },
+        {
+          "code": 424876,
+          "name": "Szoboszlai",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8522808750623206,
+          "xgi_per_90": 0.4337753870352024,
+          "credit_share": 0.1155905233104484,
+          "own_rate_change_pct": -2.8906988011274226,
+          "win_change_pp": -1.1820308039023675,
+          "league_points_change": -0.02938766002947346
+        },
+        {
+          "code": 482616,
+          "name": "Barcola",
+          "position": "MID",
+          "status": "d",
+          "start_share": 0.5933988125772809,
+          "xgi_per_90": 0.529132341695591,
+          "credit_share": 0.09817153036437018,
+          "own_rate_change_pct": -2.4373479627948225,
+          "win_change_pp": -0.9940300501646071,
+          "league_points_change": -0.024709621807735338
+        },
+        {
+          "code": 243298,
+          "name": "Gakpo",
+          "position": "MID",
+          "status": "d",
+          "start_share": 0.514319154907599,
+          "xgi_per_90": 0.4652698027745555,
+          "credit_share": 0.07481904260356735,
+          "own_rate_change_pct": -1.8399134948682283,
+          "win_change_pp": -0.7477768299514409,
+          "league_points_change": -0.018584353685338645
+        }
+      ]
+    },
+    {
+      "team_code": 43,
+      "team": "MCI",
+      "opponent": "TOT",
+      "home": true,
+      "expected_goals": 1.5865154695802055,
+      "win_probability": 0.4754249878355249,
+      "missing_now": {
+        "names": [],
+        "lost_credit": 0.0,
+        "own_rate_change_pct": 0.0,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 223094,
+          "name": "Haaland",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.9821192177999141,
+          "xgi_per_90": 0.9541745564592428,
+          "credit_share": 0.27785149494231387,
+          "own_rate_change_pct": -7.479065186139877,
+          "win_change_pp": -2.9301976699336594,
+          "league_points_change": -0.07674306602890996
+        },
+        {
+          "code": 448047,
+          "name": "Enzo",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.7456097640568072,
+          "xgi_per_90": 0.44268381739664336,
+          "credit_share": 0.09786466860651467,
+          "own_rate_change_pct": -2.4294214801873215,
+          "win_change_pp": -0.9378438124974464,
+          "league_points_change": -0.024508353771360625
+        },
+        {
+          "code": 248875,
+          "name": "Doku",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6864994737661761,
+          "xgi_per_90": 0.42728032683257516,
+          "credit_share": 0.08697086762847538,
+          "own_rate_change_pct": -2.1493464169504484,
+          "win_change_pp": -0.8290395380883331,
+          "league_points_change": -0.02166242851887401
+        },
+        {
+          "code": 440993,
+          "name": "Ndiaye",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.6579714563147273,
+          "xgi_per_90": 0.3720263705869835,
+          "credit_share": 0.07257741167640101,
+          "own_rate_change_pct": -1.7831712419822732,
+          "win_change_pp": -0.6870563247594608,
+          "league_points_change": -0.0179496853562649
+        },
+        {
+          "code": 466052,
+          "name": "Cherki",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.4017366601426508,
+          "xgi_per_90": 0.5726305225213884,
+          "credit_share": 0.06820821036575496,
+          "own_rate_change_pct": -1.672873313925849,
+          "win_change_pp": -0.6443485025941942,
+          "league_points_change": -0.01683313742087378
+        }
+      ]
+    },
+    {
+      "team_code": 1,
+      "team": "MUN",
+      "opponent": "BHA",
+      "home": false,
+      "expected_goals": 1.2694785922156053,
+      "win_probability": 0.20599330628732004,
+      "missing_now": {
+        "names": [
+          "Yoro"
+        ],
+        "lost_credit": 0.01685815746969864,
+        "own_rate_change_pct": -0.4051816587519186,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 141746,
+          "name": "B.Fernandes",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9462414814481435,
+          "xgi_per_90": 0.7517247479614024,
+          "credit_share": 0.24281381394379878,
+          "own_rate_change_pct": -6.426343471221074,
+          "win_change_pp": -1.5885903693103387,
+          "league_points_change": -0.04858619368934164
+        },
+        {
+          "code": 446008,
+          "name": "Mbeumo",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.8444501233302221,
+          "xgi_per_90": 0.5965569010154746,
+          "credit_share": 0.17196435581401592,
+          "own_rate_change_pct": -4.406115685736278,
+          "win_change_pp": -1.0902659926897096,
+          "league_points_change": -0.033297784944460646
+        },
+        {
+          "code": 430871,
+          "name": "Cunha",
+          "position": "MID",
+          "status": "d",
+          "start_share": 0.5042890705080493,
+          "xgi_per_90": 0.44407112762979706,
+          "credit_share": 0.07644421984635233,
+          "own_rate_change_pct": -1.8811169711144715,
+          "win_change_pp": -0.4659922519255233,
+          "league_points_change": -0.01420708064872614
+        },
+        {
+          "code": 166989,
+          "name": "Tielemans",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.7781743060997371,
+          "xgi_per_90": 0.22427210131543973,
+          "credit_share": 0.05957508888145709,
+          "own_rate_change_pct": -1.4560875315865918,
+          "win_change_pp": -0.360767116067226,
+          "league_points_change": -0.010995814421938532
+        },
+        {
+          "code": 493250,
+          "name": "Amad",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.4407292471842466,
+          "xgi_per_90": 0.359568782737197,
+          "credit_share": 0.05409615666482199,
+          "own_rate_change_pct": -1.319290980569432,
+          "win_change_pp": -0.3268920641492118,
+          "league_points_change": -0.00996241162012887
+        }
+      ]
+    },
+    {
+      "team_code": 4,
+      "team": "NEW",
+      "opponent": "CHE",
+      "home": false,
+      "expected_goals": 1.3079740922265528,
+      "win_probability": 0.2950030753400813,
+      "missing_now": {
+        "names": [],
+        "lost_credit": 0.0,
+        "own_rate_change_pct": 0.0,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 201666,
+          "name": "Barnes",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9539078966283003,
+          "xgi_per_90": 0.470659047421684,
+          "credit_share": 0.19482102654554204,
+          "own_rate_change_pct": -5.042972508670696,
+          "win_change_pp": -1.5511806175889709,
+          "league_points_change": -0.04454935568011836
+        },
+        {
+          "code": 114243,
+          "name": "J.Murphy",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.5662612114354457,
+          "xgi_per_90": 0.32464088045797673,
+          "credit_share": 0.07977062471336757,
+          "own_rate_change_pct": -1.9656244386673682,
+          "win_change_pp": -0.6031905617253086,
+          "league_points_change": -0.017292177062678993
+        },
+        {
+          "code": 613221,
+          "name": "Fernandez-Pardo",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.3988542001320857,
+          "xgi_per_90": 0.43690954033344703,
+          "credit_share": 0.07561860646379351,
+          "own_rate_change_pct": -1.8601781223406944,
+          "win_change_pp": -0.5707848105958702,
+          "league_points_change": -0.016362176686415486
+        },
+        {
+          "code": 538207,
+          "name": "Osula",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.4906516019625839,
+          "xgi_per_90": 0.34426453547159974,
+          "credit_share": 0.0732973847132139,
+          "own_rate_change_pct": -1.8013844795137457,
+          "win_change_pp": -0.5527186529893646,
+          "league_points_change": -0.01584375239506358
+        },
+        {
+          "code": 200089,
+          "name": "Willock",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.5855943481559067,
+          "xgi_per_90": 0.2777532145818775,
+          "credit_share": 0.07057955931289984,
+          "own_rate_change_pct": -1.7326876575092243,
+          "win_change_pp": -0.5316115279963229,
+          "league_points_change": -0.015238109730925764
+        }
+      ]
+    },
+    {
+      "team_code": 17,
+      "team": "NFO",
+      "opponent": "FUL",
+      "home": true,
+      "expected_goals": 1.845961152359052,
+      "win_probability": 0.5331037888152831,
+      "missing_now": {
+        "names": [],
+        "lost_credit": 0.0,
+        "own_rate_change_pct": 0.0,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 222531,
+          "name": "Gibbs-White",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.9425885361984191,
+          "xgi_per_90": 0.5420153889006386,
+          "credit_share": 0.22078851346820247,
+          "own_rate_change_pct": -5.783428454391226,
+          "win_change_pp": -2.3821637315834643,
+          "league_points_change": -0.06164578494897863
+        },
+        {
+          "code": 463034,
+          "name": "Delap",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.78381540967256,
+          "xgi_per_90": 0.4364892066189562,
+          "credit_share": 0.14785295580290572,
+          "own_rate_change_pct": -3.748640454709562,
+          "win_change_pp": -1.532604813202021,
+          "league_points_change": -0.03962660639665602
+        },
+        {
+          "code": 456512,
+          "name": "Ndoye",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.7326696125231766,
+          "xgi_per_90": 0.4085681718476452,
+          "credit_share": 0.12936458975164675,
+          "own_rate_change_pct": -3.2540229847900615,
+          "win_change_pp": -1.3279749255583173,
+          "league_points_change": -0.03432864727474008
+        },
+        {
+          "code": 432714,
+          "name": "McAtee",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.5310005963182973,
+          "xgi_per_90": 0.29331586229212,
+          "credit_share": 0.06730901938400126,
+          "own_rate_change_pct": -1.6502226317795854,
+          "win_change_pp": -0.6695056718678316,
+          "league_points_change": -0.01729549720378562
+        },
+        {
+          "code": 204561,
+          "name": "Schlager",
+          "position": "MID",
+          "status": "d",
+          "start_share": 0.8212010758176201,
+          "xgi_per_90": 0.1763883101879186,
+          "credit_share": 0.06259822431636503,
+          "own_rate_change_pct": -1.5318282881128908,
+          "win_change_pp": -0.6212017872763598,
+          "league_points_change": -0.01604687352770129
+        }
+      ]
+    },
+    {
+      "team_code": 56,
+      "team": "SUN",
+      "opponent": "HUL",
+      "home": true,
+      "expected_goals": 1.5377247394430948,
+      "win_probability": 0.46320596150248905,
+      "missing_now": {
+        "names": [
+          "Brobbey",
+          "N.Angulo",
+          "Xhaka",
+          "Talbi"
+        ],
+        "lost_credit": 0.24674755125854603,
+        "own_rate_change_pct": -6.542662589083259,
+        "v3_rule_change_pct": -6.60633472547727
+      },
+      "players": [
+        {
+          "code": 484420,
+          "name": "E.Le Fée",
+          "position": "MID",
+          "status": "d",
+          "start_share": 0.6062507553403708,
+          "xgi_per_90": 0.4018074642545519,
+          "credit_share": 0.1304052989822226,
+          "own_rate_change_pct": -3.2816515283944803,
+          "win_change_pp": -1.2527182115144975,
+          "league_points_change": -0.032841388737645416
+        },
+        {
+          "code": 437505,
+          "name": "Isidor",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.3996705145244328,
+          "xgi_per_90": 0.4664416848207776,
+          "credit_share": 0.09979859133352982,
+          "own_rate_change_pct": -2.4794105746545725,
+          "win_change_pp": -0.9443502468009624,
+          "league_points_change": -0.02474863086995116
+        },
+        {
+          "code": 487676,
+          "name": "Hume",
+          "position": "DEF",
+          "status": "a",
+          "start_share": 0.8897185304465044,
+          "xgi_per_90": 0.19222012499830896,
+          "credit_share": 0.09155381322438441,
+          "own_rate_change_pct": -2.2668603771481832,
+          "win_change_pp": -0.8628799621957006,
+          "league_points_change": -0.02261147603715785
+        },
+        {
+          "code": 441264,
+          "name": "Brobbey",
+          "position": "FWD",
+          "status": "i",
+          "start_share": 0.37944091929761714,
+          "xgi_per_90": 0.45044752631297,
+          "credit_share": 0.09149836135615552,
+          "own_rate_change_pct": -2.265435809557148,
+          "win_change_pp": -0.8623342525067135,
+          "league_points_change": -0.022597162122553693
+        },
+        {
+          "code": 200834,
+          "name": "Mukiele",
+          "position": "DEF",
+          "status": "a",
+          "start_share": 0.9077883319028733,
+          "xgi_per_90": 0.14988203487313398,
+          "credit_share": 0.07283818631022891,
+          "own_rate_change_pct": -1.789766843165641,
+          "win_change_pp": -0.680362026721687,
+          "league_points_change": -0.017825024124219546
+        }
+      ]
+    },
+    {
+      "team_code": 6,
+      "team": "TOT",
+      "opponent": "MCI",
+      "home": false,
+      "expected_goals": 1.0804302079182604,
+      "win_probability": 0.25445691503251555,
+      "missing_now": {
+        "names": [
+          "Sávio",
+          "Richarlison"
+        ],
+        "lost_credit": 0.038952958514608955,
+        "own_rate_change_pct": -0.9443113761691491,
+        "v3_rule_change_pct": 0.0
+      },
+      "players": [
+        {
+          "code": 154566,
+          "name": "Solanke",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.6891281931217484,
+          "xgi_per_90": 0.4322298999965219,
+          "credit_share": 0.12586208906179358,
+          "own_rate_change_pct": -3.16122356950731,
+          "win_change_pp": -0.8439194555159346,
+          "league_points_change": -0.02448343711277262
+        },
+        {
+          "code": 172780,
+          "name": "Maddison",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.5397817559263789,
+          "xgi_per_90": 0.47501852173319026,
+          "credit_share": 0.10834499583568377,
+          "own_rate_change_pct": -2.701306642838075,
+          "win_change_pp": -0.7209912183478745,
+          "league_points_change": -0.020911455124553974
+        },
+        {
+          "code": 460842,
+          "name": "Kudus",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.707649281751133,
+          "xgi_per_90": 0.30110184299439996,
+          "credit_share": 0.09003504700598126,
+          "own_rate_change_pct": -2.2278669203218526,
+          "win_change_pp": -0.594499872033416,
+          "league_points_change": -0.017237963744048845
+        },
+        {
+          "code": 432422,
+          "name": "Tonali",
+          "position": "MID",
+          "status": "a",
+          "start_share": 0.7711201012366784,
+          "xgi_per_90": 0.22658292498261434,
+          "credit_share": 0.07382939588758333,
+          "own_rate_change_pct": -1.814849746452385,
+          "win_change_pp": -0.4841952823901041,
+          "league_points_change": -0.01403622695366391
+        },
+        {
+          "code": 438234,
+          "name": "Marmoush",
+          "position": "FWD",
+          "status": "a",
+          "start_share": 0.4635296548991905,
+          "xgi_per_90": 0.3625009276786995,
+          "credit_share": 0.07100137477586214,
+          "own_rate_change_pct": -1.743339597426452,
+          "win_change_pp": -0.46510120940883026,
+          "league_points_change": -0.013482153353718218
+        }
+      ]
+    }
+  ]
+}

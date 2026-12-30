@@ -4,6 +4,12 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**30 December 2026 · Key-player absence.** The [study](docs/key-players-game-theory.md)
+confirms on held-out seasons that losing creative credit lowers a club's xG. Its gain
+over V3's headcount rule passed the registered gate but is not robust to the bootstrap
+seed, so production is unchanged. Next, with owner approval: shadow an attack-only
+credit rule and test removing V3's defensive absence penalty.
+
 **23 December 2026 · V3 goalkeeper bonus.** Production config v2 keeps keeper CBI,
 tackles and recoveries in `comet_v3_full_engine`'s fitted BPS residual on both arms.
 Historical replays keep their original config by hash. The owner is holding adoption

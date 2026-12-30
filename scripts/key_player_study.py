@@ -474,29 +474,40 @@ def score(sides: Sequence[Row], arms: Row, draws: int) -> Row:
     }
 
 
+def _captures(root: Path) -> dict[Path, datetime]:
+    return {
+        p: datetime.strptime(p.name, "%Y-%m-%dT%H%M%SZ").replace(tzinfo=UTC)
+        for p in sorted((root / "daily").glob("*/*"))
+        if p.is_dir()
+    }
+
+
+def _bootstrap(capture: Path) -> Row:
+    raw = gzip.decompress((capture / "bootstrap-static.json.gz").read_bytes())
+    loaded: Row = json.loads(raw)
+    return loaded
+
+
+def codes_out(root: Path, moment: datetime) -> set[int]:
+    """Codes V3 treats as out, from the last daily capture before ``moment``."""
+    captures = _captures(root)
+    source = max((p for p, t in captures.items() if t < moment), key=lambda p: captures[p])
+    if (moment - captures[source]).total_seconds() > 2 * DAY:
+        raise ValueError(f"no capture within two days of {moment.isoformat()}")
+    return {
+        e["code"]
+        for e in _bootstrap(source)["elements"]
+        if availability_multiplier(e["status"], e["chance_of_playing_next_round"]) < 0.25
+    }
+
+
 def deadline_flags(root: Path) -> dict[int, set[int]]:
-    """Codes V3 treats as out, from the last daily capture before each 2026-27 deadline."""
-    captures = sorted(p for p in (root / "daily").glob("*/*") if p.is_dir())
-    stamp = {p: datetime.strptime(p.name, "%Y-%m-%dT%H%M%SZ").replace(tzinfo=UTC) for p in captures}
-
-    def bootstrap(p: Path) -> Row:
-        loaded: Row = json.loads(gzip.decompress((p / "bootstrap-static.json.gz").read_bytes()))
-        return loaded
-
-    out: dict[int, set[int]] = {}
-    for event in bootstrap(captures[-1])["events"]:
-        if not event["finished"]:
-            continue
-        deadline = datetime.fromisoformat(event["deadline_time"])
-        source = [p for p in captures if stamp[p] < deadline][-1]
-        if (deadline - stamp[source]).total_seconds() > 2 * DAY:
-            raise ValueError(f"no capture within two days of the GW{event['id']} deadline")
-        out[event["id"]] = {
-            e["code"]
-            for e in bootstrap(source)["elements"]
-            if availability_multiplier(e["status"], e["chance_of_playing_next_round"]) < 0.25
-        }
-    return out
+    """Players known to be out before each completed 2026-27 deadline, by gameweek."""
+    return {
+        event["id"]: codes_out(root, datetime.fromisoformat(event["deadline_time"]))
+        for event in _bootstrap(max(_captures(root)))["events"]
+        if event["finished"]
+    }
 
 
 def git(*args: str) -> str:
@@ -546,8 +557,13 @@ def _outcome(home: float, away: float) -> tuple[float, float, float]:
     return win, draw, 1.0 - win - draw
 
 
-def report(con: duckdb.DuckDBPyConnection, league: League, config: Row, as_of: datetime) -> Row:
-    """Every club's most critical players and what losing each does to the next match."""
+def report(
+    con: duckdb.DuckDBPyConnection, league: League, config: Row, as_of: datetime, snapshots: Path
+) -> Row:
+    """Every club's most critical creators and what losing each does to the next match.
+
+    Attack only: the defensive coefficient did not replicate on the held-out seasons.
+    """
     season = config["report_season"]
     bind = {"as_of": as_of}
     players = _rows(
@@ -575,12 +591,11 @@ def report(con: duckdb.DuckDBPyConnection, league: League, config: Row, as_of: d
         WHERE f.season = '{season}' AND f.gw = $gw ORDER BY ko, fixture""",
         bind | {"gw": config["report_gw"]},
     )
-    coefficients = AbsenceCoefficients(
-        attack=config["arms"]["key_player"]["log_remaining"],
-        defence=config["arms"]["key_player"]["opp_defenders_lost"],
-    )
+    attack = config["arms"]["key_player"]["log_remaining"]
+    coefficients = AbsenceCoefficients(attack=attack, defence=0.0)
     cutoff = as_of.timestamp()
     engine = league.engine(season, cutoff)
+    out = codes_out(snapshots, as_of)
     clubs = []
     for match in upcoming:
         mp = league.predict(
@@ -599,7 +614,7 @@ def report(con: duckdb.DuckDBPyConnection, league: League, config: Row, as_of: d
                 if p.code not in roster:
                     continue
                 effect = absence_effect(state["squad"], {p.code}, coefficients)
-                after = _outcome(own * effect.own_rate, other * effect.opponent_rate)
+                after = _outcome(own * effect.own_rate, other)
                 listed.append(
                     {
                         "code": p.code,
@@ -615,6 +630,10 @@ def report(con: duckdb.DuckDBPyConnection, league: League, config: Row, as_of: d
                     }
                 )
             listed.sort(key=lambda r: (-float(r["credit_share"]), r["code"]))
+            # Creditless absentees (long out, or never started) are already in the rating.
+            missing = {c for c in out if c in roster and shares.get(c, 0.0) >= 0.01}
+            headcount = absence_features(state, missing & state["regulars"].keys())["v3_attack"]
+            joint = absence_effect(state["squad"], missing, coefficients)
             clubs.append(
                 {
                     "team_code": team,
@@ -623,6 +642,13 @@ def report(con: duckdb.DuckDBPyConnection, league: League, config: Row, as_of: d
                     "home": home,
                     "expected_goals": own,
                     "win_probability": base[0],
+                    "missing_now": {
+                        "names": [r["name"] for r in listed if r["code"] in missing],
+                        "lost_credit": joint.lost_credit,
+                        "own_rate_change_pct": 100.0 * (joint.own_rate - 1.0),
+                        "v3_rule_change_pct": 100.0
+                        * (math.exp(V3_FIXED["v3_attack"] * headcount) - 1.0),
+                    },
                     "players": listed[: config["report_players"]],
                 }
             )
@@ -630,7 +656,7 @@ def report(con: duckdb.DuckDBPyConnection, league: League, config: Row, as_of: d
         "as_of": as_of.isoformat(),
         "season": season,
         "gw": config["report_gw"],
-        "coefficients": config["arms"]["key_player"],
+        "attack_coefficient": attack,
         "clubs": sorted(clubs, key=lambda c: c["team"]),
     }
 
@@ -674,7 +700,7 @@ def main(argv: list[str] | None = None) -> int:
             **evaluate(league, config, args.snapshots),
         }
     else:
-        document = report(con, league, config, as_of)
+        document = report(con, league, config, as_of, args.snapshots)
     text = json.dumps(document, indent=2, allow_nan=False, ensure_ascii=False) + "\n"
     if out is None:
         print(text)

@@ -1,5 +1,9 @@
 # THE COMET FPL
 
+[Key players](docs/key-players-game-theory.md) measures what a club loses when a
+leading creator is missing and lists the most critical players at all 20 clubs.
+The scheduled forecast is unchanged.
+
 [Comet V3.1 assist allocation](docs/comet-v3-1-assists-readout.md) compares
 two position-aware alternatives for 683 players. A separate check reconciles
 forward assists and starting roles against the match event and lineup feeds.
