@@ -2,6 +2,7 @@
 
 import io
 from copy import deepcopy
+from unittest.mock import patch
 
 import pytest
 from PIL import Image
@@ -61,6 +62,22 @@ def test_only_one_verified_story_fact(derby, text):
     assert [i["text"] for i in derby["insights"] if i["text"] in text] == [
         derby["insights"][0]["text"]
     ]
+
+
+@pytest.mark.parametrize("height", [1080, 1350, 1920])
+def test_fixture_ribbon_clears_wordmark_and_both_portraits(derby, height):
+    with (
+        patch.object(poster, "_brand", wraps=poster._brand) as brand,
+        patch.object(poster, "_banner", wraps=poster._banner) as ribbon,
+        patch.object(poster, "_hero", wraps=poster._hero) as hero,
+    ):
+        render.render([derby], layout="poster", demo=True, size=(1080, height))
+    ribbon.assert_called_once()
+    _, label, y = ribbon.call_args.args[:3]
+    assert "27 ธ.ค. 2026" in label and "23:30 น. เวลาไทย" in label
+    assert brand.call_args.args[2] < y - 31
+    assert hero.call_count == 2
+    assert all(call.args[3] > y + 31 for call in hero.call_args_list)
 
 
 @pytest.mark.parametrize("size", [(1080, 1080), (1080, 1350), (1080, 1920)])
@@ -151,6 +168,7 @@ def test_square_album_cover_has_every_fixture_even_if_feed_hides_a_tile(count, t
         row["kickoff_time"] = "2026-12-26T15:00:00Z"
     raw = render.render(rows, layout="poster", size=(1080, 1080), demo=True)
     assert sum("22:00" in s for s in text) == 1
+    assert f"{count} คู่เตะพร้อมกัน • ส. 26 ธ.ค. 2026 • 22:00 น. เวลาไทย" in text
     assert all(m[key]["name"].upper() in text for key in ("home", "away") for m in rows)
     assert "xG" not in text and text.count("VS") == count
     assert render.render(rows[::-1], layout="poster", size=(1080, 1080), demo=True) == raw
@@ -165,6 +183,114 @@ def test_midnight_rollover_and_album_limit(text):
     assert text.count("00:30") == text.count("27 ธ.ค.") == 4
     with pytest.raises(render.LayoutError, match="Too many"):
         render.render(rows, layout="poster", size=(1080, 1080))
+
+
+def test_grid_layout_is_independent_of_match_and_player_projections():
+    rows = demo.sample()[:5]
+    original = render.render(rows, layout="poster", demo=True, size=(1080, 1080))
+    rows[0]["home"]["goals"] = 7
+    rows[0]["away"]["candidates"][0]["xp"] = 15
+    assert render.render(rows, layout="poster", demo=True, size=(1080, 1080)) == original
+
+
+def test_grid_falls_back_to_a_crest_only_on_the_missing_side():
+    rows = demo.sample()[:5]
+    rows[1]["away"]["candidates"] = []
+    with (
+        patch.object(poster, "_card_badge", wraps=poster._card_badge) as badge,
+        patch.object(poster, "_portrait", wraps=poster._portrait) as portrait,
+    ):
+        render.render(rows, layout="poster", demo=True, size=(1080, 1080))
+    badge.assert_called_once()
+    assert badge.call_args.args[1:3] == (rows[1], "away")
+    assert portrait.call_count == 9
+
+
+def test_outer_shoulder_crop_preserves_a_portrait_with_transparent_padding(monkeypatch):
+    rows = demo.sample()[:4]
+    card = render.Card(1080, "classic", None, True)
+    home = poster.featured(card, rows[0], "home")
+    read = assets.read_png
+    sprite = Image.new("RGBA", (198, 230), "#11ee32")
+    sheet = Image.new("RGBA", (1024, 512))
+    sheet.paste(sprite, (0, 0))
+
+    def cover(image):
+        data = io.BytesIO()
+        image.save(data, "PNG")
+
+        def read_png(registry, uid):
+            return data.getvalue() if uid == home["id"] else read(registry, uid)
+
+        monkeypatch.setattr(assets, "read_png", read_png)
+        return render.render(rows, layout="poster", demo=True, size=(1080, 1080))
+
+    assert cover(sheet) == cover(sprite)
+
+
+@pytest.mark.parametrize("count", range(2, 10))
+@pytest.mark.parametrize("portraits", [True, False])
+def test_equal_duels_in_kickoff_then_fixture_order(count, portraits, tmp_path, text):
+    rows = demo.sample()[:count]
+    original = deepcopy(rows)
+    with (
+        patch.object(poster, "_matchup", wraps=poster._matchup) as matchup,
+        patch.object(poster, "_portrait", wraps=poster._portrait) as portrait,
+        patch.object(poster, "_banner", wraps=poster._banner) as banner,
+    ):
+        png = render.render(
+            rows[::-1],
+            layout="poster",
+            size=(1080, 1080),
+            registry=tmp_path / "empty.json",
+            demo=portraits,
+        )
+    with Image.open(io.BytesIO(png)) as im:
+        assert im.format == "PNG" and im.size == (1080, 1080)
+        im.verify()
+    assert rows == original
+    assert [call.args[1] for call in matchup.call_args_list] == rows
+    sides = [(m[key]["team_code"], key) for m in rows for key in ("home", "away")]
+    faces = [(call.args[1]["team_code"], call.args[2]) for call in portrait.call_args_list]
+    assert faces == (sides if portraits else [])
+    if not portraits:
+        assert all(m[k]["short_name"] in text for m in rows for k in ("home", "away"))
+
+    cards = [call.args[2:6] for call in matchup.call_args_list]
+    assert len({(w, h) for x, y, w, h in cards}) == 1
+    columns = 1 if count <= 3 else 2
+    for i, (x, y, w, h) in enumerate(cards):
+        assert 0 < x - w / 2 < x + w / 2 < 1080
+        assert banner.call_args.args[2] + 31 < y - h / 2 < y + h / 2 < 1006
+        if i >= columns:
+            assert y >= cards[i - columns][1] + h
+        if columns == 1 or (count % 2 and i == count - 1):
+            assert x == 540
+        elif i % 2:
+            left_x, left_y, *_ = cards[i - 1]
+            assert left_y == y and left_x + w <= x
+    assert "www.thecometfpl.com" in text
+    assert any("ตัวอย่างย้อนหลัง" in s for s in text) == portraits
+    assert all(m[k]["name"].upper() in text for m in rows for k in ("home", "away"))
+
+
+def test_dense_grid_uses_short_names_only_for_overflow(text):
+    rows = demo.sample()[:9]
+    rows[0]["home"]["name"] = "ทีมเจ้าบ้านที่ชื่อยาวเป็นพิเศษ"
+    render.render(rows, layout="poster", demo=True, size=(1080, 1080))
+    assert rows[0]["home"]["short_name"] in text
+    rows[0]["home"]["name"] += "\uffff"
+    with pytest.raises(render.LayoutError, match="glyph"):
+        render.render(rows, layout="poster", size=(1080, 1080))
+
+
+def test_pixel_wordmark_reserves_ink_and_shadow():
+    card = render.Card(1080, "classic", None, False)
+    card.text("VS", 540, 400, 220, 140, 130, card.gold, pixel=True)
+    with pytest.raises(render.LayoutError, match="overlap"):
+        card.text("เวลาไทย", 540, 400, 230, 50, 38)
+    with pytest.raises(render.LayoutError, match="overflow"):
+        card.text("VS", 540, 600, 45, 140, 130, card.gold, pixel=True)
 
 
 @pytest.mark.parametrize("theme", render.THEMES)

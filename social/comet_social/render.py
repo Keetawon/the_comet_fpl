@@ -45,6 +45,10 @@ class LayoutError(ValueError):
     """Quality gate for unrenderable artwork or text."""
 
 
+class TextOverflow(LayoutError):
+    """A valid label needs a shorter variant or more space."""
+
+
 def _local(iso: str) -> datetime:
     stamp = datetime.fromisoformat(iso)
     if stamp.utcoffset() is None:
@@ -199,9 +203,16 @@ def _stadium(width: int, height: int, theme: str) -> Image.Image:
 
 
 @lru_cache(maxsize=12)
-def _sprite(data: bytes, w: int, h: int) -> Image.Image:
+def _sprite(data: bytes, w: int, h: int, *, trim: bool = False) -> Image.Image:
     with Image.open(io.BytesIO(data)) as img:
-        return ImageOps.contain(img.convert("RGBA"), (w, h), method=Image.Resampling.NEAREST)
+        art = img.convert("RGBA")
+    if trim:
+        bounds = art.getbbox()
+        if not bounds:
+            raise LayoutError("Empty portrait")
+        if bounds != (0, 0, *art.size):
+            art = art.crop(bounds)
+    return ImageOps.contain(art, (w, h), method=Image.Resampling.NEAREST)
 
 
 class Card:
@@ -233,6 +244,7 @@ class Card:
         weight: str = "Bold",
         outline: int = 0,
         align: str = "center",
+        pixel: bool = False,
     ) -> None:
         """Bound a single shaped line by its ink, including Thai marks and stroke."""
         value = unicodedata.normalize("NFC", value.strip())
@@ -244,6 +256,18 @@ class Card:
             )
         ):
             raise LayoutError("Text has unsupported glyphs, control characters or length")
+        if pixel:
+            # Reserve the actual pixel lettering, including its shadow, in the same
+            # collision map as shaped text. Each sprite is ten grid steps high.
+            if value not in {"MATCHDAY", "VS"} or not 10 <= size <= min(h, self.h):
+                raise LayoutError("Invalid pixel wordmark or size")
+            sprite = _wordmark(value, color, size // 10)
+            sprite = sprite.crop(sprite.getbbox())
+            if sprite.width > w:
+                raise TextOverflow("Text overflow in pixel wordmark")
+            left, top = self._place(x, y, sprite.width, sprite.height, align)
+            self.im.alpha_composite(sprite, (round(left), round(top)))
+            return
         while size >= 22:
             face = _font(size, weight)
             x0, y0, x1, y1 = face.getbbox(value, stroke_width=outline)
@@ -252,7 +276,18 @@ class Card:
                 break
             size = min(size - 1, int(size * min(w / max(tw, 1), h / max(th, 1))))
         else:
-            raise LayoutError("Text overflow. Select a shorter fact or use an album")
+            raise TextOverflow("Text overflow. Select a shorter fact or use an album")
+        left, top = self._place(x, y, tw, th, align)
+        self.draw.text(
+            (left - x0, top - y0),
+            value,
+            font=face,
+            fill=color,
+            stroke_width=outline,
+            stroke_fill=BLACK,
+        )
+
+    def _place(self, x: int, y: int, tw: float, th: float, align: str) -> tuple[float, float]:
         left = x if align == "left" else x - tw if align == "right" else x - tw // 2
         top = y - th // 2
         right, bottom = left + tw, top + th
@@ -268,14 +303,7 @@ class Card:
         ):
             raise LayoutError("Text exceeds bounds or overlaps")
         self.boxes.append((left, top, right, bottom))
-        self.draw.text(
-            (left - x0, top - y0),
-            value,
-            font=face,
-            fill=color,
-            stroke_width=outline,
-            stroke_fill=BLACK,
-        )
+        return left, top
 
     def panel(
         self, x: int, y: int, w: int, h: int, fill: str, *, edge: str | None = None, step: int = 10
