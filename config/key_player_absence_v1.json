@@ -1,0 +1,36 @@
+{
+  "name": "key_player_absence_v1",
+  "scientific_status": "development_only",
+  "development_seasons": [
+    "2022-23",
+    "2023-24",
+    "2024-25"
+  ],
+  "held_out_seasons": [
+    "2025-26",
+    "2026-27"
+  ],
+  "bootstrap_draws": 10000,
+  "report_season": "2026-27",
+  "report_gw": 19,
+  "report_players": 5,
+  "arms": {
+    "null": {
+      "intercept": 0.0205
+    },
+    "v3_rule": {
+      "intercept": 0.0167,
+      "v3_attack": -0.3,
+      "opp_v3_defence": 0.22
+    },
+    "key_player": {
+      "intercept": 0.0189,
+      "log_remaining": 0.2388,
+      "opp_defenders_lost": 0.0414
+    },
+    "xi_value": {
+      "intercept": 0.0183,
+      "log_xi": 0.6465
+    }
+  }
+}
