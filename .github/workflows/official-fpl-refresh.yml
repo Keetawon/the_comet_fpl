@@ -42,4 +42,4 @@ jobs:
           name: official-fpl-${{ github.run_id }}
           path: ${{ runner.temp }}/official-fpl
           if-no-files-found: ignore
-          retention-days: 30
+          retention-days: 7

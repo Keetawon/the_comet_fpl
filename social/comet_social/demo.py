@@ -9,11 +9,11 @@ from copy import deepcopy
 from dataclasses import asdict
 from pathlib import Path
 
-from . import assets, facts, metrics, render, sources
+from . import facts, metrics, render, sources
 from .config import BKK, ROOT, Policy, Settings
 from .delivery import Delivery
 from .gallery import write_gallery
-from .poster import featured
+from .poster import featured, select_art
 from .poster_stats import comparison, recent_form
 from .series import minutes
 from .sources import Json, instant
@@ -67,20 +67,9 @@ def sample_players(matches: list[Json]) -> dict[str, int]:
     players: dict[str, int] = {}
     for m in matches:
         for side in ("home", "away"):
-            t = m[side]
-            for p in t["candidates"]:
-                if p["availability"] == "a" and assets.resolve(
-                    None,
-                    m["season"],
-                    t["team_code"],
-                    p,
-                    home=side == "home",
-                    demo=True,
-                    kind="portrait",
-                    pose="duel",
-                ):
-                    players[f"{m['fixture']}-{side}"] = p["code"]
-                    break
+            art = select_art(m, side, None, demo=True)
+            if art and art["kind"] == "portrait":
+                players[f"{m['fixture']}-{side}"] = art["player_code"]
     return players
 
 
@@ -207,6 +196,7 @@ def export(out: Path) -> None:
                     clubs = deepcopy(ms[0])
                     for side in ("home", "away"):
                         clubs[side]["players"] = []
+                        clubs[side]["candidates"] = []
                         clubs[side].pop("poster_player_code", None)
                     (out / "badge-fallback.png").write_bytes(
                         render.render([clubs], layout="poster", demo=True, size=(1080, 1080))

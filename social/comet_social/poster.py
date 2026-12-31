@@ -17,6 +17,7 @@ from .render import (
     SKY,
     WHITE,
     LayoutError,
+    TextOverflow,
     _comet,
     _date,
     _local,
@@ -25,6 +26,8 @@ from .render import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from .render import Card
     from .sources import Json
 
@@ -80,13 +83,6 @@ def _sky(c: Card, left: str, right: str, height: int) -> None:
         )
 
 
-def _shade(c: Card, top: int, bottom: int) -> None:
-    fog = Image.new("RGBA", (1080, bottom - top), c.ink)
-    fog.putalpha(Image.linear_gradient("L").resize(fog.size))
-    c.im.alpha_composite(fog, (0, top))
-    c.draw.rectangle((0, bottom, 1079, c.h), c.ink)
-
-
 @lru_cache(maxsize=12)
 def _masthead(gold: str, height: int) -> Image.Image:
     word = _wordmark("MATCHDAY", gold, 16)
@@ -139,36 +135,73 @@ def _credit(c: Card, m: Json) -> None:
 
 
 def featured(c: Card, m: Json, key: str) -> Json | None:
-    """Pick from eligible players only. An editor pin never substitutes someone else."""
+    return select_art(m, key, c.registry, demo=c.demo)
+
+
+def select_art(m: Json, key: str, registry: Path | None, *, demo: bool = False) -> Json | None:
+    """Choose a visual hero independently of the three players used for FPL analysis."""
     t = m[key]
-    players = t.get("players", [])
+    players = [
+        p
+        for p in t.get("candidates", t.get("players", []))
+        if p.get("availability") == "a" and p.get("team_code") == t["team_code"]
+    ]
     pin = t.get("poster_player_code")
     if pin is not None:
         players = [p for p in players if p["code"] == pin]
         if len(players) != 1:
             raise LayoutError("Pinned poster player is no longer eligible")
+    home = key == "home"
+    portraits = []
     for p in players:
         art = assets.resolve(
-            c.registry,
+            registry,
             m["season"],
             t["team_code"],
             p,
-            home=key == "home",
-            demo=c.demo,
+            home=home,
+            demo=demo,
             kind="portrait",
             pose="duel",
         )
         if art:
-            return art
+            portraits.append(art)
+            if art["status"] == "verified" and _inward(art, home):
+                return art
+    if portraits:
+        # Stable ties retain the published candidate order.
+        return min(
+            portraits,
+            key=lambda r: (r["status"] == "sample", not _inward(r, home), r.get("pose") != "duel"),
+        )
     return assets.resolve(
-        c.registry,
+        registry,
         m["season"],
         t["team_code"],
         players[0] if players else None,
-        home=key == "home",
-        demo=c.demo,
+        home=home,
+        demo=demo,
         kind="shirt",
     )
+
+
+def _can_reflect(row: Json) -> bool:
+    # Only the unlettered illustrations in the reviewed set (and the demo) can turn.
+    return row["status"] == "sample" or row.get("mirror_safe") is True
+
+
+def _inward(row: Json, home: bool) -> bool:
+    return row.get("pose") == "duel" and (
+        row["facing"] == ("right" if home else "left") or _can_reflect(row)
+    )
+
+
+def _portrait(c: Card, row: Json, key: str, w: int, h: int) -> Image.Image:
+    face = _sprite(assets.read_png(c.registry, row["id"]), w, h, trim=True)
+    if row.get("pose") == "duel" and _can_reflect(row):
+        if row["facing"] != ("right" if key == "home" else "left"):
+            return ImageOps.mirror(face)
+    return face
 
 
 def _hero(c: Card, m: Json, key: str, top: int, bottom: int) -> bool:
@@ -180,12 +213,8 @@ def _hero(c: Card, m: Json, key: str, top: int, bottom: int) -> bool:
     if row["kind"] == "shirt":
         c.art(row, centre, (top + bottom) // 2 + 167, 336, 354)
         return False
-    direction = "right" if key == "home" else "left"
-    face = _sprite(assets.read_png(c.registry, row["id"]), 820, bottom - top)
+    face = _portrait(c, row, key, 820, bottom - top)
     if row.get("pose") == "duel":
-        # Only the unlettered demo art may be reflected. Never reverse a verified kit.
-        if row["status"] == "sample" and row["facing"] != direction:
-            face = ImageOps.mirror(face)
         # Anchor the inside edge, letting large shoulders run off the outside bleed.
         centre = min(270, max(90, 499 - face.width // 2))
         if key == "away":
@@ -256,21 +285,22 @@ def _scrim(c: Card, names: int) -> None:
     c.im.alpha_composite(wash, (0, start))
 
 
-def _crest(c: Card, m: Json, key: str, x: int, y: int, span: int) -> None:
+def _crest(c: Card, m: Json, key: str, x: int, y: int, span: int, *, stroke: int = 4) -> bool:
     """Use the club's silhouette with a light keyline over the kit."""
     side = m[key]
     row = assets.resolve(c.registry, m["season"], side["team_code"], demo=c.demo, kind="badge")
     if not row:
-        c.badge(side, m["season"], x, y, span)
-        return
+        # The full club name already sits below the player. Keep the kit visible.
+        return False
     badge = _sprite(assets.read_png(c.registry, row["id"]), span, span)
     # Bleed space for two pixel outlines around the transparent badge.
-    alpha = ImageOps.expand(badge.getchannel("A"), border=9)
-    for step, tone in ((17, BLACK), (9, WHITE)):
-        stroke = Image.new("RGBA", alpha.size, tone)
-        stroke.putalpha(alpha.filter(ImageFilter.MaxFilter(step)))
-        c.image(stroke, x, y)
+    alpha = ImageOps.expand(badge.getchannel("A"), border=2 * stroke + 1)
+    for step, tone in ((4 * stroke + 1, BLACK), (2 * stroke + 1, WHITE)):
+        layer = Image.new("RGBA", alpha.size, tone)
+        layer.putalpha(alpha.filter(ImageFilter.MaxFilter(step)))
+        c.image(layer, x, y)
     c.image(badge, x, y)
+    return True
 
 
 def _strip(c: Card, results: tuple[str, ...], x: int, y: int) -> None:
@@ -301,7 +331,8 @@ def _fixture(c: Card, m: Json) -> None:
     tones = colours(m)
     compact = c.h < 1240
     story = c.h >= 1680
-    title = 169 if compact else 204 if not story else 254
+    title = 166 if compact else 202 if not story else 250
+    ribbon = title + 44
     fact = (
         next(
             (
@@ -326,23 +357,16 @@ def _fixture(c: Card, m: Json) -> None:
     show_counts = len(counts) > 1 and not stats
     base = c.h - (177 if fact else 0) - (40 if provisional else 0) - (42 if show_counts else 0)
     names = base - 157 - (158 if stats else 0) - (89 if any(forms) else 0)
-    top = title + 77
+    # The ribbon extends 31 px on each side of its centre. Reserve a clear
+    # gutter above the tallest sprite as well as below the pixel masthead.
+    top = ribbon + 45
     # A tighter crop on square album tiles keeps the chin above the crest.
     end = names - 16 if compact else names + 35
     _arena(c, tones)
     portraits = [_hero(c, m, key, top, end) for key in keys]
     _scrim(c, names)
     _brand(c, m, title, 685 if compact else 812)
-    c.text(
-        f"{WEEK[ko.weekday()]} {_date(ko)}   •   {ko:%H:%M} น. เวลาไทย",
-        540,
-        title + 33,
-        870,
-        57,
-        43,
-        c.gold,
-        outline=4,
-    )
+    _banner(c, f"{WEEK[ko.weekday()]} {_date(ko)}   •   {ko:%H:%M} น. เวลาไทย", ribbon, width=720)
     vs_y = names - (99 if compact else 119) if any(portraits) else (top + end) // 2
     c.image(_wordmark("VS", c.gold, 9 if compact or not all(portraits) else 11), 543, vs_y)
     for i, key in enumerate(keys):
@@ -389,43 +413,145 @@ def _fixture(c: Card, m: Json) -> None:
     _credit(c, m)
 
 
+def _album_time(c: Card, m: Json, x: int, y: int, width: int, size: int, same_day: bool) -> None:
+    kick = _local(m["kickoff_time"])
+    c.text(f"{kick:%H:%M}", x, y if same_day else y - 14, width, 38, size, c.gold)
+    if not same_day:
+        c.text(f"{kick.day} {MONTHS[kick.month - 1]}", x, y + 18, width, 26, 24, SKY)
+
+
+def _club_name(c: Card, team: Json, x: int, y: int, width: int, height: int, size: int) -> None:
+    try:
+        c.text(team["name"].upper(), x, y, width, height, size)
+    except TextOverflow:
+        # Invalid glyphs and actual collisions must still stop the render.
+        c.text(team["short_name"], x, y, width, height, size)
+
+
+def _card_badge(c: Card, m: Json, key: str, x: int, y: int, span: int, tone: str) -> None:
+    """Use the registered crest or a scaled, club-coloured monogram shield."""
+    if _crest(c, m, key, x, y, span - 10, stroke=2 if span < 120 else 3):
+        return
+    half = [(0, -10), (9, -10), (9, -9), (11, -9), (11, 4)]
+    for level in range(5):
+        half.extend([(10 - level * 2, 4 + level), (10 - level * 2, 5 + level)])
+    outline = half + [(0, 10)] + [(-a, b) for a, b in reversed(half)]
+    for scale, fill in ((1.0, BLACK), (0.94, WHITE), (0.86, tone), (0.76, c.ink)):
+        unit = span * scale / 20
+        c.draw.polygon([(x + round(a * unit), y + round(b * unit)) for a, b in outline], fill)
+    if span >= 130:
+        c.image(_comet(), x, y - span // 5)
+    c.text(
+        m[key]["short_name"],
+        x,
+        y + span // 12 if span >= 130 else y - 5,
+        max(58, round(span * 0.77)),
+        span // 3,
+        max(24, span // 3),
+    )
+
+
+@lru_cache(maxsize=8)
+def _duel_lights(width: int, height: int) -> tuple[Image.Image, Image.Image]:
+    """Share the stadium and diagonal split across cards of the same dimensions."""
+    stadium = ImageOps.fit(_ground(), (width, height), method=NEAREST, centering=(0.5, 0.4))
+    return stadium, _mask(height).resize(stadium.size, NEAREST)
+
+
+def _matchup(
+    c: Card, m: Json, x: int, y: int, w: int, h: int, *, shared: bool, same_day: bool
+) -> None:
+    """Fit both players above a separate name strip, leaving a clear central lane."""
+    wide = w > 600
+    left, top = x - w // 2, y - h // 2
+    band = min(66 if wide else 54, max(36, h // 5))
+    arena_h = h - band - 8
+    mid = top + 5 + arena_h // 2
+    tones = colours(m)
+    c.panel(left, top + 5, w, h, BLACK, step=10)
+    c.panel(left, top, w, h, c.ink, edge=c.table, step=10)
+    stadium, split = _duel_lights(w - 12, arena_h)
+    lights = [
+        ImageOps.colorize(stadium, BLACK, "#e5f4ff", mid=tone, midpoint=116) for tone in tones
+    ]
+    c.im.paste(Image.composite(lights[1], lights[0], split), (left + 6, top + 5))
+
+    pixel_size = min(100 if wide else 70, (arena_h // 20) * 10)
+    clock_w = 160 if wide else 108
+    lane = (pixel_size * 3 // 2 if shared else clock_w) + 12
+    max_w = (w - lane) // 2 - 14
+    for key, sign, tone in zip(("home", "away"), (-1, 1), tones, strict=True):
+        centre = x + sign * (w // 4)
+        edge = x + sign * (w // 2 - 9)
+        c.draw.rectangle((edge - 3, top + 12, edge + 3, top + arena_h - 2), tone)
+        art = featured(c, m, key)
+        if art and art["kind"] == "portrait":
+            # Let inward-facing players fill tall cards. Crop only the outer
+            # shoulder and lower torso, keeping the face clear of the clock.
+            bleed = max_w // 3 if _inward(art, key == "home") else 0
+            face = _portrait(c, art, key, max_w + bleed, arena_h + arena_h // 8)
+            visible = min(face.height, arena_h - 7)
+            width = min(face.width, max_w)
+            start = face.width - width if key == "home" else 0
+            face = face.crop((start, 0, start + width, visible))
+            offset = max(w // 4, lane // 2 + (face.width + 1) // 2)
+            c.image(face, x + sign * offset, top + 5 + arena_h - visible + visible // 2)
+        else:
+            # The shield's stepped outline is 11:10. Leave a gutter on both sides.
+            span = min(arena_h - 16, (max_w - 12) * 10 // 11, 208)
+            offset = max(w // 4, lane // 2 + max_w // 2)
+            _card_badge(c, m, key, x + sign * offset, mid, span, tone)
+
+        stripe = top + arena_h + 5
+        c.draw.rectangle((centre - w // 4 + 6, stripe, centre + w // 4 - 6, stripe + 2), tone)
+        _club_name(
+            c,
+            m[key],
+            centre,
+            top + h - band // 2,
+            w // 2 - 18,
+            band - 8,
+            min(52 if wide else 38, band - 3),
+        )
+
+    if shared:
+        c.text("VS", x, mid, lane, arena_h, pixel_size, c.gold, pixel=True)
+    else:
+        clock_h = 54 if same_day else 70
+        c.panel(x - clock_w // 2, mid - clock_h // 2, clock_w, clock_h, BLACK, edge=c.gold, step=7)
+        _album_time(c, m, x, mid, clock_w - 10, 42 if wide else 32, same_day)
+
+
 def _album(c: Card, matches: list[Json]) -> None:
     if len(matches) > 9:
         raise LayoutError("Too many fixtures in one album")
-    first = matches[0]
+    count = len(matches)
     times = [_local(m["kickoff_time"]) for m in matches]
     ko = times[0]
     shared = len(set(times)) == 1
     same_day = ko.date() == times[-1].date()
-    count = len(matches)
-    base = c.h - 89
-    step = min(158, (base - 296) // count)
-    start = base - count * step
-    title = min(247, start - 109)
-    _sky(c, "#1058ff", "#7d38ef", base)
-    _shade(c, start - 93, base)
-    _brand(c, first, title)
-    header = f"{WEEK[ko.weekday()]} {_date(ko)}" if same_day else "โปรแกรมพรีเมียร์ลีก"
-    header += f"   •   {ko:%H:%M} น. เวลาไทย" if shared else "   •   เวลาไทย"
-    _banner(c, header, (title + start) // 2, 715)
-    veil = Image.new("RGBA", (1080, base - start), (*ImageColor.getrgb(c.ink), 184))
-    c.im.alpha_composite(veil, (0, start))
-    for i, (m, kick) in enumerate(zip(matches, times, strict=True)):
-        y = start + i * step + step // 2
-        if i:
-            c.draw.line((45, y - step // 2, 1035, y - step // 2), c.table, width=3)
-        for key, x, pos, tone in zip(
-            ("home", "away"), (87, 993), (314, 766), colours(m), strict=True
-        ):
-            edge = 0 if key == "home" else 1063
-            c.draw.rectangle((edge, y - step // 3, edge + 16, y + step // 3), tone)
-            c.badge(m[key], m["season"], x, y, min(109, step - 14))
-            c.text(m[key]["name"].upper(), pos, y, 310, step - 13, 46)
-        label = "VS" if shared else f"{kick:%H:%M}"
-        c.text(label, 540, y if same_day else y - 13, 130, step - 37, 46, c.gold)
-        if not same_day:
-            c.text(f"{kick.day} {MONTHS[kick.month - 1]}", 540, y + 20, 136, 28, 23, SKY)
-    _credit(c, first)
+    _arena(c, ("#1859ff", "#ff3726"))
+    _scrim(c, 414)
+    _brand(c, matches[0], 172, 753)
+    date = f"{WEEK[ko.weekday()]} {_date(ko)}" if same_day else "โปรแกรมพรีเมียร์ลีก"
+    if shared:
+        label = f"{count} คู่เตะพร้อมกัน • {date} • {ko:%H:%M} น. เวลาไทย"
+    else:
+        label = f"{count} คู่ • {date} • เวลาไทย"
+    _banner(c, label, 216, width=900 if shared else 740)
+
+    columns = 1 if count <= 3 else 2
+    rows = (count + columns - 1) // columns
+    top, gap = 264, 14
+    width = 1024 if columns == 1 else 504
+    height = (c.h - 92 - top - (rows - 1) * gap) // rows
+    for index, m in enumerate(matches):
+        row, col = divmod(index, columns)
+        cells = min(columns, count - row * columns)
+        x = 540 + (2 * col - cells + 1) * 260
+        y = top + row * (height + gap) + height // 2
+        _matchup(c, m, x, y, width, height, shared=shared, same_day=same_day)
+    _credit(c, matches[0])
 
 
 def paint(card: Card, matches: list[Json]) -> None:
