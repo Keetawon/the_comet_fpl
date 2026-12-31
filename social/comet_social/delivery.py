@@ -46,11 +46,21 @@ class Delivery(Engine):
         )
 
     def capacity(self, now: datetime) -> bool:
-        active = self.db.execute(
-            """SELECT state,updated FROM jobs WHERE scope=? AND
-            state IN ('published','publishing','uncertain')""",
-            (self.cfg.scope,),
-        ).fetchall()
+        active = list(
+            self.db.execute(
+                """SELECT state,updated FROM jobs WHERE scope=? AND
+                state IN ('published','publishing','uncertain')""",
+                (self.cfg.scope,),
+            ).fetchall()
+        )
+        if not self.cfg.demo:
+            active.extend(
+                self.db.execute(
+                    """SELECT state,updated FROM recaps WHERE page=? AND
+                    state IN ('published','publishing','uncertain')""",
+                    (self.cfg.page,),
+                ).fetchall()
+            )
         if any(
             j["state"] != "published" or now - instant(j["updated"]) < minutes(self.p.gap)
             for j in active

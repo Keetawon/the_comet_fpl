@@ -134,3 +134,19 @@ def test_concurrent_publication_cannot_overwrite_newer_capture() -> None:
             raw,
         )
     assert client.objects[CURRENT_KEY]["Body"] == newer
+
+
+def test_reporting_retains_optional_event_live_capture_with_digest_verification() -> None:
+    bootstrap, fixtures = official_payloads()
+    live_doc = {"elements": [{"id": 1, "explain": [{"fixture": 1, "stats": []}]}]}
+    doc = build(bootstrap, fixtures, captured_at=STAMP, event_live={5: live_doc})
+    assert "event-5-live" in doc["sources"]
+    client = FakeS3()
+    publish(
+        client,
+        "bucket",
+        doc,
+        {"bootstrap-static": bootstrap, "fixtures": fixtures, "event-5-live": live_doc},
+    )
+    prefix = f"live-fpl/captures/{doc['capture_id']}"
+    assert f"{prefix}/event-5-live.json.gz" in client.objects

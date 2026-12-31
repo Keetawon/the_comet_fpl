@@ -40,4 +40,10 @@ CREATE TABLE IF NOT EXISTS checkpoints(fixture_key TEXT, stage TEXT, kickoff TEX
 CREATE TABLE IF NOT EXISTS ai(
  cache_key TEXT PRIMARY KEY, day TEXT, reserve REAL NOT NULL, cost REAL, usage TEXT, caption TEXT
 );
+CREATE TABLE IF NOT EXISTS recaps(
+ recap_key TEXT PRIMARY KEY, page TEXT NOT NULL, kind TEXT NOT NULL,
+ season TEXT NOT NULL, gw INTEGER NOT NULL, night_bkk TEXT,
+ state TEXT NOT NULL, post_id TEXT, published TEXT,
+ detail TEXT NOT NULL, updated TEXT NOT NULL
+);
 PRAGMA user_version=1;

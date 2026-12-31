@@ -6,7 +6,7 @@ import threading
 from contextlib import closing
 from time import monotonic
 
-from . import sources
+from . import recap, sources
 from .config import Settings
 from .delivery import Delivery
 from .store import connect, event, set_value, write
@@ -49,6 +49,8 @@ def tick(cfg: Settings) -> sources.Json:
                     if group:
                         svc.send(jid, group, publisher, checked)
                 svc.measure(publisher)
+                if cfg.policy.mode == "FULL_AUTO" and "official" in data:
+                    recap.run_scheduled_recaps(db, svc, data["official"], publisher, svc.clock())
             with write(db):
                 set_value(db, "last_tick", sources.utc(svc.clock()))
                 set_value(db, "last_error", "")
