@@ -139,6 +139,10 @@ players who got zero minutes, while the notice uses FPL flags before the deadlin
 - **Effect unclear:** someone is out but the total stays below 20%.
 - Other regular starters with a flag are named without an effect, which matters most for
   defenders and holding midfielders.
+- If FPL expects a player back by match day, his return date is shown next to him. The level
+  does not change.
+- The shareable [gameweek preview](summary-gameweek-briefing-2026-10-17.md) carries the same
+  absences.
 - Players FPL marks `u` have left the squad and are not counted. Clubs appear after four matches
   with measured xG.
 

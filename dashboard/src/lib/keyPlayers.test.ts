@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { CurrentPlayerAvailability, PlayerObservedActualsRecord, PlayerRecord } from "@/data/types";
-import { buildClubKeyPlayers } from "./keyPlayers";
+import { buildClubKeyPlayers, returnByKickoff } from "./keyPlayers";
 
 const season = "2026-27";
 const player = (code: number, status: string | null = "a", chance: number | null = null, extra: Partial<PlayerRecord> = {}) => ({
@@ -76,4 +76,17 @@ describe("buildClubKeyPlayers", () => {
     expect(club).toMatchObject({ matches: 4 });
     expect(club.key[1].share).toBeCloseTo(0.25);
   });
+});
+
+it.each([
+  ["Thigh injury - Expected back 2 Jan", "2027-01-02T15:00:00Z", "FPL: back 2 Jan"],
+  ["Suspended until 30 Dec", "2027-01-02T15:00:00Z", "FPL: back 30 Dec"], // the previous calendar year
+  ["Groin injury - Expected back 16 Jan", "2027-01-02T15:00:00Z", null],
+  ["Expected back 2 Jan", "2026-12-30T19:30:00Z", null],
+  ["Hamstring injury - Unknown return date", "2027-01-02T15:00:00Z", null],
+  ["Expected back 2 Jan", null, null],
+])("reads FPL's return date in %j for a %s match", (news, kickoff, expected) => {
+  const row = { player: player(1, "i", 0), share: 0.2, starts: 4, missed: 1, state: "out" as const };
+  row.player.current_availability!.news = news;
+  expect(returnByKickoff(row, kickoff, en => en)).toBe(expected);
 });

@@ -557,7 +557,8 @@ comparison page and is not a twelfth navigation item.
   cost, hits, captain/vice, XI and bench lines), an availability watch (the official
   injury/doubt overlay with chance %), a key-player notice (five players per club by share of
   xG + xA in the matches they played this season, joined to current FPL flags; clubs missing 20%
-  or more are shown first, and xP never changes), players to watch (GW1 and horizon xP), and teams to
+  or more are shown first, and xP never changes; the shareable gameweek preview carries the same
+  absences), players to watch (GW1 and horizon xP), and teams to
   watch (easiest/hardest schedules with recent form and the fixture strip). All derived
   client-side from the selected vintage's read models.
 - **Next GW suggestion** (implemented, P1.7d): the development-only optimizer plan from

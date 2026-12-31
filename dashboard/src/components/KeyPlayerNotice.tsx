@@ -5,7 +5,7 @@ import type { FixtureScheduleOverlay, PlayerObservedActualsRecord, PlayerRecord 
 import { currentAvailability } from "@/lib/availability";
 import { formatDisplayDateTime, useLanguage } from "@/lib/i18n";
 import {
-  buildClubKeyPlayers, MIN_CLUB_MATCHES,
+  buildClubKeyPlayers, keyPlayerDetail, keyPlayerReason, keyPlayerShare, MIN_CLUB_MATCHES, noticeLevelLabel,
   type ClubKeyPlayers, type KeyPlayer, type NoticeLevel,
 } from "@/lib/keyPlayers";
 import { mergePlayerActualRecords } from "@/lib/playerActuals";
@@ -20,7 +20,6 @@ const LEVEL_TONE: Record<NoticeLevel, string> = {
   unclear: "bg-muted text-muted-foreground",
   none: "bg-muted text-muted-foreground",
 };
-const percent = (share: number) => `${Math.round(share * 100)}%`;
 
 /** Which clubs go into the next gameweek without their key players. Reader context only. */
 export function KeyPlayerNotice({ players, schedule, season, gw }: Props) {
@@ -52,29 +51,10 @@ export function KeyPlayerNotice({ players, schedule, season, gw }: Props) {
   const watched = others.filter(row => row.level === "watch").length;
   const teams = new Map(schedule.teams.filter(team => team.season === season).map(team => [team.team_code, team]));
 
-  const levelLabel: Record<NoticeLevel, string> = {
-    likely: tx("May hurt their attack", "อาจกระทบเกมรุก"),
-    watch: tx("Fitness watch", "ต้องลุ้นความฟิต"),
-    unclear: tx("Effect unclear", "ผลกระทบยังไม่ชัด"),
-    none: tx("No key player out", "ไม่มีคีย์แมนขาด"),
-  };
-  const reason = ({ player }: KeyPlayer) => {
-    const current = currentAvailability(player);
-    switch (current?.status) {
-      case "i": return tx("injured", "เจ็บ");
-      case "s": return tx("suspended", "แบน");
-      case "n": return tx("ineligible", "ลงไม่ได้");
-      case "d": return current.chance_of_playing_next_round == null ? tx("doubtful", "ลุ้นฟิต")
-        : tx(`${current.chance_of_playing_next_round}% to play`, `ลุ้นฟิต ${current.chance_of_playing_next_round}%`);
-      default: return tx("not fully fit", "ไม่ฟิตเต็มที่");
-    }
-  };
-  const names = (rows: readonly KeyPlayer[], withReason: boolean) => rows.map((row, index) => (
-    <span key={row.player.code} title={withReason ? currentAvailability(row.player)?.news ?? undefined : undefined}>
-      {index > 0 && ", "}
-      <span className={withReason ? "font-medium" : undefined}>{row.player.web_name}</span> {percent(row.share)}
-      {withReason && <span className="text-muted-foreground"> ({reason(row)}{row.missed > 0 && tx(
-        `, missed ${row.missed}`, ` · พลาดมาแล้ว ${row.missed} นัด`)})</span>}
+  const flagged = (rows: readonly KeyPlayer[], kickoff: string | null | undefined) => rows.map((row, index) => (
+    <span key={row.player.code} title={currentAvailability(row.player)?.news ?? undefined}>
+      {index > 0 && ", "}<span className="font-medium">{keyPlayerShare(row)}</span>
+      <span className="text-muted-foreground"> ({keyPlayerDetail(row, kickoff, tx)})</span>
     </span>
   ));
   const club = (row: ClubKeyPlayers) => {
@@ -93,13 +73,13 @@ export function KeyPlayerNotice({ players, schedule, season, gw }: Props) {
             `${fixture.opponent_short_name} (${fixture.was_home == null ? "?" : fixture.was_home ? "H" : "A"})`).join(", ")}</span>
         </span>
         <span className={`rounded-md px-1.5 py-0.5 text-[11px] font-medium ${LEVEL_TONE[row.level]}`}>{
-          row.level === "none" && row.key.some(({ state }) => state === "unknown") ? tx("Status unknown", "ไม่ทราบสถานะ") : levelLabel[row.level]}</span>
+          row.level === "none" && row.key.some(({ state }) => state === "unknown") ? tx("Status unknown", "ไม่ทราบสถานะ") : noticeLevelLabel(row.level, tx)}</span>
       </div>
-      {out.length > 0 && <p>{tx("Out: ", "ขาด: ")}{names(out, true)}</p>}
-      {doubt.length > 0 && <p>{tx("Doubtful: ", "ต้องลุ้น: ")}{names(doubt, true)}</p>}
-      {rest.length > 0 && <p className="text-muted-foreground">{tx("Other key players: ", "คีย์แมนคนอื่น: ")}{names(rest, false)}</p>}
+      {out.length > 0 && <p>{tx("Out: ", "ขาด: ")}{flagged(out, opponents[0]?.kickoff_time)}</p>}
+      {doubt.length > 0 && <p>{tx("Doubtful: ", "ต้องลุ้น: ")}{flagged(doubt, opponents[0]?.kickoff_time)}</p>}
+      {rest.length > 0 && <p className="text-muted-foreground">{tx("Other key players: ", "คีย์แมนคนอื่น: ")}{rest.map(keyPlayerShare).join(", ")}</p>}
       {row.otherStarters.length > 0 && <p className="text-muted-foreground">{tx("Other starters flagged: ", "ตัวจริงคนอื่นที่ติดธง: ")}
-        {row.otherStarters.map(other => `${other.player.web_name} (${reason(other)})`).join(", ")}</p>}
+        {row.otherStarters.map(other => `${other.player.web_name} (${keyPlayerReason(other, tx)})`).join(", ")}</p>}
     </li>;
   };
 

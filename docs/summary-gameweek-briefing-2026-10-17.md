@@ -208,3 +208,38 @@ Live English and Thai briefings show Coventry's five key players as
 markers, retaining the seven-day/168-hour gap. Newcastle's Monday-only players
 are likewise unmarked. Both languages display the Tuesday-Thursday convention
 and contain identical player entries. No forecast or model input was regenerated.
+
+## Key-player absences in the pre-deadline preview (31 December 2026)
+
+The owner asked to merge the Summary [key-player notice](key-players-game-theory.md) into this
+preview. The message now carries it in two places:
+
+- **At the top:** the clubs that may lose attack and the clubs on a fitness watch.
+- **Under each affected club:** who is out or doubtful, why, how many matches they have missed
+  and which of the club's other key players are still there. This line comes before the news.
+
+```text
+🔑 คีย์แมนที่ขาด · GW19
+🚨 อาจกระทบเกมรุก
+• Arsenal: Saka 23% (FPL คาดกลับ 2 ม.ค.)
+
+🔑 ขาด: Saka 23% (เจ็บ · พลาดมาแล้ว 10 นัด · FPL คาดกลับ 2 ม.ค.) → อาจกระทบเกมรุก
+↳ คีย์แมนคนอื่น: Ødegaard 15%, Havertz 12%, Madueke 10%, Rice 8%
+```
+
+- **Same rule as the notice.** `lib/keyPlayers.ts` owns the five players, the 20% line and the
+  wording for both. These are attacking key players. The ⏱️ rest line still uses the separate
+  five by points per appearance.
+- **Return dates.** FPL can mark a player out and still expect him back by match day. The
+  preview and the notice then show FPL's date. The club keeps its level.
+- **Flags must match the gameweek.** FPL flags describe one gameweek. If they describe another
+  one, or if flags or match history are missing, the message says it was not checked. It never
+  implies that every club is complete.
+- **Dated.** The footer gives the time of the FPL status and the last kickoff in the match
+  history. Shares can lag the latest matches.
+- **Display only.** xG, %CS, xP and every published file are unchanged. The 20% line is an
+  average tendency from past seasons, not a prediction for one match.
+
+Checked in a browser with the public data of 31 December for GW19: Thai at phone width and
+English at desktop width, with no page errors. All 1,076 dashboard tests, lint and the
+production build pass.

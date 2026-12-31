@@ -115,3 +115,51 @@ export function buildClubKeyPlayers(
     };
   }).sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] || b.outShare - a.outShare || a.teamCode - b.teamCode);
 }
+
+/** Picks the reader's language; `useLanguage().tx` and the briefing's own picker both fit. */
+type Say = (en: string, th: string) => string;
+
+export const keyPlayerShare = ({ player, share }: KeyPlayer) => `${player.web_name} ${Math.round(share * 100)}%`;
+
+export function noticeLevelLabel(level: NoticeLevel, say: Say): string {
+  switch (level) {
+    case "likely": return say("May hurt their attack", "อาจกระทบเกมรุก");
+    case "watch": return say("Fitness watch", "ต้องลุ้นความฟิต");
+    case "unclear": return say("Effect unclear", "ผลกระทบยังไม่ชัด");
+    case "none": return say("No key player out", "ไม่มีคีย์แมนขาด");
+  }
+}
+
+export function keyPlayerReason({ player }: KeyPlayer, say: Say): string {
+  const current = currentAvailability(player);
+  switch (current?.status) {
+    case "i": return say("injured", "เจ็บ");
+    case "s": return say("suspended", "แบน");
+    case "n": return say("ineligible", "ลงไม่ได้");
+    case "d": return current.chance_of_playing_next_round == null ? say("doubtful", "ลุ้นฟิต")
+      : say(`${current.chance_of_playing_next_round}% to play`, `ลุ้นฟิต ${current.chance_of_playing_next_round}%`);
+    default: return say("not fully fit", "ไม่ฟิตเต็มที่");
+  }
+}
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const THAI_MONTHS = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+
+/** FPL's own return date when it is no later than match day, so "out" is not read as certain. */
+export function returnByKickoff({ player }: KeyPlayer, kickoff: string | null | undefined, say: Say): string | null {
+  const found = /(?:Suspended until|Expected back) (\d{1,2}) ([A-Z][a-z]{2})$/.exec(currentAvailability(player)?.news ?? "");
+  const month = found ? MONTHS.indexOf(found[2]) : -1;
+  const match = Date.parse(kickoff ?? "");
+  if (!found || month < 0 || !Number.isFinite(match)) return null;
+  // FPL prints no year: take the one closest to the match.
+  const year = new Date(match).getUTCFullYear();
+  const back = [year - 1, year, year + 1].map(value => Date.UTC(value, month, Number(found[1])))
+    .reduce((best, value) => Math.abs(value - match) < Math.abs(best - match) ? value : best);
+  return back <= match ? say(`FPL: back ${found[1]} ${found[2]}`, `FPL คาดกลับ ${found[1]} ${THAI_MONTHS[month]}`) : null;
+}
+
+/** "injured, missed 10, FPL: back 2 Jan" */
+export function keyPlayerDetail(row: KeyPlayer, kickoff: string | null | undefined, say: Say): string {
+  return [keyPlayerReason(row, say), row.missed > 0 && say(`missed ${row.missed}`, `พลาดมาแล้ว ${row.missed} นัด`), returnByKickoff(row, kickoff, say)]
+    .filter(Boolean).join(say(", ", " · "));
+}

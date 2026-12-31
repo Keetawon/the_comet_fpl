@@ -4,6 +4,11 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 # Development roadmap: GW1 decision record, then decision analytics
 
+**31 December 2026 · Key players in the gameweek preview.** At the owner's request, the
+shareable [pre-deadline preview](docs/summary-gameweek-briefing-2026-10-17.md) now opens with
+the clubs missing key players and names them again under each club. It uses the notice's rule
+and changes no forecast.
+
 **30 December 2026 · Key-player absence.** The [study](docs/key-players-game-theory.md)
 confirms on held-out seasons that losing creative credit lowers a club's xG. Its gain
 over V3's headcount rule passed the registered gate but is not robust to the bootstrap

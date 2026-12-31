@@ -281,6 +281,48 @@ describe("combined public GW message", () => {
   });
 });
 
+describe("key players in the GW message", () => {
+  type Flag = [web_name: string, share: number, status: string, chance: number | null, news?: string];
+  /** Four measured Alpha matches; each player's xG equals his share. */
+  function keyed(squad: Flag[], next_gw = 7) {
+    const data = input();
+    data.players = [data.players[1], ...squad.map(([web_name, , status, chance, news = ""], i): PlayerRecord => ({ ...data.players[0], code: 50 + i, web_name,
+      current_availability: { season: run.season, code: 50 + i, status, chance_of_playing_next_round: chance, news, news_added: null, next_gw, captured_at: "2026-10-16T11:00:00Z", capture_id: "c1", source: "FPL", source_sha256: "a".repeat(64), semantics: "current_reported_not_forecast" } }))];
+    data.actuals = squad.map(([, share], i) => ({ season: run.season, code: 50 + i, actuals: [3, 4, 5, 6].map(gw => ({
+      ...history(1).actuals[0], gw, fixture: gw * 10, kickoff_time: `2026-09-${10 + gw}T14:00:00Z`, expected_goals: share, expected_assists: 0 })) }));
+    return data;
+  }
+  const squad: Flag[] = [["Saka", 0.3, "i", 0, "Thigh injury - Expected back 17 Oct"], ["Ødegaard", 0.5, "a", null], ["Rice", 0.2, "d", 75]];
+
+  it("opens with the affected clubs, then names who is left before each club's news", () => {
+    const data = keyed(squad), before = structuredClone(data), { text } = buildSummaryBriefing(data);
+    expect(text).toContain("🔑 KEY PLAYERS MISSING · GW7\n🚨 May hurt their attack\n• Alpha: Saka 30% (FPL: back 17 Oct) · doubtful Rice 20%\n━");
+    expect(text).toContain("🏠 ALP (Home)\n🔑 Out: Saka 30% (injured, FPL: back 17 Oct) | Doubtful: Rice 20% (75% to play) → May hurt their attack\n↳ Other key players: Ødegaard 50%\nHome player has returned");
+    expect(text).toContain("FPL status: 2026-10-16 11:00 UTC. Match history up to the 2026-09-16 14:00 UTC kickoff.");
+    expect(text).toContain("📊 xG: ALP 1.80 – 0.80 BET"); // the forecast is untouched
+    expect(data).toEqual(before);
+  });
+  it("reads naturally in Thai and keeps a fitness doubt conditional", () => {
+    const { text } = buildSummaryBriefing({ ...keyed([["Gakpo", 0.3, "d", 50], ["Isak", 0.7, "a", null]]), language: "th" });
+    expect(text).toContain("🔑 คีย์แมนที่ขาด · GW7\n⚠️ ต้องลุ้นความฟิต\n• Alpha: ลุ้น Gakpo 30%\n");
+    expect(text).toContain("🔑 ต้องลุ้น: Gakpo 30% (ลุ้นฟิต 50%) → ถ้าไม่ได้ลง อาจกระทบเกมรุก\n↳ คีย์แมนคนอื่น: Isak 70%");
+  });
+  it("says so when nobody important is flagged", () => {
+    const { text } = buildSummaryBriefing(keyed([["Saka", 0.3, "a", null], ["Rice", 0.7, "a", 100]]));
+    expect(text).toContain("No club has key players worth 20% or more flagged by FPL.");
+    expect(text).not.toContain("🔑 Out");
+  });
+  it.each(["another gameweek", "later than now", "no flags", "no history", "this gameweek only"])("never calls clubs complete with flags or history from %s", kind => {
+    const data = keyed(squad, kind === "another gameweek" ? 8 : 7);
+    if (kind === "later than now") data.players.slice(1).forEach(player => { player.current_availability!.captured_at = "2026-10-17T09:00:00Z"; });
+    if (kind === "no flags") data.players.slice(1).forEach(player => { player.current_availability = null; });
+    if (kind === "this gameweek only") data.actuals.forEach(record => record.actuals.forEach(row => { row.gw = 7; }));
+    const { text } = buildSummaryBriefing(kind === "no history" ? { ...data, actuals: null } : data);
+    expect(text).toContain(`KEY PLAYERS MISSING · GW7: not checked; ${kind === "another gameweek" ? "the latest FPL status is for GW8" : "current FPL status or match history is unavailable"}`);
+    expect(text).not.toMatch(/Saka 30%|flagged by FPL|FPL status: /);
+  });
+});
+
 it("loads context on demand, copies the complete message and switches languages", async () => {
   const data = input(), writeText = vi.fn().mockResolvedValue(undefined);
   vi.stubGlobal("navigator", { clipboard: { writeText } });
