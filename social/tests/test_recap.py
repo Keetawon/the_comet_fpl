@@ -399,3 +399,52 @@ def test_scheduled_recaps_fire_at_0800_and_1200_bkk_once_each(tmp_path):
         sent3 = recap.run_scheduled_recaps(db, svc, off_noon_checked, pub, t_1220)
         assert sent3 == ["facebook:1450467878160663:dream_xi:2026-27:18"]
         assert recap.run_scheduled_recaps(db, svc, off_noon_checked, pub, t_1220) == []
+
+
+def test_recap_prefers_front_portrait_over_duel_portrait(tmp_path):
+    from comet_social import assets
+
+    reg = tmp_path / "assets" / "registry.json"
+
+    def make_png(rgb: tuple[int, int, int]) -> bytes:
+        im = Image.new("RGBA", (64, 64), (*rgb, 255))
+        buf = io.BytesIO()
+        im.save(buf, "PNG")
+        return buf.getvalue()
+
+    assets.register(
+        reg,
+        make_png((20, 40, 220)),
+        kind="portrait",
+        season="2026-27",
+        team_code=8,
+        player_code=244850,
+        name="Rogers",
+        position="MID",
+        pose="duel",
+        facing="right",
+        source="duel-test",
+        rights="test",
+        verified=True,
+    )
+    assets.register(
+        reg,
+        make_png((220, 180, 30)),
+        kind="portrait",
+        season="2026-27",
+        team_code=8,
+        player_code=244850,
+        name="Rogers",
+        position="MID",
+        pose="front",
+        facing="front",
+        source="front-test",
+        rights="test",
+        verified=True,
+    )
+    sprite, kind = recap._resolve_player_sprite(
+        reg, "2026-27", {"code": 244850, "pos": "MID", "team_code": 8}, 120, 120
+    )
+    assert kind == "portrait"
+    r, g, b, _ = sprite.getpixel((sprite.width // 2, sprite.height // 2))
+    assert (r, g, b) == (220, 180, 30)
