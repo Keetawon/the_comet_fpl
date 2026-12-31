@@ -697,6 +697,7 @@ def _resolve_player_sprite(
 ) -> tuple[Image.Image, str]:
     """Return (RGBA sprite, 'portrait' | 'shirt' | 'pixel_kit') fitted to (max_w, max_h)."""
     p_stub = {"code": player["code"], "position": player["pos"]}
+    # Prefer straight-on front portraits on formations & stat cards; fall back to duel, then shirt.
     portrait = assets.resolve(
         registry,
         season,
@@ -705,7 +706,7 @@ def _resolve_player_sprite(
         home=True,
         demo=demo,
         kind="portrait",
-        pose="duel",
+        pose="front",
     ) or assets.resolve(
         registry,
         season,
@@ -714,7 +715,7 @@ def _resolve_player_sprite(
         home=True,
         demo=demo,
         kind="portrait",
-        pose="front",
+        pose="duel",
     )
     if portrait:
         face = _sprite(
