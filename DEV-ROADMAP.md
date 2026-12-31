@@ -6,13 +6,13 @@ Contract: docs/player-production-ga-design-2026-10-16.md. -->
 
 **31 December 2026 · Key players in the gameweek preview.** At the owner's request, the
 shareable [pre-deadline preview](docs/summary-gameweek-briefing-2026-10-17.md) now opens with
-the clubs missing key players and names them again under each club. It uses the notice's rule
-and changes no forecast.
+the clubs missing key players and names them again under each club. It replaces the separate
+Summary card added a day earlier and changes no forecast.
 
 **30 December 2026 · Key-player absence.** The [study](docs/key-players-game-theory.md)
 confirms on held-out seasons that losing creative credit lowers a club's xG. Its gain
 over V3's headcount rule passed the registered gate but is not robust to the bootstrap
-seed, so production is unchanged. The owner chose a Summary-page notice instead of a
+seed, so production is unchanged. The owner chose a reader notice instead of a
 model change. It names five key players per club, who is out or doubtful and whether
 the attack may suffer. It changes no xP. Testing the removal of V3's defensive absence
 penalty still needs owner approval.

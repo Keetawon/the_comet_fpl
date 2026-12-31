@@ -211,8 +211,8 @@ and contain identical player entries. No forecast or model input was regenerated
 
 ## Key-player absences in the pre-deadline preview (31 December 2026)
 
-The owner asked to merge the Summary [key-player notice](key-players-game-theory.md) into this
-preview. The message now carries it in two places:
+The owner asked for [key-player absences](key-players-game-theory.md) inside this preview, not in
+a separate Summary card. The message carries them in two places:
 
 - **At the top:** the clubs that may lose attack and the clubs on a fitness watch.
 - **Under each affected club:** who is out or doubtful, why, how many matches they have missed
@@ -227,11 +227,10 @@ preview. The message now carries it in two places:
 ↳ คีย์แมนคนอื่น: Ødegaard 15%, Havertz 12%, Madueke 10%, Rice 8%
 ```
 
-- **Same rule as the notice.** `lib/keyPlayers.ts` owns the five players, the 20% line and the
-  wording for both. These are attacking key players. The ⏱️ rest line still uses the separate
-  five by points per appearance.
+- **Two different fives.** `lib/keyPlayers.ts` picks attacking key players by share of xG + xA.
+  The ⏱️ rest line still uses the separate five by points per appearance.
 - **Return dates.** FPL can mark a player out and still expect him back by match day. The
-  preview and the notice then show FPL's date. The club keeps its level.
+  preview then shows FPL's date. The club keeps its level.
 - **Flags must match the gameweek.** FPL flags describe one gameweek. If they describe another
   one, or if flags or match history are missing, the message says it was not checked. It never
   implies that every club is complete.
@@ -241,5 +240,4 @@ preview. The message now carries it in two places:
   average tendency from past seasons, not a prediction for one match.
 
 Checked in a browser with the public data of 31 December for GW19: Thai at phone width and
-English at desktop width, with no page errors. All 1,076 dashboard tests, lint and the
-production build pass.
+English at desktop width, with no page errors.

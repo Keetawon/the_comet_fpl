@@ -27,8 +27,6 @@ const { load } = vi.hoisted(() => {
       { ...plan, optimizer_run_id: "formal", plan_kind: "platform_default" },
       { ...plan, optimizer_run_id: "private", plan_kind: "user_custom" },
     ] }),
-    loadPlayerActuals: vi.fn().mockResolvedValue({ players: [] }),
-    loadPlayerProvisionalActuals: vi.fn().mockResolvedValue({ players: [], captured_at: null }),
   } };
 });
 vi.mock("@/data/load", () => load);
@@ -73,28 +71,6 @@ it("uses current FPL reports in the availability watch while retaining raw xP", 
   expect(screen.getAllByTitle(/Unspecified injury/)).toHaveLength(2);
   expect(screen.getAllByText("4.5")).toHaveLength(2);
   expect(JSON.stringify(player)).toBe(before);
-});
-
-it("shows the key-player notice without touching published xP", async () => {
-  const flagged = {
-    run_id: "frozen", season: "2026-27", code: 1, web_name: "Creator", position: "MID", team_code: 3,
-    team_short_name: "ARS", now_cost: 50, availability_status: "i", as_of: "2026-09-15T00:00:00Z",
-    fixtures: [{ fixture: 51, gw: 5, expected_points: 4.5, opponent_short_name: "OPP", was_home: true }],
-    current_availability: {
-      source: "FPL", season: "2026-27", code: 1, status: "i", chance_of_playing_next_round: 0, news: "Knock",
-      news_added: null, captured_at: "2026-09-17T06:34:00Z", capture_id: "latest", source_sha256: "a".repeat(64),
-      next_gw: 5, semantics: "current_reported_not_forecast",
-    },
-  };
-  load.loadPlayers.mockResolvedValueOnce({ manifest: null, players: [flagged] });
-  load.loadPlayerActuals.mockResolvedValueOnce({ players: [{ season: "2026-27", code: 1, actuals: [1, 2, 3, 4].map(gw => ({
-    gw, fixture: gw, kickoff_time: `2026-08-0${gw}T14:00:00Z`, team_code: 3, minutes: 90, starts: 1, expected_goals: 0.5, expected_assists: 0.1,
-  })) }] });
-  render(<SummaryPage />);
-  const notice = (await screen.findByRole("heading", { name: "Key players missing · GW5" })).closest("section")!;
-  expect(await within(notice).findByText("May hurt their attack")).toBeVisible();
-  expect(notice).toHaveTextContent("Out: Creator 100% (injured)");
-  expect(screen.getAllByText("4.5")).toHaveLength(2);
 });
 
 it("puts player decisions first and keeps forecast controls behind an accessible disclosure", async () => {

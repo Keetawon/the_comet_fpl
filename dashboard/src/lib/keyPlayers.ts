@@ -1,15 +1,16 @@
-// Key players per club, for a reader notice only. A player's share is his xG + xA divided by
-// the club's xG + xA in the matches he played, so a long absence does not hide his importance.
+// Key players per club, for the shareable gameweek preview only. A player's share is his xG + xA
+// divided by the club's xG + xA in the matches he played, so a long absence does not hide his
+// importance.
 // Nothing here changes xP, a forecast or an optimizer input. Evidence and limits:
 // docs/key-players-game-theory.md.
 
 import type { PlayerObservedActualsRecord, PlayerRecord } from "@/data/types";
 import { currentAvailability } from "./availability";
 
-export const KEY_PLAYERS_PER_CLUB = 5;
-export const MIN_CLUB_MATCHES = 4;
+const KEY_PLAYERS_PER_CLUB = 5;
+const MIN_CLUB_MATCHES = 4;
 /** Clubs missing at least this share created less than usual in past seasons. */
-export const NOTICE_SHARE = 0.2;
+const NOTICE_SHARE = 0.2;
 
 export type KeyPlayerState = "fit" | "doubt" | "out" | "unknown";
 export type NoticeLevel = "likely" | "watch" | "unclear" | "none";
@@ -28,8 +29,6 @@ export interface ClubKeyPlayers {
   matches: number;
   /** Largest share first. */
   key: KeyPlayer[];
-  /** Other regular starters who are out or doubtful. Their effect is not measured. */
-  otherStarters: KeyPlayer[];
   outShare: number;
   level: NoticeLevel;
 }
@@ -108,11 +107,7 @@ export function buildClubKeyPlayers(
     const level: NoticeLevel = outShare >= NOTICE_SHARE ? "likely"
       : outShare + total(key, "doubt") >= NOTICE_SHARE ? "watch"
       : outShare > 0 ? "unclear" : "none";
-    return {
-      teamCode, matches, key, outShare, level,
-      otherStarters: squad.slice(KEY_PLAYERS_PER_CLUB)
-        .filter(row => (row.state === "out" || row.state === "doubt") && row.starts * 2 >= matches),
-    };
+    return { teamCode, matches, key, outShare, level };
   }).sort((a, b) => LEVEL_ORDER[a.level] - LEVEL_ORDER[b.level] || b.outShare - a.outShare || a.teamCode - b.teamCode);
 }
 
@@ -130,7 +125,7 @@ export function noticeLevelLabel(level: NoticeLevel, say: Say): string {
   }
 }
 
-export function keyPlayerReason({ player }: KeyPlayer, say: Say): string {
+function keyPlayerReason({ player }: KeyPlayer, say: Say): string {
   const current = currentAvailability(player);
   switch (current?.status) {
     case "i": return say("injured", "เจ็บ");

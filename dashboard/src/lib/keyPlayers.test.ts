@@ -38,7 +38,6 @@ describe("buildClubKeyPlayers", () => {
     expect(club.key.map(row => row.player.code)).toEqual([1, 2, 3, 4, 5]);
     expect(club.outShare).toBeCloseTo(0.27); // the sixth player and the doubt are not counted
     expect(club.level).toBe("likely");
-    expect(club.otherStarters.map(row => row.player.code)).toEqual([6]);
   });
 
   it.each([

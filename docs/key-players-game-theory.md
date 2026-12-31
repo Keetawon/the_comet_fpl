@@ -112,15 +112,17 @@ the club's own attack only. Defenders appear for what they create, not for how t
   GW16 but has 44.2% over ten matches. Credit fades gradually instead, as the club's rating
   absorbs an absence.
 
-## Summary page notice
+## Key players in the gameweek preview
 
-The owner chose a reader notice over a model change (30 December 2026). The dashboard's Summary
-page now lists five key players per club and says which are out or doubtful. It does not change
-xP, a forecast or an optimizer input.
+The owner chose a reader notice over a model change (30 December 2026). The shareable
+[gameweek preview](summary-gameweek-briefing-2026-10-17.md) on the Summary page says which of a
+club's five key players are out or doubtful. It does not change xP, a forecast or an optimizer
+input. A separate Summary card existed for one day on the working branch and was removed at the
+owner's request before release.
 
 **Its share is not the credit in the table above.** That credit fades while a player is out,
 because the club's rating absorbs the loss, so Saka shows 7% after ten missed matches. A reader
-wants to know how much he matters when he plays. The notice therefore divides his xG + xA by
+wants to know how much he matters when he plays. The preview therefore divides his xG + xA by
 Arsenal's total in the matches he played this season: 23%, ahead of Ødegaard 15%, Havertz 12%,
 Madueke 10% and Rice 8% (30 December, before GW19).
 
@@ -132,18 +134,14 @@ Madueke 10% and Rice 8% (30 December, before GW19).
 
 This is a [descriptive check](../results/key_player_notice_v1.json) over 2022-23 to 2026-27 GW17,
 relative to V3's uncorrected rate. It was run after the study and is not a new gate. It uses
-players who got zero minutes, while the notice uses FPL flags before the deadline.
+players who got zero minutes, while the preview uses FPL flags before the deadline.
 
 - **May hurt their attack:** key players who are out total 20% or more.
 - **Fitness watch:** the total reaches 20% only if the doubtful players also miss out.
 - **Effect unclear:** someone is out but the total stays below 20%.
-- Other regular starters with a flag are named without an effect, which matters most for
-  defenders and holding midfielders.
 - If FPL expects a player back by match day, his return date is shown next to him. The level
   does not change.
-- The shareable [gameweek preview](summary-gameweek-briefing-2026-10-17.md) carries the same
-  absences.
-- Players FPL marks `u` have left the squad and are not counted. Clubs appear after four matches
+- Players FPL marks `u` have left the squad and are not counted. Clubs are checked after four matches
   with measured xG.
 
 ## Limits
