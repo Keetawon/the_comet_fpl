@@ -15,6 +15,7 @@ import duckdb
 from scripts.v31_attack_history import _POSITIONS, _records, _Registry, audit
 from scripts.v31_recovery_history import _parse, _payloads
 
+from fpl.publish.export import _utc_from_epoch_us
 from fpl.publish.v31_player_history import _state
 from fpl.transform.competitive_participation import _event_time, uint
 
@@ -90,7 +91,7 @@ def _sources(c: duckdb.DuckDBPyConnection, games: list[Row]) -> dict[int, Row]:
         raise ValueError("unverified fixture crosswalk")
     raw = c.execute(
         """
-        SELECT sdp_match_id,endpoint,payload_id,fetched_at,sha256,payload::VARCHAR
+        SELECT sdp_match_id,endpoint,payload_id,epoch_us(fetched_at),sha256,payload::VARCHAR
         FROM raw_pl_sdp_payload
         WHERE season='2026-27' AND provider='pl_sdp' AND status_code=200 AND fetched_at<=?
           AND endpoint IN ('match_events','match_lineups') AND sdp_match_id IN (SELECT unnest(?))
@@ -99,12 +100,13 @@ def _sources(c: duckdb.DuckDBPyConnection, games: list[Row]) -> dict[int, Row]:
         [_CUTOFF, list(expected.values())],
     ).fetchall()
     result: dict[int, Row] = defaultdict(dict)
-    for match, endpoint, pid, stamp, sha, body in raw:
+    for match, endpoint, pid, fetched_us, sha, body in raw:
         if endpoint in result[match]:
             raise ValueError("ambiguous latest receipt")
         result[match][endpoint] = {
             "payload_id": pid,
-            "fetched_at": stamp,
+            # A bare TIMESTAMPTZ needs pytz, which is not a project dependency.
+            "fetched_at": _utc_from_epoch_us(fetched_us),
             "sha256": sha,
             "body": body,
         }

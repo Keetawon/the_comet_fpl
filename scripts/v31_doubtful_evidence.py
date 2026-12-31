@@ -12,6 +12,7 @@ from pydantic import BaseModel, PositiveInt, TypeAdapter
 
 from fpl.artifacts.prospective_points import ProspectivePointsArtifact
 from fpl.jobs.v31_replay import ReplayInputs, Row
+from fpl.publish.export import _utc_from_epoch_us
 from fpl.publish.v31_player_history import _capture, _Fixture, _Index
 from fpl.validate.v3_evidence_input import unique_fields
 from fpl.validate.v3_fixture_availability import _LONDON, _Element, _Event, _notice, _Team
@@ -161,7 +162,7 @@ def evidence(
     # Select by permanent player first. Never search backwards for a matching club/status.
     rows = con.execute(
         """
-        SELECT p.code,p.element,p.known_at,p.capture_id,p.status,p.team_id,t.team_code
+        SELECT p.code,p.element,epoch_us(p.known_at),p.capture_id,p.status,p.team_id,t.team_code
         FROM stg_live_player_version p LEFT JOIN stg_live_team_version t
           USING (season,team_id,known_at,capture_id)
         WHERE p.season=? AND p.known_at<=? AND p.code IN (SELECT unnest(?))
@@ -170,8 +171,9 @@ def evidence(
         [m.season, m.as_of, sorted(codes)],
     ).fetchall()
     by_code: dict[int, list[tuple[Any, ...]]] = {c: [] for c in codes}
-    for version in rows:
-        by_code[version[0]].append(version)
+    for code, element, known_us, *rest in rows:
+        # A bare TIMESTAMPTZ needs pytz, which is not a project dependency.
+        by_code[code].append((code, element, _utc_from_epoch_us(known_us), *rest))
     lookup = lru_cache(maxsize=None)(_registry)
 
     def check(code: int, p: _Player, row: Row) -> str:

@@ -17,6 +17,7 @@ import polars as pl
 
 from fpl.features.pit import AsOf, FeatureSource, PointInTimeView
 from fpl.models.bps_bonus import PlayerRow
+from fpl.storage.db import table_exists
 
 HISTORY_CONTRACT = "prospective_archive_live_player_history/v1"
 IDENTITY = ["season", "code", "fixture"]
@@ -28,23 +29,31 @@ def load_player_history(con: duckdb.DuckDBPyConnection, as_of: datetime) -> pl.D
 
     Deduplicate before removing unknown minutes: a newer NULL must not resurrect
     an old measurement. Stable club identity is season-qualified and cutoff-known.
+
+    The PIT reader accepts an archive-only database, so club identity does too. A
+    database with live players but no live clubs is incomplete and still fails.
     """
     frame = PointInTimeView(FeatureSource(con), AsOf(as_of)).observed_player_fixtures()
     frame = frame.unique(subset=IDENTITY, keep="last", maintain_order=True).with_columns(
         pl.col("kickoff_time").dt.convert_time_zone("UTC")
     )
-    teams = con.execute(
-        """
-        SELECT season, team_id, team_code FROM mart_dim_team
-        UNION ALL
-        SELECT season, team_id, team_code FROM stg_live_team_version
-        WHERE known_at <= ?
-        QUALIFY row_number() OVER (
-            PARTITION BY season, team_id ORDER BY known_at DESC, capture_id DESC
-        ) = 1
-        """,
-        [as_of],
-    ).pl()
+    if table_exists(con, "mart_fact_player_fixture_live") or table_exists(
+        con, "stg_live_team_version"
+    ):
+        teams = con.execute(
+            """
+            SELECT season, team_id, team_code FROM mart_dim_team
+            UNION ALL
+            SELECT season, team_id, team_code FROM stg_live_team_version
+            WHERE known_at <= ?
+            QUALIFY row_number() OVER (
+                PARTITION BY season, team_id ORDER BY known_at DESC, capture_id DESC
+            ) = 1
+            """,
+            [as_of],
+        ).pl()
+    else:
+        teams = con.execute("SELECT season, team_id, team_code FROM mart_dim_team").pl()
     # A season-local ID cannot identify two clubs. No name matching or current-club
     # substitution for historical fixture membership is allowed.
     conflicts = (

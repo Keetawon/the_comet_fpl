@@ -14,6 +14,12 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+      - name: Fetch the frozen minutes-contract revision
+        # tests/frozen_source_checks.py reads one source file from this older commit,
+        # which the shallow checkout above does not contain.
+        run: |
+          revision="$(sed -n 's/^base_revision: //p' config/retrospective_current_minutes_proxy_v1.yaml)"
+          git fetch --no-tags --depth=1 origin "$revision"
       - uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true

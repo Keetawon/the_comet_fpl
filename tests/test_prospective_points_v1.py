@@ -1199,6 +1199,23 @@ def test_history_revisions_future_truncation_and_null_not_duplicates():
         con.close()
 
 
+def test_archive_only_history_matches_empty_live_tables_and_partial_live_schema_fails():
+    from fpl.validate.prospective_player_history import load_player_history
+
+    con = _usage_db()
+    try:
+        con.execute("DELETE FROM stg_live_team_version")
+        expected = load_player_history(con, AS_OF)
+        assert expected.height and expected["team_code"].null_count() == 0
+        con.execute("DROP TABLE stg_live_team_version")
+        with pytest.raises(duckdb.CatalogException, match="stg_live_team_version"):
+            load_player_history(con, AS_OF)
+        con.execute("DROP TABLE mart_fact_player_fixture_live")
+        assert load_player_history(con, AS_OF).write_json() == expected.write_json()
+    finally:
+        con.close()
+
+
 def test_current_transfer_preserves_fixture_club_and_rejects_contradiction():
     from fpl.validate.prospective_player_history import load_player_history
 

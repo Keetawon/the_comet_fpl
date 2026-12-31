@@ -228,13 +228,19 @@ def test_leeds_set_piece_corroboration_keeps_source_time_and_exact_revision() ->
     assert receipt["evidence_urls"] == evidence["evidence_urls"]
     assert row["sdp"]["set_piece_goals"] is None and source == original
 
-    # A revised payload loses this exact-source audit and retains the unknown origin.
+    # A revised payload loses this exact-source audit. The automatic rule then classifies
+    # the remaining non-open-play goal as a set piece, without borrowing the old evidence.
     source["sha256"] = "d" * 64
     apply_goal_patterns([row], [source])
     assert row["goal_patterns"] is None
     apply_source_goal_pattern(row, source, interpreted_at=datetime(2026, 9, 18, 5, tzinfo=UTC))
-    assert row["goal_patterns"]["unclassified_goals"] == 1
-    assert row["goal_patterns"]["set_piece_goals"] is None
+    revised = row["goal_patterns"]
+    assert revised["method"] == "source_goal_accounting_v1"
+    assert revised["raw_payload_sha256"] == source["sha256"]
+    assert revised["evidence_urls"] == [] and "audited_at" not in revised
+    assert revised["set_piece_goals"] == revised["confirmed_set_piece_goals"] == 1
+    assert revised["own_goals_received"] == 1 and revised["unclassified_goals"] == 0
+    assert row["sdp"]["set_piece_goals"] is None
 
 
 def test_new_match_source_counts_separate_unknown_and_opponent_own_goal() -> None:

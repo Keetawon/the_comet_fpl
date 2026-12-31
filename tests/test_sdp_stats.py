@@ -1143,7 +1143,8 @@ def test_automatic_display_zeros_require_cutoff_and_evidence(
         if current == SEASON:
             # Exercise the current path with the independently verified FPL fixture frame.
             match = con.execute(
-                "SELECT kickoff_time FROM stg_fixture WHERE season=? AND fixture=103", [SEASON]
+                "SELECT epoch_us(kickoff_time) FROM stg_fixture WHERE season=? AND fixture=103",
+                [SEASON],
             ).fetchone()
             assert match is not None
             fixtures = {
@@ -1151,7 +1152,7 @@ def test_automatic_display_zeros_require_cutoff_and_evidence(
                     "home": 8,
                     "away": 3,
                     "gw": 4,
-                    "kickoff": match[0],
+                    "kickoff": datetime(1970, 1, 1, tzinfo=UTC) + timedelta(microseconds=match[0]),
                     "home_score": 2,
                     "away_score": int(defect == "goals"),
                     "source_version": "e" * 64,
