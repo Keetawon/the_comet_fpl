@@ -25,7 +25,13 @@ def encoded(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
 
 
-def build(bootstrap: Any, fixtures: Any, *, captured_at: datetime) -> dict[str, Any]:
+def build(
+    bootstrap: Any,
+    fixtures: Any,
+    *,
+    captured_at: datetime,
+    event_live: dict[int, Any] | None = None,
+) -> dict[str, Any]:
     """Project explicitly public fields; never change or recompute a forecast value."""
     if captured_at.tzinfo is None:
         raise ValueError("capture time must be timezone-aware")
@@ -60,6 +66,13 @@ def build(bootstrap: Any, fixtures: Any, *, captured_at: datetime) -> dict[str, 
         "bootstrap-static": capture_payload("bootstrap-static", bootstrap).sha256,
         "fixtures": capture_payload("fixtures", fixtures).sha256,
     }
+    if event_live:
+        for gw_id, live_payload in sorted(event_live.items()):
+            if type(gw_id) is not int or not 1 <= gw_id <= 38:
+                raise ValueError("invalid event-live gameweek")
+            sources[f"event-{gw_id}-live"] = capture_payload(
+                f"event-{gw_id}-live", live_payload
+            ).sha256
     capture_id = hashlib.sha256(encoded([stamp, sources])).hexdigest()
     players = []
     seen_codes: set[int] = set()
@@ -156,7 +169,7 @@ def publish(client: Any, bucket: str, document: dict[str, Any], raw: dict[str, A
         files[f"{prefix}/{endpoint}.json.gz"] = gzip.compress(
             checked.payload_json.encode(), mtime=0
         )
-    if set(raw) != {"bootstrap-static", "fixtures"}:
+    if not ({"bootstrap-static", "fixtures"} <= set(raw) == set(document["sources"])):
         raise ValueError("complete replay inputs required")
     for key, content in files.items():
         client.put_object(
@@ -194,10 +207,33 @@ def main() -> int:
         with FplApiClient() as client:
             bootstrap = client.raw_bootstrap_static()
             fixtures = client.raw_fixtures()
-        document = build(bootstrap, fixtures, captured_at=datetime.now(UTC))
+            played_gws = sorted(
+                {
+                    int(f["event"])
+                    for f in (fixtures if isinstance(fixtures, list) else [])
+                    if isinstance(f, dict)
+                    and f.get("event")
+                    and (f.get("finished") or f.get("finished_provisional"))
+                }
+            )
+            current_gws = [
+                int(e["id"])
+                for e in (bootstrap.get("events") if isinstance(bootstrap, dict) else []) or []
+                if isinstance(e, dict) and e.get("is_current") and e.get("id")
+            ]
+            target_gw = (
+                current_gws[0]
+                if len(current_gws) == 1
+                else (played_gws[-1] if played_gws else None)
+            )
+            event_live = {target_gw: client.raw_event_live(target_gw)} if target_gw else None
+        document = build(bootstrap, fixtures, captured_at=datetime.now(UTC), event_live=event_live)
         args.output.mkdir(parents=True, exist_ok=False)
         (args.output / "reporting.json").write_bytes(encoded(document))
-        raw = {"bootstrap-static": bootstrap, "fixtures": fixtures}
+        raw: dict[str, Any] = {"bootstrap-static": bootstrap, "fixtures": fixtures}
+        if event_live:
+            for gw_id, live_payload in sorted(event_live.items()):
+                raw[f"event-{gw_id}-live"] = live_payload
         for endpoint, payload in raw.items():
             (args.output / f"{endpoint}.json.gz").write_bytes(
                 gzip.compress(capture_payload(endpoint, payload).payload_json.encode(), mtime=0)

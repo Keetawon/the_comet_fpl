@@ -236,6 +236,22 @@ def _official(read: Reader, local_snapshot: bool = False) -> Json:
         if not local_snapshot and receipt["sources"][endpoint] != digests[endpoint]:
             raise ValueError("Official replay digest mismatch")
         raw[endpoint] = _parse(blob)
+    event_live: dict[int, Any] = {}
+    if not local_snapshot:
+        for endpoint, expected_sha in receipt.get("sources", {}).items():
+            if endpoint in ("bootstrap-static", "fixtures"):
+                continue
+            m = re.fullmatch(r"event-([1-9][0-9]?)-live", str(endpoint))
+            if not m:
+                raise ValueError(f"Unsupported official source key: {endpoint}")
+            gw_id = int(m.group(1))
+            if not 1 <= gw_id <= 38:
+                raise ValueError("Invalid event-live gameweek")
+            blob = read(prefix + endpoint + ".json.gz", 10_000_000)
+            digests[endpoint] = _sha(blob)
+            if expected_sha != digests[endpoint]:
+                raise ValueError("Official replay digest mismatch")
+            event_live[gw_id] = _parse(blob)
     bootstrap = raw["bootstrap-static"]
     year = min(instant(event["deadline_time"]) for event in bootstrap["events"]).year
     season = f"{year}-{(year + 1) % 100:02d}"
@@ -257,9 +273,11 @@ def _official(read: Reader, local_snapshot: bool = False) -> Json:
         "captured_at": stamp,
         "capture_id": receipt.get("capture_id") or _digest([stamp, digests]),
         "hashes": digests,
+        "events": bootstrap["events"],
         "teams": bootstrap["teams"],
         "players": bootstrap["elements"],
         "fixtures": raw["fixtures"],
+        **({"event_live": event_live} if event_live else {}),
     }
 
 
