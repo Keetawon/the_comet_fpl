@@ -523,7 +523,7 @@ def _matchup(
 
 
 def _album(c: Card, matches: list[Json]) -> None:
-    if len(matches) > 9:
+    if len(matches) > (10 if c.h >= 1350 else 9):
         raise LayoutError("Too many fixtures in one album")
     count = len(matches)
     times = [_local(m["kickoff_time"]) for m in matches]

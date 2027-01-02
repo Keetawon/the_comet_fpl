@@ -50,7 +50,9 @@ def tick(cfg: Settings) -> sources.Json:
                         svc.send(jid, group, publisher, checked)
                 svc.measure(publisher)
                 if cfg.policy.mode == "FULL_AUTO" and "official" in data:
-                    recap.run_scheduled_recaps(db, svc, data["official"], publisher, svc.clock())
+                    recap.run_scheduled_recaps(
+                        db, svc, data["official"], publisher, svc.clock(), matches=rows
+                    )
             with write(db):
                 set_value(db, "last_tick", sources.utc(svc.clock()))
                 set_value(db, "last_error", "")

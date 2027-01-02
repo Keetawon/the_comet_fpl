@@ -9,7 +9,7 @@ series:
     lineup: 60
     cutoff: 15
     finished: 120
-    max_per_day: 5
+    max_per_day: 7
     gap: 60
     group_minutes: 0
     max_album: 6

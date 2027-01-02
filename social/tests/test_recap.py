@@ -448,3 +448,159 @@ def test_recap_prefers_front_portrait_over_duel_portrait(tmp_path):
     assert kind == "portrait"
     r, g, b, _ = sprite.getpixel((sprite.width // 2, sprite.height // 2))
     assert (r, g, b) == (220, 180, 30)
+
+
+def _sample_schedule_match(
+    fid: int,
+    kickoff_utc: str,
+    home_code: int,
+    home_short: str,
+    home_name: str,
+    away_code: int,
+    away_short: str,
+    away_name: str,
+    *,
+    gw: int = 19,
+) -> dict:
+    return {
+        "season": "2026-27",
+        "fixture": fid,
+        "gw": gw,
+        "kickoff_time": kickoff_utc,
+        "status": "scheduled",
+        "updated_at": "2027-01-02T07:53:00Z",
+        "as_of": "2027-01-01T18:00:00Z",
+        "blocks": [],
+        "warnings": [],
+        "home": {
+            "team_code": home_code,
+            "short_name": home_short,
+            "name": home_name,
+            "candidates": [],
+            "players": [],
+        },
+        "away": {
+            "team_code": away_code,
+            "short_name": away_short,
+            "name": away_name,
+            "candidates": [],
+            "players": [],
+        },
+    }
+
+
+def test_daily_schedule_render_and_caption_supports_cross_midnight_and_10_match_slate():
+    matches = [
+        _sample_schedule_match(
+            184, "2027-01-02T12:30:00Z", 36, "BHA", "Brighton", 1, "MUN", "Man Utd"
+        ),
+        _sample_schedule_match(
+            181, "2027-01-02T15:00:00Z", 3, "ARS", "Arsenal", 40, "IPS", "Ipswich Town"
+        ),
+        _sample_schedule_match(
+            182, "2027-01-02T17:30:00Z", 91, "BOU", "Bournemouth", 7, "AVL", "Aston Villa"
+        ),
+    ]
+    png = recap.render_daily_schedule(matches)
+    with Image.open(io.BytesIO(png)) as im:
+        assert im.format == "PNG"
+        assert im.size == (1080, 1350)
+    cap = recap.compose_daily_schedule_caption(matches)
+    assert "วันเสาร์ที่ 2 ม.ค. ต่อคืนเช้ามืดวันที่ 3 ม.ค. 2027 ตามเวลาไทย" in cap
+    assert "⏰ เวลา 19:30 น." in cap
+    assert "⏰ เวลา 22:00 น." in cap
+    assert "⏰ เวลา 00:30 น. (เช้ามืดวันที่ 3 ม.ค.)" in cap
+    assert "• Bournemouth พบ Aston Villa" in cap
+    alt = recap.compose_daily_schedule_alt(matches)
+    assert "GW19 (3 คู่)" in alt
+
+    # Full 10-fixture GW38-style slate must also render cleanly without LayoutError
+    ten = [
+        _sample_schedule_match(
+            370 + i,
+            "2027-05-23T15:00:00Z",
+            3,
+            "ARS",
+            "Arsenal",
+            14,
+            "LIV",
+            "Liverpool",
+            gw=38,
+        )
+        for i in range(1, 11)
+    ]
+    png10 = recap.render_daily_schedule(ten)
+    with Image.open(io.BytesIO(png10)) as im10:
+        assert im10.size == (1080, 1350)
+
+
+def test_daily_schedule_fires_in_safe_prime_window_and_skips_single_or_late_ticks(tmp_path):
+    migrate(tmp_path)
+    cfg = Settings(
+        directory=tmp_path,
+        page="1450467878160663",
+        policy=Policy(mode="FULL_AUTO", publish=120, gap=60, max_per_day=7),
+        enabled=True,
+        stop=False,
+    )
+    pub = MockPublisher("1450467878160663")
+
+    matches = [
+        _sample_schedule_match(
+            184, "2027-01-02T12:30:00Z", 36, "BHA", "Brighton", 1, "MUN", "Man Utd"
+        ),
+        _sample_schedule_match(
+            181, "2027-01-02T15:00:00Z", 3, "ARS", "Arsenal", 40, "IPS", "Ipswich Town"
+        ),
+        _sample_schedule_match(
+            182, "2027-01-02T17:30:00Z", 91, "BOU", "Bournemouth", 7, "AVL", "Aston Villa"
+        ),
+    ]
+    official = {
+        "season": "2026-27",
+        "captured_at": "2027-01-02T07:10:00Z",
+        "events": [],
+        "teams": [],
+        "elements": [],
+        "fixtures": [
+            {"id": 184, "event": 19, "kickoff_time": "2027-01-02T12:30:00Z", "finished": False},
+            {"id": 181, "event": 19, "kickoff_time": "2027-01-02T15:00:00Z", "finished": False},
+            {"id": 182, "event": 19, "kickoff_time": "2027-01-02T17:30:00Z", "finished": False},
+        ],
+    }
+
+    # 1) Single-fixture night is skipped (no duplicate of the 1-match poster)
+    t_1518 = datetime(2027, 1, 2, 8, 18, tzinfo=UTC)  # 15:18 ICT
+    official_single = {
+        **official,
+        "captured_at": "2027-01-02T08:15:00Z",
+        "fixtures": [official["fixtures"][0]],
+    }
+    with closing(connect(tmp_path)) as db:
+        svc = Delivery(db, cfg, clock=lambda: t_1518)
+        assert (
+            recap.run_scheduled_recaps(db, svc, official_single, pub, t_1518, matches=[matches[0]])
+            == []
+        )
+
+    # 2) Too early (14:15 ICT = 07:15 UTC, before 14:50 ICT window for 19:30 kickoff) -> waits
+    t_1415 = datetime(2027, 1, 2, 7, 15, tzinfo=UTC)
+    with closing(connect(tmp_path)) as db:
+        svc = Delivery(db, cfg, clock=lambda: t_1415)
+        assert recap.run_scheduled_recaps(db, svc, official, pub, t_1415, matches=matches) == []
+
+    # 3) Too close to prematch due (17:00 ICT = 10:00 UTC, inside 70-min safety buffer before 17:30 ICT due) -> skipped
+    t_1700 = datetime(2027, 1, 2, 10, 0, tzinfo=UTC)
+    off_1700 = {**official, "captured_at": "2027-01-02T09:50:00Z"}
+    with closing(connect(tmp_path)) as db:
+        svc = Delivery(db, cfg, clock=lambda: t_1700)
+        assert recap.run_scheduled_recaps(db, svc, off_1700, pub, t_1700, matches=matches) == []
+
+    # 4) Inside 14:50..16:20 ICT prime window (15:18 ICT = 08:18 UTC) -> fires once!
+    off_1518 = {**official, "captured_at": "2027-01-02T08:15:00Z"}
+    with closing(connect(tmp_path)) as db:
+        svc = Delivery(db, cfg, clock=lambda: t_1518)
+        sent = recap.run_scheduled_recaps(db, svc, off_1518, pub, t_1518, matches=matches)
+        assert sent == ["facebook:1450467878160663:daily_schedule:2026-27:19:2027-01-02"]
+        # Re-tick does NOT double-send
+        assert recap.run_scheduled_recaps(db, svc, off_1518, pub, t_1518, matches=matches) == []

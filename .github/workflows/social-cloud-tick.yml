@@ -51,7 +51,7 @@ jobs:
           uv run --frozen --extra public-data python -m fpl.jobs.social_cloud_state pull \
             --workspace "$RUNNER_TEMP/comet-social-state"
           echo "STATE_PULLED=true" >> "$GITHUB_ENV"
-      - name: Run Content Studio FULL_AUTO tick (Matchday + Morning Recaps)
+      - name: Run Content Studio FULL_AUTO tick (Daily Schedule + Matchday + Morning Recaps)
         working-directory: social
         env:
           CONTENT_STATE: ${{ runner.temp }}/comet-social-state
@@ -60,7 +60,7 @@ jobs:
           CONTENT_AUTOMATION_ENABLED: "true"
           CONTENT_EMERGENCY_STOP: "false"
           CONTENT_PREMATCH_OFFSET_MINUTES: "120"
-          CONTENT_MAX_POSTS_PER_DAY: "5"
+          CONTENT_MAX_POSTS_PER_DAY: "7"
           CONTENT_MIN_POST_INTERVAL_MINUTES: "60"
           CONTENT_AI_PROVIDER: none
           FACEBOOK_PAGE_ID: "1450467878160663"

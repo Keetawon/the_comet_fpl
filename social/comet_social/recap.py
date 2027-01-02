@@ -20,7 +20,7 @@ from PIL import Image, ImageColor, ImageDraw, ImageFilter, ImageOps
 from . import assets, captions
 from .config import BKK
 from .facebook import FacebookPublisher, MockPublisher, PublishError
-from .render import BLACK, MONTHS, SKY, WHITE, Card, LayoutError, _comet, _sprite
+from .render import BLACK, MONTHS, SKY, WHITE, Card, LayoutError, _comet, _sprite, render
 from .series import minutes
 from .sources import instant, utc
 from .store import encode, event, write
@@ -34,6 +34,15 @@ LANCZOS = Image.Resampling.LANCZOS
 CLUBS: dict[str, list[str]] = json.loads((assets.ROOT / "themes/clubs.json").read_bytes())
 POS_MAP = {1: "GK", 2: "DEF", 3: "MID", 4: "FWD"}
 POS_TH = {"GK": "ผู้รักษาประตู", "DEF": "กองหลัง", "MID": "กองกลาง", "FWD": "กองหน้า"}
+DAYS_TH = (
+    "วันจันทร์ที่",
+    "วันอังคารที่",
+    "วันพุธที่",
+    "วันพฤหัสบดีที่",
+    "วันศุกร์ที่",
+    "วันเสาร์ที่",
+    "วันอาทิตย์ที่",
+)
 
 # Chunky 7-row arcade pixel glyphs matching render._wordmark aesthetics.
 ARCADE_GLYPHS: dict[str, str] = {
@@ -1825,16 +1834,126 @@ def _dispatch_recap(
     return True
 
 
+def render_daily_schedule(
+    matches: list[Json],
+    *,
+    theme: str = "classic",
+    registry: Path | None = None,
+    demo: bool = False,
+) -> bytes:
+    """Render a single 1080x1350 full-day Matchday schedule cover across 2..10 fixtures."""
+    if not 2 <= len(matches) <= 10:
+        raise LayoutError("Daily schedule cover requires between 2 and 10 fixtures")
+    ordered = sorted(matches, key=lambda m: (instant(m["kickoff_time"]), int(m["fixture"])))
+    blob = render(
+        ordered,
+        layout="poster",
+        theme=theme,
+        registry=registry,
+        demo=demo,
+        size=(1080, 1350),
+    )
+    with Image.open(io.BytesIO(blob)) as im:
+        if im.format != "PNG" or im.size != (1080, 1350) or len(blob) > 9_900_000:
+            raise ValueError("invalid_daily_schedule_image")
+        im.verify()
+    return blob
+
+
+def compose_daily_schedule_caption(matches: list[Json]) -> str:
+    """Deterministic Thai full-day schedule caption grouping fixtures by kickoff time."""
+    if len(matches) < 2:
+        raise ValueError("Daily schedule caption requires at least 2 fixtures")
+    ordered = sorted(matches, key=lambda m: (instant(m["kickoff_time"]), int(m["fixture"])))
+    first_ko = instant(ordered[0]["kickoff_time"]).astimezone(BKK)
+    last_ko = instant(ordered[-1]["kickoff_time"]).astimezone(BKK)
+    gws = sorted({int(m["gw"]) for m in ordered})
+    gw_label = "/".join(f"GW{g}" for g in gws)
+
+    if first_ko.date() == last_ko.date():
+        if first_ko.hour < 8:
+            night_d = first_ko.date() - timedelta(days=1)
+            date_line = (
+                f"คืน{DAYS_TH[night_d.weekday()]} {night_d.day} {captions.MONTHS[night_d.month - 1]} "
+                f"ต่อเช้ามืดวันที่ {first_ko.day} {captions.MONTHS[first_ko.month - 1]} {first_ko.year} ตามเวลาไทย"
+            )
+        else:
+            date_line = (
+                f"{DAYS_TH[first_ko.weekday()]} {first_ko.day} "
+                f"{captions.MONTHS[first_ko.month - 1]} {first_ko.year} ตามเวลาไทย"
+            )
+    else:
+        date_line = (
+            f"{DAYS_TH[first_ko.weekday()]} {first_ko.day} {captions.MONTHS[first_ko.month - 1]} "
+            f"ต่อคืนเช้ามืดวันที่ {last_ko.day} {captions.MONTHS[last_ko.month - 1]} {last_ko.year} ตามเวลาไทย"
+        )
+
+    lead = (
+        f"เช็กโปรแกรมพรีเมียร์ลีกวันนี้ อัดแน่นครบทั้ง {len(ordered)} คู่ รอเชียร์คู่ไหนกันบ้างครับ 👀⚽"
+        if len(ordered) >= 4
+        else f"เช็กโปรแกรมพรีเมียร์ลีกคืนนี้ ครบทั้ง {len(ordered)} คู่ รอเชียร์คู่ไหนกันบ้างครับ 👀⚽"
+    )
+    lines = [
+        lead,
+        "",
+        f"โปรแกรมพรีเมียร์ลีก {gw_label} • {date_line}",
+    ]
+    slots: dict[datetime, list[Json]] = {}
+    for m in ordered:
+        ko = instant(m["kickoff_time"]).astimezone(BKK)
+        slots.setdefault(ko, []).append(m)
+
+    for ko, group in slots.items():
+        lines.append("")
+        if ko.date() != first_ko.date():
+            lines.append(
+                f"⏰ เวลา {ko:%H:%M} น. (เช้ามืดวันที่ {ko.day} {captions.MONTHS[ko.month - 1]})"
+            )
+        else:
+            lines.append(f"⏰ เวลา {ko:%H:%M} น.")
+        for m in group:
+            lines.append(f"• {m['home']['name']} พบ {m['away']['name']}")
+
+    lines.extend(
+        [
+            "",
+            "ส่วนเจาะลึกฟอร์ม 5 นัดหลังและค่าเฉลี่ย xG / xGC รายคู่ รอติดตามในโพสต์ก่อนเตะแต่ละรอบได้เลยครับ 🔥",
+            "",
+            "วันนี้ทีม FPL ของเพื่อน ๆ มีนักเตะลงสนามกี่คน ลุ้นกัปตันคู่ไหนกันบ้างครับ?",
+            "",
+            captions.SITE,
+            " ".join([captions.HASHTAGS, "#PremierLeague", *[f"#GW{g}" for g in gws]]),
+        ]
+    )
+    return "\n".join(lines)
+
+
+def compose_daily_schedule_alt(matches: list[Json]) -> str:
+    ordered = sorted(matches, key=lambda m: (instant(m["kickoff_time"]), int(m["fixture"])))
+    gws = sorted({int(m["gw"]) for m in ordered})
+    gw_label = "/".join(f"GW{g}" for g in gws)
+    items = ", ".join(
+        f"{m['home']['name']} พบ {m['away']['name']} "
+        f"({instant(m['kickoff_time']).astimezone(BKK):%d/%m %H:%M} น.)"
+        for m in ordered
+    )
+    return f"สรุปโปรแกรมพรีเมียร์ลีก {gw_label} ({len(ordered)} คู่): {items}"
+
+
 def run_scheduled_recaps(
     db: Connection,
     svc: Delivery,
     official: Json,
     publisher: FacebookPublisher | MockPublisher,
     now: datetime,
+    *,
+    matches: list[Json] | None = None,
 ) -> list[str]:
-    """Automated morning recaps:
+    """Automated morning recaps and afternoon/evening full-day schedule roundup:
     - 08:00 ICT: Matchday Popular Haulers ('TOP HAULS') after every match night with popular >=10pt haulers.
     - 12:00 ICT: Gameweek Team of the Week ('DREAM XI') on the day after a GW finishes (once data_checked).
+    - 13:50-19:00+ ICT: Full-Day Matchday Schedule Cover ('daily_schedule') on matchdays with 2..10 fixtures,
+      finishing >=70 min before the first kickoff's prematch due time so the 60-min post gap never collides.
     """
     if (
         svc.cfg.demo
@@ -1969,4 +2088,72 @@ def run_scheduled_recaps(
                 now=now,
             ):
                 sent.append(rkey)
+
+    # 3. Afternoon / evening prime-time Full-Day Matchday Schedule Cover (2..10 fixtures tonight)
+    if matches and now_bkk.hour >= 12 and svc.p.in_window(now):
+        today_night = now_bkk.date().isoformat()
+        tonight_official = [
+            f
+            for f in fixtures_all
+            if int(f["id"]) not in svc.p.excluded
+            and football_night_bkk(f["kickoff_time"]).isoformat() == today_night
+        ]
+        night_matches = sorted(
+            [
+                m
+                for m in matches
+                if m.get("kickoff_time")
+                and m.get("status") == "scheduled"
+                and int(m["fixture"]) not in svc.p.excluded
+                and not m.get("blocks")
+                and football_night_bkk(m["kickoff_time"]).isoformat() == today_night
+            ],
+            key=lambda m: (instant(m["kickoff_time"]), int(m["fixture"])),
+        )
+        if (
+            2 <= len(tonight_official) <= 10
+            and len(night_matches) == len(tonight_official)
+            and len({(str(m["season"]), int(m["gw"])) for m in night_matches}) == 1
+        ):
+            first_ko = instant(night_matches[0]["kickoff_time"])
+            floor_bkk = datetime(now_bkk.year, now_bkk.month, now_bkk.day, 13, 0, tzinfo=BKK)
+            prime_bkk = datetime(now_bkk.year, now_bkk.month, now_bkk.day, 19, 0, tzinfo=BKK)
+            late_cap_bkk = datetime(now_bkk.year, now_bkk.month, now_bkk.day, 22, 30, tzinfo=BKK)
+            due_at = max(
+                floor_bkk,
+                min(prime_bkk, first_ko - minutes(svc.p.publish + svc.p.gap + 100)),
+            )
+            cutoff_at = min(
+                late_cap_bkk,
+                first_ko - minutes(svc.p.publish + svc.p.gap + 10),
+            )
+            if due_at <= now <= cutoff_at:
+                gw = int(night_matches[0]["gw"])
+                rkey = f"facebook:{svc.cfg.page}:daily_schedule:{season}:{gw}:{today_night}"
+                if not db.execute("SELECT 1 FROM recaps WHERE recap_key=?", (rkey,)).fetchone():
+                    if not svc.capacity(now):
+                        return sent
+                    png = render_daily_schedule(
+                        night_matches,
+                        theme=svc.p.theme,
+                        registry=svc.cfg.registry,
+                        demo=False,
+                    )
+                    cap = compose_daily_schedule_caption(night_matches)
+                    alt = compose_daily_schedule_alt(night_matches)
+                    if _dispatch_recap(
+                        db,
+                        svc,
+                        publisher,
+                        recap_key=rkey,
+                        kind="daily_schedule",
+                        season=season,
+                        gw=gw,
+                        night_bkk=today_night,
+                        png_bytes=png,
+                        caption_text=cap,
+                        alt_text=alt,
+                        now=now,
+                    ):
+                        sent.append(rkey)
     return sent
