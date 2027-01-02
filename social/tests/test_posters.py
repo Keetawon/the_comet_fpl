@@ -314,3 +314,50 @@ def test_long_thai_names_and_mixed_coverage(derby, text, theme):
     assert "0.00" in text
     assert any("MUN 2 นัด" in s and "NFO 5 นัด" in s for s in text)
     assert not any("รวมผลเบื้องต้น" in s for s in text)
+
+
+def test_poster_rotates_eligible_heroes_across_fixtures_deterministically(tmp_path, derby):
+    registry = tmp_path / "registry.json"
+    codes = [900001, 900002, 900003]
+    derby["home"]["candidates"] = [
+        {"code": c, "team_code": 1, "position": "MID", "availability": "a", "xp": 6.0 - i}
+        for i, c in enumerate(codes)
+    ]
+    for idx, c in enumerate(codes):
+        buf = io.BytesIO()
+        Image.new("RGBA", (64, 64), (30 + idx * 50, 80, 180, 255)).save(buf, "PNG")
+        assets.register(
+            registry,
+            buf.getvalue(),
+            kind="portrait",
+            season=derby["season"],
+            team_code=1,
+            player_code=c,
+            name=f"Player{idx}",
+            position="MID",
+            pose="duel",
+            facing="right",
+            verified=True,
+            source="rotation-test",
+            rights="test",
+        )
+
+    chosen_across_fixtures = set()
+    for fid in range(200, 230):
+        m = {**deepcopy(derby), "fixture": fid}
+        first = poster.select_art(m, "home", registry)
+        assert first is not None
+        # Changing xP order must not alter the deterministic selection for this fixture
+        m_reordered = deepcopy(m)
+        m_reordered["home"]["candidates"].reverse()
+        second = poster.select_art(m_reordered, "home", registry)
+        assert second is not None and second["player_code"] == first["player_code"]
+        chosen_across_fixtures.add(first["player_code"])
+
+    assert chosen_across_fixtures == set(codes)
+
+    # Explicit manual pin always overrides rotation
+    pinned = deepcopy(derby)
+    pinned["home"]["poster_player_code"] = 900002
+    art_pin = poster.select_art(pinned, "home", registry)
+    assert art_pin is not None and art_pin["player_code"] == 900002

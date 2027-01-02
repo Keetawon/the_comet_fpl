@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from functools import lru_cache
 from math import dist
@@ -139,7 +140,12 @@ def featured(c: Card, m: Json, key: str) -> Json | None:
 
 
 def select_art(m: Json, key: str, registry: Path | None, *, demo: bool = False) -> Json | None:
-    """Choose a visual hero independently of the three players used for FPL analysis."""
+    """Choose a visual hero independently of the three players used for FPL analysis.
+
+    When multiple eligible players share the top visual quality tier and no manual pin is set,
+    rotate deterministically per (season, fixture, side) so repeat matchdays showcase different
+    club stars while remaining stable across ticks and projection updates.
+    """
     t = m[key]
     players = [
         p
@@ -152,7 +158,8 @@ def select_art(m: Json, key: str, registry: Path | None, *, demo: bool = False) 
         if len(players) != 1:
             raise LayoutError("Pinned poster player is no longer eligible")
     home = key == "home"
-    portraits = []
+    seen_ids: set[str] = set()
+    portraits: list[Json] = []
     for p in players:
         art = assets.resolve(
             registry,
@@ -164,16 +171,25 @@ def select_art(m: Json, key: str, registry: Path | None, *, demo: bool = False) 
             kind="portrait",
             pose="duel",
         )
-        if art:
+        if art and str(art["id"]) not in seen_ids:
+            seen_ids.add(str(art["id"]))
             portraits.append(art)
-            if art["status"] == "verified" and _inward(art, home):
-                return art
     if portraits:
-        # Stable ties retain the published candidate order.
-        return min(
-            portraits,
-            key=lambda r: (r["status"] == "sample", not _inward(r, home), r.get("pose") != "duel"),
+        if pin is not None or len(portraits) == 1:
+            return portraits[0]
+
+        def tier(r: Json) -> tuple[bool, bool, bool]:
+            return (r["status"] == "sample", not _inward(r, home), r.get("pose") != "duel")
+
+        best_tier = min(tier(r) for r in portraits)
+        pool = sorted(
+            (r for r in portraits if tier(r) == best_tier),
+            key=lambda r: (int(r.get("player_code") or 0), str(r["id"])),
         )
+        seed = hashlib.sha256(
+            f"{m.get('season', '')}:{m.get('fixture', '')}:{key}".encode()
+        ).digest()
+        return pool[int.from_bytes(seed[:8], "big") % len(pool)]
     return assets.resolve(
         registry,
         m["season"],
