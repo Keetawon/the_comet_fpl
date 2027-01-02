@@ -69,6 +69,7 @@ ARCADE_GLYPHS: dict[str, str] = {
     "W": "10001/10001/10001/10101/11111/11011/10001",
     "X": "110011/110011/011110/001100/011110/110011/110011",
     "Y": "110011/110011/110011/011110/001100/001100/001100",
+    "-": "0000/0000/0000/1111/0000/0000/0000",
     " ": "000/000/000/000/000/000/000",
 }
 
@@ -1736,7 +1737,7 @@ def _has_bonus(fixture: Json) -> bool:
     )
 
 
-def _dispatch_recap(
+def _dispatch_recap_media(
     db: Connection,
     svc: Delivery,
     publisher: FacebookPublisher | MockPublisher,
@@ -1746,9 +1747,9 @@ def _dispatch_recap(
     season: str,
     gw: int,
     night_bkk: str | None,
-    png_bytes: bytes,
+    images: list[bytes],
     caption_text: str,
-    alt_text: str,
+    alt_texts: list[str],
     now: datetime,
 ) -> bool:
     with write(db):
@@ -1779,7 +1780,7 @@ def _dispatch_recap(
     try:
         publisher.before_write = guard  # type: ignore[attr-defined]
         guard()
-        receipt = publisher.publish_single_photo(png_bytes, caption_text, alt_text)  # type: ignore[attr-defined]
+        receipt = publisher.publish(images, caption_text, alt_texts)
         if not receipt.get("post_id") or receipt.get("page_id") != svc.cfg.page:
             raise PublishError("receipt_mismatch", ambiguous=True)
     except PublishError as exc:
@@ -1832,6 +1833,37 @@ def _dispatch_recap(
         )
         event(db, done, None, "recap_published", {"key": recap_key, "post_id": receipt["post_id"]})
     return True
+
+
+def _dispatch_recap(
+    db: Connection,
+    svc: Delivery,
+    publisher: FacebookPublisher | MockPublisher,
+    *,
+    recap_key: str,
+    kind: str,
+    season: str,
+    gw: int,
+    night_bkk: str | None,
+    png_bytes: bytes,
+    caption_text: str,
+    alt_text: str,
+    now: datetime,
+) -> bool:
+    return _dispatch_recap_media(
+        db,
+        svc,
+        publisher,
+        recap_key=recap_key,
+        kind=kind,
+        season=season,
+        gw=gw,
+        night_bkk=night_bkk,
+        images=[png_bytes],
+        caption_text=caption_text,
+        alt_texts=[alt_text],
+        now=now,
+    )
 
 
 def render_daily_schedule(
@@ -1974,6 +2006,15 @@ def run_scheduled_recaps(
         f for f in official.get("fixtures") or [] if f.get("kickoff_time") and f.get("event")
     ]
     sent: list[str] = []
+
+    # 0. Immediate post-match FULL-TIME FPL scores & top performers (~20-40 min after each kickoff slot)
+    from . import fulltime
+
+    sent.extend(
+        fulltime.run_scheduled_fulltime(
+            db, svc, official, publisher, now, dispatch=_dispatch_recap_media
+        )
+    )
 
     # 1. 08:00 - 18:00 ICT: Matchday Popular Haulers for last night's completed fixtures
     if 8 <= now_bkk.hour < 18:

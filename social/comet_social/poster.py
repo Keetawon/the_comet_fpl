@@ -348,14 +348,9 @@ def _fixture(c: Card, m: Json) -> None:
     stats = comparison(m)
     keys = ("home", "away")
     forms = [recent_form(m[key], m["fixture"]) for key in keys]
-    provisional = [
-        f"{m[k]['short_name']} {m[k]['form']['provisional']} นัด"
-        for k, r in zip(keys, forms, strict=True)
-        if (stats or r) and m[k]["form"]["provisional"]
-    ]
     counts = {len(results) for results in forms if results}
     show_counts = len(counts) > 1 and not stats
-    base = c.h - (177 if fact else 0) - (40 if provisional else 0) - (42 if show_counts else 0)
+    base = c.h - (177 if fact else 0) - (42 if show_counts else 0)
     names = base - 157 - (158 if stats else 0) - (89 if any(forms) else 0)
     # The ribbon extends 31 px on each side of its centre. Reserve a clear
     # gutter above the tallest sprite as well as below the pixel masthead.
@@ -395,18 +390,6 @@ def _fixture(c: Card, m: Json) -> None:
                 )
     if stats:
         _averages(c, stats, base - 237, tones)
-    if provisional:
-        c.text(
-            "รวมผลเบื้องต้น • " + " • ".join(provisional),
-            540,
-            base - 68 + (42 if show_counts else 0),
-            981,
-            42,
-            29,
-            SKY,
-            weight="Regular",
-            outline=2,
-        )
     if fact:
         c.text("รู้หรือไม่?", 540, c.h - 219, 790, 70, 50, c.gold, outline=2)
         c.text(fact, 540, c.h - 146, 997, 62, 38, outline=2)

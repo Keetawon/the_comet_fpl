@@ -215,15 +215,12 @@ def _poster_stats(m: Json, *, full: bool = False) -> tuple[str, list[str]]:
     pair = comparison(m)
     rows = []
     samples = []
-    provisional = []
     has_form = False
     for team, stats in ((m["home"], pair and pair.home), (m["away"], pair and pair.away)):
         form = recent_form(team, m["fixture"])
         if not form and not stats:
             continue
         samples.append((team["short_name"], stats.played if stats else len(form)))
-        if n := team["form"]["provisional"]:
-            provisional.append(f"{team['short_name']} {n} นัด")
         fields = [team[field]]
         if form:
             has_form = True
@@ -231,8 +228,6 @@ def _poster_stats(m: Json, *, full: bool = False) -> tuple[str, list[str]]:
         if stats:
             fields.append(f"xG {stats.xg:.2f}  /  xGC {stats.xgc:.2f}")
         rows.append("  •  ".join(fields))
-    if provisional:
-        rows.append("รวมผลเบื้องต้น • " + " • ".join(provisional))
     label = pair.label if pair else ""
     if has_form:
         sizes = {size for _, size in samples}

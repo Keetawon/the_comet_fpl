@@ -172,12 +172,12 @@ def test_short_form_only_keeps_each_sample_and_provisional_note():
     text = compose([m], layout="poster")
     for visible in (text, poster_alt(m)):
         assert "EVE 2 นัดหลัง • SUN 5 นัดหลัง" in visible
-        assert "รวมผลเบื้องต้น • EVE 1 นัด" in visible
+        assert "รวมผลเบื้องต้น" not in visible
         assert "xG" not in visible and "เฉลี่ย" not in visible
     assert not validate(text.replace("EVE 2 นัดหลัง", "EVE 5 นัดหลัง"), [m], layout="poster")
 
 
-def test_poster_album_guards_each_pair_and_qualifies_provisional_data():
+def test_poster_album_guards_each_pair_and_omits_confusing_provisional_footnote():
     ms = [m for m in demo.sample() if m["fixture"] in (164, 165, 167, 170)]
     ms[0]["home"]["form"]["provisional"] = 1
     ms[0]["home"]["history"][-1]["provisional"] = True
@@ -188,17 +188,16 @@ def test_poster_album_guards_each_pair_and_qualifies_provisional_data():
     assert text.count("xG ") == text.count("xGC ") == len(ms) * 2
     assert "EVE  •  D L D L L  •  xG 1.39" in text
     assert not validate(text.replace("D L D L L", "L L D L D"), ms, layout="poster")
-    assert text.count("รวมผลเบื้องต้น • EVE 1 นัด") == 1
-    assert "รวมผลเบื้องต้น • EVE 1 นัด" in poster_alt(ms[0])
-    assert not validate(text.replace("รวมผลเบื้องต้น • EVE 1 นัด", ""), ms, layout="poster")
+    assert "รวมผลเบื้องต้น" not in text
+    assert "รวมผลเบื้องต้น" not in poster_alt(ms[0])
     assert not validate(text, ms[::-1], layout="poster")
     assert not validate(text.replace("xG 1.39", "xG 1.29"), ms, layout="poster")
     assert not validate(text, ms + [dict(ms[0], gw=18)], layout="poster")
     ms[0]["home"]["form"]["xgc_n"] = 3
     mixed = compose(ms, layout="poster")
-    assert "EVE  •  D L D L L\nSUN  •  L L W D D\nรวมผลเบื้องต้น • EVE 1 นัด" in mixed
+    assert "EVE  •  D L D L L\nSUN  •  L L W D D" in mixed
     assert "FUL  •  L D D L L  •  xG" in mixed
-    assert "รวมผลเบื้องต้น • EVE 1 นัด" in poster_alt(ms[0])
+    assert "รวมผลเบื้องต้น" not in poster_alt(ms[0])
     assert not validate(text, ms, layout="poster")
 
 

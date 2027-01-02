@@ -94,7 +94,7 @@ def test_bottom_overlay_and_short_form_on_each_format(derby, size, text):
     image = render.render([derby], layout="poster", demo=True, size=size)
     assert [s for s in text if s in ("W", "D", "L")] == list("LLWDDDW")
     assert "xG" not in text and "xGC" not in text
-    assert any("รวมผลเบื้องต้น" in s and "MUN 1 นัด" in s for s in text)
+    assert not any("รวมผลเบื้องต้น" in s for s in text)
     with Image.open(io.BytesIO(image)) as im:
         assert im.size == size
         # The stadium texture continues all the way down behind the lower text.
@@ -313,4 +313,4 @@ def test_long_thai_names_and_mixed_coverage(derby, text, theme):
     render.render([derby], layout="poster", theme=theme, size=(720, 720))
     assert "0.00" in text
     assert any("MUN 2 นัด" in s and "NFO 5 นัด" in s for s in text)
-    assert any("รวมผลเบื้องต้น" in s for s in text)
+    assert not any("รวมผลเบื้องต้น" in s for s in text)
